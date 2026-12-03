@@ -284,7 +284,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
             raise ValueError(f"classes: class '{c}' has the coefficient {per_minute:g} on car time; under congestion it must be above zero")
         weight[c] = classes[c]["car_equivalent"]
         # The class's other costs in minutes: zero where it has none, infinite on a link it is barred from.
-        other[c] = costs.fixed_cost(network, classes, c, graph.mode)[graph.link_rows] / (per_minute if per_minute > 0 else 1.0)
+        other[c] = costs.other_cost(network, classes, c, graph.mode, len(mine) > 0)[graph.link_rows] / (per_minute if per_minute > 0 else 1.0)
         pairs[c] = graph.pairs(mine["origin_node"], mine["destination_node"], mine["trips_per_h"])
     # A barred link carries none of the class, so its infinite cost counts for nothing in a sum over flows.
     payable = {c: np.where(np.isfinite(other[c]), other[c], 0.0) for c in classes.ids}
@@ -418,7 +418,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     if iterations and not iterations[-1]["gap"] <= run["gap"]:
         about = f"model(s) stopped at {run['max_iterations']} iterations above the gap {run['gap']:g}"
         tables.warn(counts, "gap_not_reached", [f"{mode}, at a gap of {iterations[-1]['gap']:.3g}"], about)
-    class_costs = {class_id: costs.class_cost(network, classes, class_id, mode, time_min) for class_id in classes.ids}
+    class_costs = link_costs(network, classes, mode, time_min, set(rows["class_id"]))
     # Which rows have a route does not depend on the times: one loading at the final costs tells.
     final_flows, least = all_or_nothing(graph, rows, class_costs, run["threads"])
     if run["routes"] == "least_cost" and not run["congestion"]:
@@ -453,6 +453,21 @@ def assign(network, demand, classes=None, mode="car", **settings):
     )
     result.record["seconds"] = time.perf_counter() - started
     return result
+
+
+def link_costs(network, classes, mode, time_min, with_trips):
+    """Each class's cost of every link at the times `time_min`. A class without a trip by the mode whose cost
+    cannot be made (its coefficients or its barred links name a column the links lack) gets missing costs: it
+    loads nothing, so the run goes on."""
+    found = {}
+    for class_id in classes.ids:
+        try:
+            found[class_id] = costs.class_cost(network, classes, class_id, mode, time_min)
+        except ValueError:
+            if class_id in with_trips:
+                raise
+            found[class_id] = np.full(len(network._links), np.nan)
+    return found
 
 
 def links_table(network, classes, mode, graph, flows, free_flow, time_min):

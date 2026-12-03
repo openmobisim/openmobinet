@@ -98,6 +98,9 @@ def route_set(network, graph, arc_cost, origins, destinations, k, threads=0):
     make them again, classes with the same costs share them, and a changed network (a new network) has its own.
     """
     arc_cost = np.where(np.isnan(arc_cost), np.inf, np.asarray(arc_cost, dtype=float))
+    if (arc_cost < 0).any():
+        link = graph.link_ids[np.flatnonzero(arc_cost < 0)[0]]
+        raise ValueError(f"costs: the {graph.mode} cost of link '{link}' is negative; a cost is zero or more")
     kept = network.__dict__.setdefault("_route_sets", {}).setdefault((graph.mode, int(k), arc_cost.tobytes()), {})
     pairs = list(zip((int(o) for o in origins), (int(d) for d in destinations)))
     missing = sorted({pair for pair in pairs if pair not in kept})
@@ -156,10 +159,10 @@ def logit_assignment(network, classes, graph, rows, run, watch=None):
     for c in classes.ids:
         coefficients = classes[c]["coefficients"]
         per_minute[c] = coefficients[costs.TIME_COEFFICIENT[mode]]
-        other[c] = costs.fixed_cost(network, classes, c, mode)[graph.link_rows]  # infinite on a barred link
+        pairs[c] = class_pairs(rows, c)
+        other[c] = costs.other_cost(network, classes, c, mode, len(pairs[c]) > 0)[graph.link_rows]  # infinite on a barred link
         weight[c] = classes[c]["car_equivalent"]
         path_size_coefficient[c] = coefficients[f"{mode}_ln_path_size"]
-        pairs[c] = class_pairs(rows, c)
         sets[c] = route_set(
             network, graph, per_minute[c] * free_flow + other[c], pairs[c]["origin_node"], pairs[c]["destination_node"], run["max_routes"], run["threads"]
         )
@@ -215,7 +218,7 @@ def routes_table(network, classes, graph, found, times):
     for class_id, one in found.items():
         routes, pairs = one["set"], one["pairs"]
         per_minute = classes[class_id]["coefficients"][costs.TIME_COEFFICIENT[graph.mode]]
-        other = costs.fixed_cost(network, classes, class_id, graph.mode)[graph.link_rows]
+        other = costs.other_cost(network, classes, class_id, graph.mode, routes.n_routes > 0)[graph.link_rows]
         route_time = routes.sum(times)
         parts.append(
             pd.DataFrame(
@@ -259,6 +262,8 @@ def skims_table(network, classes, graph, found, times):
             }
         )
         for column in costs.attribute_columns(network, classes, class_id, graph.mode):
+            if column not in links.columns:  # only a class without a trip can name a column the links lack
+                continue
             of_routes = routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0))
             table[costs.skim_column(column, table.columns)] = routes.expected(one["probability"], of_routes)
         parts.append(table)
