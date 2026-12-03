@@ -144,6 +144,12 @@ def mode_constant(classes, class_id, mode):
     return classes[class_id]["coefficients"][f"is_{mode}"]
 
 
+def skim_column(column, taken):
+    """The name a link column takes in a skims table: its own, or `link_<column>` when the table already has a
+    column of that name (a link column called `cost`, for example)."""
+    return f"link_{column}" if column in taken else column
+
+
 def attribute_columns(network, classes, class_id, mode):
     """The link columns that enter the class's cost for `mode` beside time: those of its `<mode>.<column>`
     coefficients, then `toll_eur` when the class has a `money_eur` coefficient and the links have the column."""

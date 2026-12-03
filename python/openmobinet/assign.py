@@ -60,8 +60,9 @@ def settings_of(mode, given):
     (the system optimum); `bpr_alpha` and `bpr_beta` are the delay function's parameters on links without their
     own; the run stops at the relative gap `gap` or after `max_iterations`. Under logit routes: `max_routes` is
     the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often written theta), and with
-    congestion the route flows move by 1 / (n + 1) ** `step_exponent` (above 0, at most 1) until their residual
-    is `gap`. `threads` is
+    congestion the route flows move by 1 / (n + 1) ** `step_exponent` until their residual is `gap` (1 is the
+    method of successive averages; a smaller exponent takes larger steps; above 1 the steps die out before the
+    equilibrium is reached). `threads` is
     0 for one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
@@ -81,10 +82,8 @@ def settings_of(mode, given):
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
     if not (run["nest_scale"] > 0 and np.isfinite(run["nest_scale"])):
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is a number above zero")
-    if not 0 < run["step_exponent"] <= 1:
-        raise ValueError(f"settings: step_exponent is {run['step_exponent']}; it is above 0 and at most 1 (larger steps die out before the equilibrium is reached)")
-    if run["routes"] == "logit" and run["objective"] == "system":
-        raise ValueError("settings: objective 'system' is for least-cost routes; logit routes have no system optimum here")
+    if run["routes"] == "logit" and run["congestion"] and run["objective"] == "system":
+        raise ValueError("settings: objective 'system' is for least-cost routes; logit routes under congestion have no system optimum here")
     for name in ("max_iterations", "max_routes"):
         whole = isinstance(run[name], (int, np.integer, float)) and float(run[name]).is_integer()
         if isinstance(run[name], bool) or not whole or run[name] < 1:

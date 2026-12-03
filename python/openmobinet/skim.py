@@ -30,9 +30,11 @@ def zone_costs(network, classes, class_id, mode, time_min, origins, destinations
     coefficients; `toll_eur`). Zones are zone ids with a node."""
     graph = mode_graph(network, mode)
     links = network._links
-    names = ["time_min", "length_m", *costs.attribute_columns(network, classes, class_id, mode)]
+    attributes = costs.attribute_columns(network, classes, class_id, mode)
+    base = ("origin", "destination", "class_id", "mode", "cost", "time_min", "length_m")
+    names = ["time_min", "length_m", *(costs.skim_column(name, base) for name in attributes)]
     extras = [np.nan_to_num(time_min, nan=0.0), np.nan_to_num(links["length_m"].to_numpy(dtype=float), nan=0.0)]
-    extras += [np.nan_to_num(links[name].to_numpy(dtype=float), nan=0.0) for name in names[2:]]
+    extras += [np.nan_to_num(links[name].to_numpy(dtype=float), nan=0.0) for name in attributes]
     cost = costs.class_cost(network, classes, class_id, mode, time_min)
     matrix, sums = graph.costs(
         cost, [graph.zone_node[zone] for zone in origins], [graph.zone_node[zone] for zone in destinations], extras, threads

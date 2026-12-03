@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 import openmobinet as omn
+from openmobinet.logit import RouteSet
 
 SIOUX_FALLS = Path(__file__).parent / "fixtures" / "sioux_falls"
 ROUTE_COLUMNS = ["origin", "destination", "class_id", "mode", "route", "links", "length_m", "time_min", "cost", "path_size", "probability", "flow"]
@@ -150,7 +151,6 @@ def test_routes_of_equal_cost_are_listed_by_their_links_order_in_the_table():
     # the links table than od) comes first.
     listed = omn.routes(three_routes().network, "O", "D", mode="bike", k=2)["links"].tolist()
     assert listed == sorted(listed, key=lambda links: ["oa", "ad1", "ad2", "od"].index(links.split(";")[0]))
-    assert listed[0].startswith("oa") and listed[1] == "od"
 
 
 def test_the_cost_of_a_pair_under_logit_routes_holds_the_modes_constant():
@@ -296,9 +296,10 @@ def test_the_step_exponent_bends_the_steps():
     assert stochastic(3, step_exponent=0.5).iterations["step"].tolist()[:2] == pytest.approx([2**-0.5, 3**-0.5], rel=1e-12)
 
 
-def test_a_step_exponent_above_one_is_refused():
-    with pytest.raises(ValueError, match="step_exponent"):
-        stochastic(3, step_exponent=2.0)
+def test_a_step_exponent_above_one_is_taken():
+    # 1 / (n + 1) ** 2: a quarter, a ninth. (Such steps die out before the equilibrium is reached; it is the user's
+    # to choose.)
+    assert stochastic(3, step_exponent=2.0).iterations["step"].tolist()[:2] == [1 / 4, 1 / 9]
 
 
 def first_loading():
@@ -451,13 +452,29 @@ def test_the_system_optimum_is_refused_under_logit_routes():
         stochastic(3, objective="system")
 
 
-def test_routes_whose_costs_are_all_beyond_a_number_share_equally():
-    # A delay function with beta = 200 at twice the capacity gives times beyond what a number holds on both links.
-    case = two_routes(10.0, 12.0, capacities=(1.0, 1.0))
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        result = omn.assign(case.network, case.demand, mode="car", routes="logit", bpr_beta=200.0, max_iterations=3)
-    assert not result.routes["flow"].isna().any()
+def test_routes_whose_costs_are_all_infinite_share_equally():
+    # Two routes of one pair, both costing infinity (times beyond what a number holds): a half each, not no number.
+    routes = RouteSet(2, [[np.array([0]), np.array([1])]], np.array([1000.0, 1000.0]))
+    probability, _ = routes.probabilities(np.array([np.inf, np.inf]), 0.5, 0.0)
+    assert probability.tolist() == [0.5, 0.5]
+
+
+def test_the_system_optimum_asked_for_a_logit_loading_without_congestion_is_passed_over():
+    # A run of all modes may ask the system optimum for its cars: the bikes' logit loading must not refuse it.
+    assert len(run(three_routes(), "bike", objective="system").routes) == 3
+
+
+def test_a_link_column_called_cost_does_not_replace_a_pairs_cost_in_the_skims():
+    # A class paying 0.1 per unit of a link column named `cost` (0 on link one, 30 on link two): the pair's cost is
+    # still the logsum, and the attribute's expected value is in `link_cost`.
+    case = two_routes()
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.cost": 0.1}}})
+    network = case.network.with_column("cost", [0.0, 30.0])
+    table = pd.DataFrame([("O", "D", "c", "car", 2000.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
+    skims = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", congestion=False, nest_scale=1.0).skims
+    # Costs 10 and 13 + 3 = 16: P(two) = 1 / (1 + exp(6)); logsum = 10 - ln(1 + exp(-6)).
+    assert skims["cost"].tolist() == pytest.approx([10 - math.log(1 + math.exp(-6.0))], rel=1e-12)
+    assert skims["link_cost"].tolist() == pytest.approx([30.0 / (1 + math.exp(6.0))], rel=1e-12)
 
 
 def test_routes_of_a_pair_without_a_route_is_an_empty_table():

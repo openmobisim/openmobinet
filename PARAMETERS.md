@@ -17,4 +17,4 @@ Every parameter of openmobinet, with its unit, its default value, where that val
 | gap | none | 0.0001 | the relative gap at which an equilibrium stops; under logit routes the residual of the route flows | tests/test_equilibrium.py |
 | nest_scale | cost | 0.5 | openmobisim's scale of the route logit, mu; 1 / mu is often written theta | tests/test_logit.py |
 | max_routes | routes | 6 | the size of a pair's route set, its cheapest loopless routes at free-flow cost; among routes of equal cost at the last place the choice is fixed but follows no rule to rely on | tests/test_logit.py |
-| step_exponent | none | 1 | the route flows of a stochastic equilibrium move by 1 / (n + 1) to this power; above 0 and at most 1 | tests/test_logit.py |
+| step_exponent | none | 1 | the route flows of a stochastic equilibrium move by 1 / (n + 1) to this power: 1 is successive averages, a smaller value takes larger steps, above 1 the steps die out before the equilibrium is reached | tests/test_logit.py |

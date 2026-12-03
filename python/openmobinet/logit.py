@@ -54,6 +54,12 @@ class RouteSet:
         """The flow on every link of the mode when each route carries `route_flow`."""
         return np.bincount(self.arcs, weights=route_flow[self.route], minlength=self.n_arcs)
 
+    def expected(self, probability, route_values):
+        """The expected value of a route's value over the routes of each pair, each route weighted by its
+        probability; missing for a pair without a route."""
+        summed = np.bincount(self.pair, weights=probability * route_values, minlength=self.n_pairs)
+        return np.where(np.diff(self.first) > 0, summed, np.nan)
+
     def links_of(self, route):
         """The links of one route, in order."""
         return self.arcs[self.first_entry[route] : self.first_entry[route + 1]]
@@ -78,7 +84,8 @@ class RouteSet:
         np.maximum.at(best, self.pair, value)  # the exponentials are taken against each pair's best value
         # A pair whose routes all cost infinity (times beyond what a number holds) has no best value to compare
         # with: its routes then share equally.
-        weight = np.exp(np.where(np.isfinite(best[self.pair]), value - best[self.pair], 0.0))
+        with np.errstate(invalid="ignore"):
+            weight = np.exp(np.where(np.isfinite(best[self.pair]), value - best[self.pair], 0.0))
         total = np.bincount(self.pair, weights=weight, minlength=self.n_pairs)
         with np.errstate(divide="ignore"):
             logsum = -nest_scale * (best + np.log(total))
@@ -240,12 +247,6 @@ def skims_table(network, classes, graph, found, times):
     parts = []
     for class_id, one in found.items():
         routes, pairs = one["set"], one["pairs"]
-        has_route = np.diff(routes.first) > 0
-
-        def expected(route_values, routes=routes, one=one, has_route=has_route):
-            summed = np.bincount(routes.pair, weights=one["probability"] * route_values, minlength=routes.n_pairs)
-            return np.where(has_route, summed, np.nan)
-
         table = pd.DataFrame(
             {
                 "origin": pairs["origin"].to_numpy(),
@@ -253,12 +254,13 @@ def skims_table(network, classes, graph, found, times):
                 "class_id": class_id,
                 "mode": graph.mode,
                 "cost": one["logsum"] + costs.mode_constant(classes, class_id, graph.mode),
-                "time_min": expected(routes.sum(times)),
-                "length_m": expected(routes.length_m),
+                "time_min": routes.expected(one["probability"], routes.sum(times)),
+                "length_m": routes.expected(one["probability"], routes.length_m),
             }
         )
         for column in costs.attribute_columns(network, classes, class_id, graph.mode):
-            table[column] = expected(routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0)))
+            of_routes = routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0))
+            table[costs.skim_column(column, table.columns)] = routes.expected(one["probability"], of_routes)
         parts.append(table)
     return pd.concat(parts, ignore_index=True)
 
