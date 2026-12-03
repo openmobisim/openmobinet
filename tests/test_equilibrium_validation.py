@@ -94,6 +94,16 @@ def test_the_system_optimum_reports_the_real_times_not_the_marginal_ones(system_
     assert times["s-a"] == pytest.approx(31.0, rel=1e-3)
 
 
+def test_the_biconjugate_method_empties_the_bridge_at_the_system_optimum_of_braess():
+    """Its mixed moves can take a flow fully off a link, which neither plain method does: no tiers are needed."""
+    result = braess(objective="system", method="biconjugate_frank_wolfe")
+    assert flows(result)["bridge"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_the_biconjugate_method_reaches_504_vehicle_minutes_at_the_system_optimum_of_braess():
+    assert total_minutes(braess(objective="system", method="biconjugate_frank_wolfe")) == pytest.approx(504.0, rel=1e-6)
+
+
 def test_the_equilibrium_of_braess_costs_1_0989_times_its_system_optimum(system_optimum):
     # 6 * 1 200 / 13 = 553.85 against 504: the ratio is 100 / 91.
     assert total_minutes(braess()) / total_minutes(system_optimum[10_000]) == pytest.approx(100 / 91, rel=1e-4)

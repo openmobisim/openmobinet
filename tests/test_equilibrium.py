@@ -14,7 +14,7 @@ import pytest
 
 import openmobinet as omn
 from openmobinet import costs
-from openmobinet.assign import conjugate_point, demand_rows, equilibrium, line_search, relative_gap, settings_of
+from openmobinet.assign import conjugate_point, demand_rows, equilibrium, line_search, points_kept, relative_gap, settings_of
 from openmobinet.graph import mode_graph
 
 SIOUX_FALLS = Path(__file__).parent / "fixtures" / "sioux_falls"
@@ -246,6 +246,22 @@ def test_classes_that_all_count_the_same_keep_frank_and_wolfes_method():
     assert flows(result).to_dict() == pytest.approx({"one": 500.0, "two": 1500.0}, rel=1e-6)
 
 
+def test_classes_that_all_count_as_two_cars_split_by_frank_and_wolfe_where_the_toll_is_worth_the_time():
+    # The cars and trucks above, each vehicle of both classes counting as 2 cars: with x cars on link one, link one
+    # carries 2 x car equivalents and link two 2 * (1 800 - x); the cars split where link one takes 2 min more.
+    classes = omn.Classes(
+        {
+            "car": {"car_equivalent": 2.0, "coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}},
+            "truck": {"car_equivalent": 2.0, "coefficients": {"car_drive_min": 1.0, "money_eur": 0.25}},
+        }
+    )
+    base = cars_and_trucks()
+    root = bisect(lambda x: bpr(10.0, 2 * x, 1000.0) - bpr(9.0, 2 * (1800.0 - x), 1000.0) - 2.0, 0.0, 1500.0)
+    result = run(omn.Case("twos", base.network, base.demand, classes), gap=1e-12)
+    assert result.record["settings"]["method"] == "frank_wolfe"
+    assert class_flows(result)[("one", "car")] == pytest.approx(root, rel=1e-6)
+
+
 def test_a_class_without_car_trips_does_not_decide_the_method():
     # Trucks count as 3 cars but have no car trip here: the run keeps Frank and Wolfe's method.
     classes = omn.Classes({"everyone": {}, "truck": {"car_equivalent": 3.0}})
@@ -461,6 +477,62 @@ def test_the_biconjugate_move_is_conjugate_to_the_move_before():
 
 def test_the_biconjugate_move_is_conjugate_to_the_move_before_that():
     assert conjugate(biconjugate_move(), BEFORE_LAST) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_move_after_a_step_of_zero_is_plain_frank_and_wolfe():
+    assert conjugate_point(X, Y, PREVIOUS, BEFORE, 0.0, CURVATURE) == (1.0, 0.0, 0.0)
+
+
+def test_a_share_that_would_be_below_zero_is_zero_and_the_move_stays_conjugate_to_the_last():
+    # With the all-or-nothing flows on the side of the move before the last, that point's share would come out
+    # below zero: it is left out, and the mix of the two points left is conjugate to the last move.
+    y = X - 0.5 * LAST + 0.8 * BEFORE_LAST
+    of_y, of_previous, of_before = conjugate_point(X, y, PREVIOUS, BEFORE, STEP, CURVATURE)
+    assert of_before == 0.0 and of_previous > 0.0
+    assert conjugate(of_y * y + of_previous * PREVIOUS - X, LAST) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_no_share_of_a_conjugate_point_is_below_zero():
+    # The all-or-nothing flows on the side of both earlier moves: both shares would be below zero.
+    assert conjugate_point(X, X + 0.5 * LAST + 0.8 * BEFORE_LAST, PREVIOUS, BEFORE, STEP, CURVATURE) == (1.0, 0.0, 0.0)
+
+
+def test_the_share_of_the_point_before_is_at_most_99_hundredths():
+    # y almost on the far side of `previous`: the conjugate share would be near 1 or above; it is held at 0.99.
+    y = PREVIOUS + 0.001 * (PREVIOUS - X)
+    assert conjugate_point(X, y, PREVIOUS, None, STEP, CURVATURE) == pytest.approx((0.01, 0.99, 0.0), rel=1e-12)
+
+
+def test_after_a_mixed_move_the_point_before_is_kept():
+    assert points_kept("the new point", False, "the point before") == ("the new point", "the point before")
+
+
+def test_after_a_plain_move_the_point_before_is_forgotten():
+    assert points_kept("the all-or-nothing flows", True, "the point before") == ("the all-or-nothing flows", None)
+
+
+def test_the_slope_of_the_time_a_vehicle_adds_to_all_by_hand():
+    # t + x t' = 10 * (1 + 0.15 * 5 * (x / 1 000) ** 4): its slope at x = 500 is 10 * 0.75 * 4 * 0.125 / 1 000.
+    assert costs.marginal_time_slope(10.0, np.array([500.0]), np.array([1000.0]), 0.15, 4.0) == pytest.approx([0.00375], rel=1e-12)
+
+
+# A network with a link that stays empty at equilibrium: from A to M two links (14 min with
+# capacity 1 200; 10 min with 800), from M to B two equal links (7 min, 600 each), from A to B one link (18 min,
+# 900); 1 300 veh/h from A to B, 400 from A to M, 1 200 from M to B. At equilibrium the 14-minute link stays empty
+# (the other takes less with all of A to M's flow and more), the two links from M to B share their flow equally,
+# and the flow x on the direct link solves t_ab(x) = t_am1(1 700 - x) + t_mb((2 500 - x) / 2).
+def test_the_biconjugate_method_finds_the_equilibrium_of_five_links_with_one_left_empty():
+    links = [
+        ("am0", "A", "M", 14.0, 1200.0, 0.15, 4.0),
+        ("am1", "A", "M", 10.0, 800.0, 0.15, 4.0),
+        ("mb0", "M", "B", 7.0, 600.0, 0.15, 4.0),
+        ("mb1", "M", "B", 7.0, 600.0, 0.15, 4.0),
+        ("ab", "A", "B", 18.0, 900.0, 0.15, 4.0),
+    ]
+    case = case_of(links, [("A", "B", 1300.0), ("A", "M", 400.0), ("M", "B", 1200.0)])
+    root = bisect(lambda x: bpr(18.0, x, 900.0) - bpr(10.0, 1700.0 - x, 800.0) - bpr(7.0, (2500.0 - x) / 2, 600.0), 0.0, 1300.0)
+    result = run(case, method="biconjugate_frank_wolfe", gap=1e-12, max_iterations=500)
+    assert flows(result)["ab"] == pytest.approx(root, rel=1e-6)
 
 
 def test_the_slope_of_the_delay_function_by_hand():

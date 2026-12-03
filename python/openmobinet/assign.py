@@ -160,10 +160,11 @@ def conjugate_point(x, y, previous, before, last_step, curvature):
     that (`before`), with shares chosen so that the new move is conjugate to the last one, and to the one before
     it: for two moves a and b, sum over the links of a * t' * b = 0, with t' the slope of the links' times
     (`curvature`). All arguments are flows per link, in car equivalents, of all classes together. Returns the
-    shares of (y, previous, before), which add up to 1: (1, 0, 0) is plain Frank and Wolfe, taken at the first
-    iteration and after a full step; (., ., 0) is the conjugate method, taken at the second.
+    shares of (y, previous, before), each zero or more, which add up to 1: (1, 0, 0) is plain Frank and Wolfe,
+    taken when there is no point before, and after a step of 1 (the flows are then the point before itself) or
+    of 0 (the last move led nowhere); (., ., 0) is the conjugate method, taken when there is one point before.
     """
-    if previous is None or last_step >= 1.0:
+    if previous is None or last_step >= 1.0 or last_step <= 0.0:
         return 1.0, 0.0, 0.0
 
     def product(a, b):
@@ -180,11 +181,18 @@ def conjugate_point(x, y, previous, before, last_step, curvature):
     to_before = last_step * previous + (1.0 - last_step) * before - x
     with np.errstate(divide="ignore", invalid="ignore"):
         mu = -np.divide(product(to_before, to_y), product(to_before, before - previous))
+        mu = float(mu) if np.isfinite(mu) and mu > 0.0 else 0.0  # cut first: nu below is then right for the mix left
         nu = -np.divide(product(to_previous, to_y), product(to_previous, to_previous)) + mu * last_step / (1.0 - last_step)
-    mu = float(mu) if np.isfinite(mu) and mu > 0.0 else 0.0
     nu = float(nu) if np.isfinite(nu) and nu > 0.0 else 0.0
     of_y = 1.0 / (1.0 + mu + nu)
     return of_y, nu * of_y, mu * of_y
+
+
+def points_kept(point, plain, previous):
+    """The two points the next conjugate move looks back at, after a move towards `point`: that point, and the
+    point before it. After a plain move (towards the all-or-nothing flows alone) the point before is forgotten,
+    so that the next move is conjugate to this one only: the run starts again from here."""
+    return point, (None if plain else previous)
 
 
 def method_used(classes, rows, run):
@@ -277,8 +285,10 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
         return costs.link_time(free_flow, total, capacity, alpha, beta)
 
     def felt_time_slope(total):
-        """How fast that time rises with the flow (the time added to all has alpha * (beta + 1) for alpha)."""
-        return costs.link_time_slope(free_flow, total, capacity, alpha * (beta + 1.0) if system else alpha, beta)
+        """How fast that time rises with the flow."""
+        if system:
+            return costs.marginal_time_slope(free_flow, total, capacity, alpha, beta)
+        return costs.link_time_slope(free_flow, total, capacity, alpha, beta)
 
     def load(felt):
         return {c: graph.load_arcs(felt + other[c], pairs[c], run["threads"])[0] for c in classes.ids}
@@ -331,18 +341,24 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
                 )
                 if of_previous > 0.0 or of_before > 0.0:
                     towards = {c: of_y * y[c] + of_previous * previous[c] + (of_before * before[c] if before is not None else 0.0) for c in classes.ids}
-            move = {c: towards[c] - x[c] for c in classes.ids}
-            if method == "msa":
-                step = 1.0 / (n + 1)
-            else:
+
+            def best_step(point):
+                """The move from x towards `point`, and Frank and Wolfe's step on it."""
+                move = {c: point[c] - x[c] for c in classes.ids}
                 move_total, move_vehicles, move_other = car_equivalents(move), sum(move.values()), other_costs(move)
 
                 def slope(s):  # sum m(x + s * (y - x)) * (y - x): the slope of the objective along the move
                     return float(felt_time(total + s * move_total) @ move_vehicles) + move_other
 
-                step = line_search(slope)
+                return move, line_search(slope)
+
+            if method == "msa":
+                move, step = {c: y[c] - x[c] for c in classes.ids}, 1.0 / (n + 1)
+            else:
+                move, step = best_step(towards)
             x = {c: x[c] + step * move[c] for c in classes.ids}
-            previous, before, last_step = towards, previous, step
+            previous, before = points_kept(towards, towards is y, previous)
+            last_step = step
         iterations.append(
             {"model": graph.mode, "iteration": n, "gap": gap, "step": step, "objective": objective, "seconds": time.perf_counter() - started}
         )

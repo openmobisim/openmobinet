@@ -71,6 +71,12 @@ def link_time_slope(free_flow, flow, capacity, alpha, beta):
     return np.where(np.isnan(capacity) | (beta == 0.0), 0.0, np.nan_to_num(slope, nan=0.0, posinf=0.0))
 
 
+def marginal_time_slope(free_flow, flow, capacity, alpha, beta):
+    """How fast the time one more vehicle adds to all (`marginal_time`) rises with the flow: the slope of the
+    delay function with alpha * (beta + 1) for alpha."""
+    return link_time_slope(free_flow, flow, capacity, np.asarray(alpha, dtype=float) * (np.asarray(beta, dtype=float) + 1.0), beta)
+
+
 def time_integral(free_flow, flow, capacity, alpha, beta):
     """The integral of a car link's time from zero flow to `flow`, in vehicle minutes per hour:
     t0 * x * (1 + alpha / (beta + 1) * (x / c) ** beta). Its sum over the links is the objective that the user
