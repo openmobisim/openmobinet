@@ -201,7 +201,7 @@ fn rows_by_origin(od_origin: &[u32]) -> Vec<(u32, Vec<usize>)> {
 ///
 /// # Errors
 /// When an array has the wrong length, a pair names a node the graph lacks, a cost is negative or
-/// not a number, a flow is not a finite number, or the threads cannot be started.
+/// not a number, a flow is negative or not a finite number, or the threads cannot be started.
 pub fn load(
     graph: &Graph,
     cost: &[f64],
@@ -219,8 +219,11 @@ pub fn load(
             od_origin.len()
         )));
     }
-    if let Some(row) = od_flow.iter().position(|flow| !flow.is_finite()) {
-        return Err(Error::new(format!("od_flow[{row}] is {}", od_flow[row])));
+    if let Some(row) = od_flow.iter().position(|flow| !flow.is_finite() || *flow < 0.0) {
+        return Err(Error::new(format!(
+            "od_flow[{row}] is {}: a flow is zero or more",
+            od_flow[row]
+        )));
     }
     let groups = rows_by_origin(od_origin);
     let mut arc_flow = vec![0.0; graph.n_arcs()];
@@ -430,13 +433,24 @@ mod tests {
     }
 
     #[test]
-    fn no_backward_route_passes_through_a_closed_node_and_it_is_still_a_start() {
-        // To node 3 with node 2 closed: from 0 by arcs 0, 3 at 8; from 1 at 7; from 2 itself at 1.
+    fn no_backward_route_passes_through_a_closed_node() {
+        // To node 3 with node 2 closed: from 0 by arcs 0, 3 at 8 (by node 2 it would be 4); from 1 at 7.
         let (graph, cost) = diamond(vec![true, true, false, true]);
         let to_3 = to_destination(&graph, &cost, &[3], 1).unwrap();
-        assert_eq!(to_3, [8.0, 7.0, 1.0, 0.0]);
-        // Open: from 0 at 4, from 1 at 3.
-        let (graph, cost) = diamond(vec![true; 4]);
+        assert_eq!(to_3[..2], [8.0, 7.0]);
+    }
+
+    #[test]
+    fn a_closed_node_still_starts_a_backward_route() {
+        // Node 2 closed: its own cost to node 3 is its arc's, 1.
+        let (graph, cost) = diamond(vec![true, true, false, true]);
+        assert_eq!(to_destination(&graph, &cost, &[3], 1).unwrap()[2], 1.0);
+    }
+
+    #[test]
+    fn a_closed_node_is_still_entered_when_it_is_the_destination() {
+        // Node 3 closed and the destination: the costs to it are those of the open graph, 4, 3, 1, 0.
+        let (graph, cost) = diamond(vec![true, true, true, false]);
         assert_eq!(to_destination(&graph, &cost, &[3], 1).unwrap(), [4.0, 3.0, 1.0, 0.0]);
     }
 
@@ -487,6 +501,7 @@ mod tests {
         assert!(load(&graph, &cost, &[0], &[4], &[1.0], 1).is_err());
         assert!(load(&graph, &cost, &[0], &[3], &[1.0, 2.0], 1).is_err());
         assert!(load(&graph, &cost, &[0], &[3], &[f64::NAN], 1).is_err());
+        assert!(load(&graph, &cost, &[0], &[3], &[-1.0], 1).is_err());
         let negative = [1.0, -4.0, 2.0, 7.0, 1.0];
         assert!(load(&graph, &negative, &[0], &[3], &[1.0], 1).is_err());
         let not_a_number = [1.0, f64::NAN, 2.0, 7.0, 1.0];

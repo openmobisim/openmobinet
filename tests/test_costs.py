@@ -61,6 +61,11 @@ def test_a_link_without_a_capacity_has_no_congestion():
     assert time[0] == 10.0
 
 
+def test_a_link_with_a_capacity_of_zero_has_no_congestion():
+    time = costs.link_time(np.array([10.0, 10.0]), np.array([0.0, 500.0]), np.array([0.0, 0.0]), 0.15, 4.0)
+    assert time.tolist() == [10.0, 10.0]
+
+
 def test_a_time_only_class_costs_the_time_in_minutes():
     net = network([{"modes": "car", "car_time_min": 7.0}])
     assert costs.class_cost(net, omn.Classes(), "everyone", "car", costs.free_flow_min(net, "car"))[0] == 7.0

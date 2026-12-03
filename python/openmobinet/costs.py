@@ -43,11 +43,13 @@ def free_flow_min(network, mode):
 def link_time(free_flow, flow, capacity, alpha, beta):
     """The time of car links under flow, in minutes: t = t0 * (1 + alpha * (x / c) ** beta) (Bureau of Public
     Roads 1964), x the flow in car equivalents per hour and c the capacity in vehicles per hour. A link without a
-    capacity (NaN) has no congestion: its time is its free-flow time. Flow may exceed capacity.
+    capacity (missing, or not above zero) has no congestion: its time is its free-flow time. Flow may exceed
+    capacity.
     """
-    with np.errstate(invalid="ignore"):
+    has_capacity = np.asarray(capacity, dtype=float) > 0
+    with np.errstate(invalid="ignore", divide="ignore"):
         delay = alpha * (flow / capacity) ** beta
-    return free_flow * (1.0 + np.where(np.isnan(capacity), 0.0, delay))
+    return free_flow * (1.0 + np.where(has_capacity, delay, 0.0))
 
 
 def fixed_cost(network, classes, class_id, mode):
@@ -82,6 +84,11 @@ def class_cost(network, classes, class_id, mode, time_min):
     coefficient = classes[class_id]["coefficients"][TIME_COEFFICIENT[mode]]
     cost = coefficient * np.asarray(time_min, dtype=float) + fixed_cost(network, classes, class_id, mode)
     return np.where(np.isnan(cost), np.inf, cost)
+
+
+def mode_constant(classes, class_id, mode):
+    """The class's constant of `mode`, its coefficient `is_<mode>`: part of the cost of every route by the mode."""
+    return classes[class_id]["coefficients"][f"is_{mode}"]
 
 
 def attribute_columns(network, classes, class_id, mode):

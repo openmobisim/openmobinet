@@ -93,21 +93,35 @@ def test_the_link_with_the_largest_value_takes_the_top_colour_of_the_map():
     assert tuple(colors[row]) == pytest.approx(matplotlib.colormaps["viridis"](0.0))
 
 
-def test_a_band_is_as_wide_as_its_value_against_the_largest():
-    """Flows 100 and 50 on two links of the same length: the first band's area is twice the second's."""
+def band_areas(values):
+    """The area of each link's band, by link id, when the links are drawn with `values` as their width."""
     network, _ = case()
-    values = pd.Series({"n1-n2": 100.0, "n3-n4": 50.0})
-    ax = omn.plot.network(network, width=values, connectors=False)
-    bands = ax.collections[0].get_paths()
-    links = list(network.links["link_id"])
+    bands = omn.plot.network(network, width=pd.Series(values), connectors=False).collections[0].get_paths()
 
     def area(path):
         x, y = path.vertices[:-1, 0], path.vertices[:-1, 1]  # the path repeats its first point to close
         return 0.5 * abs(np.dot(x, np.roll(y, 1)) - np.dot(y, np.roll(x, 1)))
 
-    assert area(bands[links.index("n1-n2")]) == pytest.approx(2 * area(bands[links.index("n3-n4")]), rel=1e-9)
-    # The widest band is max_width of the map's size: 0.012 * 1 000 m * the link's 1 000 m.
-    assert area(bands[links.index("n1-n2")]) == pytest.approx(12.0 * 1000.0, rel=1e-9)
+    return {link: area(band) for link, band in zip(network.links["link_id"], bands)}
+
+
+def test_a_band_is_as_wide_as_its_value_against_another():
+    """Flows 100 and 50 on two links of the same length: the first band's area is twice the second's."""
+    areas = band_areas({"n1-n2": 100.0, "n3-n4": 50.0})
+    assert areas["n1-n2"] == pytest.approx(2 * areas["n3-n4"], rel=1e-9)
+
+
+def test_the_widest_band_is_max_width_of_the_maps_size():
+    """The map is 1 000 m across and max_width 0.012: a band of 12 m along a link of 1 000 m."""
+    assert band_areas({"n1-n2": 100.0, "n3-n4": 50.0})["n1-n2"] == pytest.approx(12.0 * 1000.0, rel=1e-9)
+
+
+def test_positions_in_degrees_are_drawn_with_the_aspect_of_their_latitude():
+    """Around 60 degrees north a degree of longitude is half a degree of latitude long: the aspect is 1 / cos(60) = 2."""
+    nodes = pd.DataFrame({"node_id": ["a", "b"], "lon_deg": [10.0, 10.1], "lat_deg": [59.9, 60.1]})
+    links = pd.DataFrame({"link_id": ["ab"], "upstream": ["a"], "downstream": ["b"], "modes": ["car"], "car_speed_km_h": [50.0]})
+    ax = omn.plot.network(omn.Network.from_tables(nodes, links))
+    assert ax.get_aspect() == pytest.approx(2.0, rel=1e-12)
 
 
 def test_the_two_directions_of_a_street_lie_side_by_side():
@@ -119,12 +133,20 @@ def test_the_two_directions_of_a_street_lie_side_by_side():
     assert (lines[links.index("n2-n1")].vertices[:, 1] > 0).all()
 
 
-def test_zones_by_value_fills_the_outline_and_marks_the_zone_without_one():
+def test_zones_by_value_fills_each_outline():
     network, _ = case()
-    ax = omn.plot.zones(network, "jobs")
-    assert len(ax.collections[0].get_paths()) == 1  # zone S, its outline filled
-    assert len(ax.collections[1].get_offsets()) == 1  # zone T, a square at its point
-    assert tuple(ax.collections[0].get_facecolor()[0]) == pytest.approx(matplotlib.colormaps["viridis"](1.0))  # 120 jobs: the most
+    assert len(omn.plot.zones(network, "jobs").collections[0].get_paths()) == 1  # zone S
+
+
+def test_zones_by_value_marks_a_zone_without_an_outline_at_its_point():
+    network, _ = case()
+    assert omn.plot.zones(network, "jobs").collections[1].get_offsets().tolist() == [[1000.0, 0.0]]  # zone T, on n2
+
+
+def test_the_zone_with_the_largest_value_takes_the_top_colour_of_the_map():
+    network, _ = case()
+    color = omn.plot.zones(network, "jobs").collections[0].get_facecolor()[0]
+    assert tuple(color) == pytest.approx(matplotlib.colormaps["viridis"](1.0))  # zone S has the most jobs, 120
 
 
 def test_desire_lines_add_the_two_directions_of_a_pair():
@@ -139,7 +161,7 @@ def test_a_route_is_drawn_over_the_network():
     network, _ = case()
     route = omn.shortest_route(network, "S", "T", mode="car")
     ax = omn.plot.routes(network, route)
-    assert paths_in(ax) == [8, len(route["links"][0].split(";"))]
+    assert paths_in(ax) == [8, 2]  # from the centroid a connector and one street link to n2, by n1 or by n3
 
 
 def test_convergence_draws_one_line_per_model():

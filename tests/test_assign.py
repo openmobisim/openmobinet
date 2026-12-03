@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 
 import openmobinet as omn
+from openmobinet.assign import settings_of
 
 SIOUX_FALLS = Path(__file__).parent / "fixtures" / "sioux_falls"
 
@@ -146,26 +147,59 @@ def test_the_shortest_route_is_the_hand_route():
     assert route["time_min"].tolist() == pytest.approx([11.1], rel=1e-12)
 
 
-def test_a_row_without_a_route_loads_nothing_and_is_counted_once_per_row():
-    """No link reaches c: the two rows to zone C have no route. Their 15 trips are on no link."""
-    rows = [("A", "C", "everyone", "car", 10.0), ("B", "C", "everyone", "car;bike", 5.0)]
-    network, demand = hand_case(rows)
-    with pytest.warns(omn.TableWarning, match="^trips_without_route: 2 "):
-        result = omn.assign(network, demand, mode="car", congestion=False)
-    assert result.record["warnings"]["trips_without_route"] == 2
-    assert result.record["found"]["trips_without_route_per_h"] == 15.0
-    assert (result.links["flow"] == 0.0).all()
+# No link reaches c, so a row to zone C has no route. Three such rows on two pairs, and one row with a route.
+WITHOUT_ROUTE = [
+    ("A", "C", "everyone", "car", 10.0),
+    ("A", "C", "everyone", "car;bike", 5.0),
+    ("B", "C", "everyone", "car", 1.0),
+    ("A", "B", "everyone", "car", 100.0),
+]
 
 
-def test_a_row_from_a_zone_to_itself_is_counted_and_not_loaded():
+def run_without_route():
+    network, demand = hand_case(WITHOUT_ROUTE)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.assign(network, demand, mode="car", congestion=False)
+
+
+def test_a_row_without_a_route_is_counted_once_per_demand_row():
+    assert run_without_route().record["warnings"]["trips_without_route"] == 3  # three rows, on two pairs
+
+
+def test_a_row_without_a_route_is_shown_in_a_warning():
+    network, demand = hand_case(WITHOUT_ROUTE)
+    with pytest.warns(omn.TableWarning, match="^trips_without_route: 3 "):
+        omn.assign(network, demand, mode="car", congestion=False)
+
+
+def test_the_trips_without_a_route_are_in_the_record():
+    assert run_without_route().record["found"]["modes"]["car"]["trips_without_route_per_h"] == 16.0  # 10 + 5 + 1
+
+
+def test_a_row_without_a_route_loads_nothing():
+    """Only the 100 trips of A to B are on links: on the three links of their route."""
+    assert run_without_route().links["flow"].sum() == 300.0
+
+
+def run_with_a_row_inside_one_zone():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         network, demand = hand_case([("A", "A", "everyone", "car", 7.0), ("A", "B", "everyone", "car", 100.0)])
-        result = omn.assign(network, demand, mode="car", congestion=False)
-    assert result.record["warnings"]["intrazonal_trips"] == 1
-    assert result.record["found"]["trips_inside_one_zone_per_h"] == 7.0
-    assert result.record["found"]["trips_assigned_per_h"] == 100.0
-    assert result.links["flow"].sum() == 300.0  # the 100 trips of A to B on their three links, nothing else
+        return omn.assign(network, demand, mode="car", congestion=False)
+
+
+def test_a_row_from_a_zone_to_itself_is_counted():
+    assert run_with_a_row_inside_one_zone().record["warnings"]["intrazonal_trips"] == 1
+
+
+def test_the_trips_inside_one_zone_are_in_the_record():
+    assert run_with_a_row_inside_one_zone().record["found"]["modes"]["car"]["trips_inside_one_zone_per_h"] == 7.0
+
+
+def test_a_row_from_a_zone_to_itself_is_not_loaded():
+    """Only the 100 trips of A to B are on links: on the three links of their route."""
+    assert run_with_a_row_inside_one_zone().links["flow"].sum() == 300.0
 
 
 def test_a_row_naming_another_mode_only_is_not_assigned():
@@ -182,10 +216,9 @@ def test_given_link_times_replace_the_free_flow_times_in_a_skim():
     assert skims.loc[("B", "A"), "cost"] == pytest.approx(3.2, rel=1e-12)
 
 
-def test_a_skim_sums_the_time_the_length_and_the_toll_along_the_least_cost_route():
-    # Two routes from p to q. Route 1: one link, 10 min, 4 000 m, toll 3 euros. Route 2: two links by r, 6 + 6 min,
-    # 2 500 + 2 500 m, no toll. Coefficients 0.1 per minute and 0.5 per euro: route 1 costs 1.0 + 1.5 = 2.5,
-    # route 2 costs 1.2, the least: time 12 min, length 5 000 m, toll 0.
+def tolled():
+    """Two routes from p to q. Route 1: one link, 10 min, 4 000 m, toll 3 euros. Route 2: two links by r, 6 + 6 min,
+    2 500 + 2 500 m, no toll."""
     nodes = pd.DataFrame({"node_id": ["p", "q", "r"], "x_m": [0.0, 4000.0, 2000.0], "y_m": [0.0, 0.0, 1500.0]})
     links = pd.DataFrame(
         {
@@ -199,13 +232,125 @@ def test_a_skim_sums_the_time_the_length_and_the_toll_along_the_least_cost_route
         }
     )
     zones = pd.DataFrame({"zone_id": ["P", "Q"], "node_id": ["p", "q"]})
-    network = omn.Network.from_tables(nodes, links, zones)
+    return omn.Network.from_tables(nodes, links, zones)
+
+
+def test_a_skim_sums_the_time_the_length_and_the_toll_along_the_least_cost_route():
+    # Coefficients 0.1 per minute and 0.5 per euro: route 1 costs 1.0 + 1.5 = 2.5, route 2 costs 1.2, the least:
+    # time 12 min, length 5 000 m, toll 0.
     classes = omn.Classes({"payer": {"coefficients": {"car_drive_min": 0.1, "money_eur": 0.5}}})
-    row = omn.skim(network, classes, mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
+    row = omn.skim(tolled(), classes, mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
     assert row[["cost", "time_min", "length_m", "toll_eur"]].tolist() == pytest.approx([1.2, 12.0, 5000.0, 0.0], rel=1e-12)
-    # A class that does not pay tolls takes the direct link: 10 min, 4 000 m.
-    row = omn.skim(network, mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
+
+
+def test_a_time_only_class_takes_the_tolled_link_when_it_is_the_fastest():
+    # Time-only: the direct link, 10 min against 12, 4 000 m.
+    row = omn.skim(tolled(), mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
     assert row[["cost", "time_min", "length_m"]].tolist() == pytest.approx([10.0, 10.0, 4000.0], rel=1e-12)
+
+
+def test_the_cost_of_a_pair_holds_the_modes_constant():
+    # A to B on the hand network: 2.2 min on its links at 1 per minute, plus the car's constant of 5: 7.2.
+    network, _ = hand_case(HAND_DEMAND)
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+    skims = omn.skim(network, classes, mode="car").set_index(["origin", "destination"])
+    assert skims.loc[("A", "B"), "cost"] == pytest.approx(7.2, rel=1e-12)
+
+
+def test_the_cost_of_a_route_holds_the_modes_constant():
+    network, _ = hand_case(HAND_DEMAND)
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+    assert omn.shortest_route(network, "A", "B", mode="car", classes=classes)["cost"][0] == pytest.approx(7.2, rel=1e-12)
+
+
+# Three modes on one network, their links in turn in the table, so that a mode's links are not the first rows:
+#   walk p -> q, 3 000 m: 37.5 min at 4.8 km/h        car p -> r: 1 min        bike p -> q, 3 000 m: 12 min at 15 km/h
+#   car r -> q: 1 min                                  car p -> q: 5 min
+# By car p to q is 2 min by r (5 min direct); by bike 12 min; on foot 37.5 min.
+def three_modes(demand_rows):
+    nodes = pd.DataFrame({"node_id": ["p", "q", "r"], "x_m": [0.0, 3000.0, 1500.0], "y_m": [0.0, 0.0, 0.0]})
+    links = pd.DataFrame(
+        {
+            "link_id": ["walk", "car_first", "bike", "car_second", "car_direct"],
+            "upstream": ["p", "p", "p", "r", "p"],
+            "downstream": ["q", "r", "q", "q", "q"],
+            "modes": ["walk", "car", "bike", "car", "car"],
+            "length_m": [3000.0, 1500.0, 3000.0, 1500.0, 3000.0],
+            "car_time_min": [np.nan, 1.0, np.nan, 1.0, 5.0],
+            "capacity_veh_h": [np.nan, 100.0, np.nan, 0.0, np.nan],
+        }
+    )
+    zones = pd.DataFrame({"zone_id": ["P", "Q"], "node_id": ["p", "q"]})
+    network = omn.Network.from_tables(nodes, links, zones)
+    table = pd.DataFrame(demand_rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
+    return network, omn.Demand.from_table(table, network)
+
+
+BY_MODE = [("P", "Q", "everyone", "car", 10.0), ("P", "Q", "everyone", "bike", 20.0), ("P", "Q", "everyone", "walk", 30.0)]
+
+
+@pytest.mark.parametrize(
+    "mode, flows",
+    [("car", {"car_first": 10.0, "car_second": 10.0, "car_direct": 0.0}), ("bike", {"bike": 20.0}), ("walk", {"walk": 30.0})],
+)
+def test_each_mode_is_loaded_on_its_own_links(mode, flows):
+    network, demand = three_modes(BY_MODE)
+    links = omn.assign(network, demand, mode=mode, congestion=False, routes="least_cost").links
+    assert links.set_index("link_id")["flow"].to_dict() == flows
+
+
+@pytest.mark.parametrize("mode, minutes", [("car", 2.0), ("bike", 12.0), ("walk", 37.5)])
+def test_each_mode_has_its_own_least_time(mode, minutes):
+    network, _ = three_modes(BY_MODE)
+    skims = omn.skim(network, mode=mode).set_index(["origin", "destination"])
+    assert skims.loc[("P", "Q"), "time_min"] == pytest.approx(minutes, rel=1e-12)
+
+
+# Two classes by car from P to Q: 10 cars at 1 per minute, 4 trucks at 2 per minute, a truck counting as 2.5 cars.
+TWO_CLASSES = omn.Classes(
+    {"car": {"coefficients": {"car_drive_min": 1.0}}, "truck": {"coefficients": {"car_drive_min": 2.0}, "car_equivalent": 2.5}}
+)
+TWO_CLASS_DEMAND = [("P", "Q", "car", "car", 10.0), ("P", "Q", "truck", "car", 4.0)]
+
+
+def two_class_run():
+    network, demand = three_modes(TWO_CLASS_DEMAND)
+    return omn.assign(network, demand, TWO_CLASSES, mode="car", congestion=False)
+
+
+def test_the_flow_of_each_class_on_each_link():
+    # Both classes go by r (2 min against 5): 10 cars and 4 trucks on its two links, none on the direct link.
+    flows = two_class_run().link_classes.set_index(["link_id", "class_id"])["flow"].to_dict()
+    assert flows == {
+        ("car_first", "car"): 10.0, ("car_second", "car"): 10.0, ("car_direct", "car"): 0.0,
+        ("car_first", "truck"): 4.0, ("car_second", "truck"): 4.0, ("car_direct", "truck"): 0.0,
+    }  # fmt: skip
+
+
+def test_the_cost_of_each_link_for_each_class():
+    # A link's cost is its minutes times the class's coefficient: 1, 1, 5 for cars and 2, 2, 10 for trucks.
+    costs = two_class_run().link_classes.set_index(["link_id", "class_id"])["cost"].to_dict()
+    assert costs == {
+        ("car_first", "car"): 1.0, ("car_second", "car"): 1.0, ("car_direct", "car"): 5.0,
+        ("car_first", "truck"): 2.0, ("car_second", "truck"): 2.0, ("car_direct", "truck"): 10.0,
+    }  # fmt: skip
+
+
+def test_the_flow_in_car_equivalents_weighs_each_class():
+    # 10 cars + 4 trucks * 2.5 = 20 car equivalents on each link by r; the flow itself is 14 vehicles.
+    links = two_class_run().links.set_index("link_id")
+    assert links.loc["car_first", ["flow", "flow_car_equivalent"]].tolist() == [14.0, 20.0]
+
+
+def test_volume_over_capacity_is_the_car_equivalents_over_the_capacity():
+    # 20 car equivalents on a capacity of 100 vehicles per hour: 0.2.
+    assert two_class_run().links.set_index("link_id").loc["car_first", "volume_capacity"] == pytest.approx(0.2, rel=1e-12)
+
+
+def test_a_link_without_a_capacity_above_zero_has_no_volume_over_capacity():
+    # car_second has a capacity of 0 and car_direct has none.
+    links = two_class_run().links.set_index("link_id")
+    assert links.loc[["car_second", "car_direct"], "volume_capacity"].isna().all()
 
 
 def numbers(table):
@@ -215,13 +360,52 @@ def numbers(table):
     return numeric.to_numpy(dtype=float).tobytes(), table.drop(columns=numeric.columns).to_numpy().tolist()
 
 
+@pytest.fixture(scope="module")
+def sixty_zones():
+    """60 nodes, each a zone (eight blocks of origins), 360 random links, and trips that are not round numbers, so
+    that sums added in another order would differ in their last bits."""
+    rng = np.random.default_rng(5)
+    names = [f"n{i}" for i in range(60)]
+    nodes = pd.DataFrame({"node_id": names, "x_m": rng.uniform(0, 5000, 60), "y_m": rng.uniform(0, 5000, 60)})
+    pairs = sorted({(int(a), int(b)) for a, b in rng.integers(0, 60, (360, 2)) if a != b})
+    links = pd.DataFrame(
+        {
+            "link_id": [f"l{i}" for i in range(len(pairs))],
+            "upstream": [names[a] for a, _ in pairs],
+            "downstream": [names[b] for _, b in pairs],
+            "modes": "car",
+            "car_time_min": rng.uniform(1.0, 10.0, len(pairs)),
+            "capacity_veh_h": 1000.0,
+        }
+    )
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": names, "node_id": names}))
+    rows = [(o, d, "everyone", "car", float(rng.uniform(0.5, 300.0) / 7.0)) for o in names for d in names if o != d and rng.random() < 0.3]
+    table = pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
+    return omn.Case("sixty", network, omn.Demand.from_table(table, network))
+
+
+def quiet_all_or_nothing(case, **settings):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)  # some random pairs have no route
+        return all_or_nothing(case, **settings)
+
+
+@pytest.mark.parametrize("table", ["links", "link_classes", "skims", "iterations"])
 @pytest.mark.parametrize("threads", [2, 8])
-def test_every_table_is_identical_at_any_number_of_threads_and_over_two_runs(sioux_falls, threads):
-    one = all_or_nothing(sioux_falls, threads=1)
-    for other in (all_or_nothing(sioux_falls, threads=threads), all_or_nothing(sioux_falls, threads=1)):
-        for name in ("links", "link_classes", "skims", "iterations"):
-            assert numbers(getattr(one, name)) == numbers(getattr(other, name)), name
-    assert numbers(omn.skim(sioux_falls.network, threads=1)) == numbers(omn.skim(sioux_falls.network, threads=threads))
+def test_a_table_is_identical_at_any_number_of_threads(sixty_zones, table, threads):
+    one, other = quiet_all_or_nothing(sixty_zones, threads=1), quiet_all_or_nothing(sixty_zones, threads=threads)
+    assert numbers(getattr(one, table)) == numbers(getattr(other, table))
+
+
+@pytest.mark.parametrize("table", ["links", "link_classes", "skims", "iterations"])
+def test_a_table_is_identical_over_two_runs(sixty_zones, table):
+    one, other = quiet_all_or_nothing(sixty_zones), quiet_all_or_nothing(sixty_zones)
+    assert numbers(getattr(one, table)) == numbers(getattr(other, table))
+
+
+@pytest.mark.parametrize("threads", [2, 8])
+def test_a_skim_is_identical_at_any_number_of_threads(sixty_zones, threads):
+    assert numbers(omn.skim(sixty_zones.network, threads=1)) == numbers(omn.skim(sixty_zones.network, threads=threads))
 
 
 def test_a_saved_result_opens_with_equal_tables_and_record(sioux_falls, tmp_path):
@@ -234,27 +418,88 @@ def test_a_saved_result_opens_with_equal_tables_and_record(sioux_falls, tmp_path
     assert opened.record == result.record
 
 
+def hand_record(**settings):
+    network, demand = hand_case(HAND_DEMAND)
+    return omn.assign(network, demand, mode="car", congestion=False, **settings).record
+
+
 def test_the_record_holds_the_settings_the_run_used():
-    network, demand = hand_case(HAND_DEMAND)
-    record = omn.assign(network, demand, mode="car", congestion=False, threads=2).record
-    assert record["settings"] == {"routes": "least_cost", "congestion": False, "threads": 2}
-    assert record["parameters"] == {"bike_speed": 15.0, "walk_speed": 4.8}
-    assert record["found"]["trips_assigned_per_h"] == 180.0
+    assert hand_record(threads=2)["settings"] == {"routes": "least_cost", "congestion": False, "threads": 2}
 
 
-def test_the_record_holds_the_hours_the_kilometres_and_the_mean_trip_time_found_by_hand():
-    # Links other than connectors: A to B 100 trips * 2 min, B to A 50 * 3 min, C to B 30 * (1 + 10) min:
-    # 200 + 150 + 330 = 680 min = 34 / 3 hours. The nodes are 100 m apart in table order (c, a1, a2, a3, b1, b2, b3),
-    # so a3-b3, b2-a2 and a1-b1 are 300 m and c-a1 100 m: (100 * 300 + 50 * 300 + 30 * 400) m = 57 km.
-    # With connectors: 100 * 2.2 + 50 * 3.2 + 30 * 11.1 = 713 min over 180 trips.
-    network, demand = hand_case(HAND_DEMAND)
-    found = omn.assign(network, demand, mode="car", congestion=False).record["found"]
-    assert found["hours_travelled_per_h"] == pytest.approx(34 / 3, rel=1e-12)
-    assert found["km_travelled_per_h"] == pytest.approx(57.0, rel=1e-12)
-    assert found["mean_trip_time_min"] == pytest.approx(713 / 180, rel=1e-12)
+def test_the_record_holds_the_networks_parameters():
+    assert hand_record()["parameters"] == {"bike_speed": 15.0, "walk_speed": 4.8}
+
+
+def test_the_record_holds_the_trips_assigned():
+    assert hand_record()["found"]["modes"]["car"]["trips_assigned_per_h"] == 180.0  # 100 + 50 + 30
+
+
+def test_the_record_holds_the_hours_travelled_on_links_other_than_connectors():
+    # A to B 100 trips * 2 min, B to A 50 * 3 min, C to B 30 * (1 + 10) min: 200 + 150 + 330 = 680 min = 34 / 3 h.
+    assert hand_record()["found"]["modes"]["car"]["hours_travelled_per_h"] == pytest.approx(34 / 3, rel=1e-12)
+
+
+def test_the_record_holds_the_kilometres_travelled_on_links_other_than_connectors():
+    # The nodes are 100 m apart in table order (c, a1, a2, a3, b1, b2, b3), so a3-b3, b2-a2 and a1-b1 are 300 m
+    # and c-a1 100 m: (100 * 300 + 50 * 300 + 30 * 400) m = 57 km.
+    assert hand_record()["found"]["modes"]["car"]["km_travelled_per_h"] == pytest.approx(57.0, rel=1e-12)
+
+
+def test_the_record_holds_the_mean_time_of_a_trip_with_its_connectors():
+    # 100 * 2.2 + 50 * 3.2 + 30 * 11.1 = 713 min over 180 trips.
+    assert hand_record()["found"]["modes"]["car"]["mean_trip_time_min"] == pytest.approx(713 / 180, rel=1e-12)
+
+
+@pytest.mark.parametrize("mode, routes, congestion", [("car", "least_cost", True), ("bike", "logit", False), ("walk", "least_cost", False)])
+def test_the_default_routes_and_congestion_of_each_mode(mode, routes, congestion):
+    run = settings_of(mode, {})
+    assert (run["routes"], run["congestion"]) == (routes, congestion)
+
+
+def test_congestion_asked_for_bikes_stays_off():
+    assert settings_of("bike", {"congestion": True})["congestion"] is False
+
+
+def test_walkers_are_assigned_with_the_default_settings():
+    """The defaults of walk are least-cost routes without congestion: all-or-nothing."""
+    network, demand = three_modes(BY_MODE)
+    assert omn.assign(network, demand, mode="walk").links.set_index("link_id")["flow"].to_dict() == {"walk": 30.0}
 
 
 def test_a_setting_that_does_not_exist_is_refused():
     network, demand = hand_case(HAND_DEMAND)
     with pytest.raises(ValueError, match="congestoin"):
         omn.assign(network, demand, mode="car", congestoin=False)
+
+
+@pytest.mark.parametrize("threads", [-1, 2.7, "two", True])
+def test_threads_that_are_not_a_whole_number_from_zero_are_refused(threads):
+    network, demand = hand_case(HAND_DEMAND)
+    with pytest.raises(ValueError, match="threads"):
+        omn.assign(network, demand, mode="car", congestion=False, threads=threads)
+
+
+def test_a_mode_that_does_not_exist_is_refused_by_a_skim():
+    network, _ = hand_case(HAND_DEMAND)
+    with pytest.raises(ValueError, match="boat"):
+        omn.skim(network, mode="boat")
+
+
+def test_a_class_that_does_not_exist_is_refused_by_the_shortest_route():
+    network, _ = hand_case(HAND_DEMAND)
+    with pytest.raises(ValueError, match="nobody"):
+        omn.shortest_route(network, "A", "B", class_id="nobody")
+
+
+def test_no_class_at_all_is_refused():
+    with pytest.raises(ValueError, match="class"):
+        omn.Classes({})
+
+
+def test_a_negative_cost_is_refused_by_the_name_of_its_link():
+    # A coefficient of -1 per minute makes every car link's cost negative; the first in the table is c-a1.
+    network, _ = hand_case(HAND_DEMAND)
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": -1.0}}})
+    with pytest.raises(ValueError, match="'c-a1'"):
+        omn.skim(network, classes, mode="car")

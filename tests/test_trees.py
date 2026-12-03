@@ -3,6 +3,8 @@ routes. Every expected value is networkx's, on a graph that the test itself prun
 an arc of infinite cost does not exist, and no route passes through a node whose `through` is false.
 """
 
+import multiprocessing
+
 import networkx as nx
 import numpy as np
 import pytest
@@ -29,9 +31,9 @@ class Random:
     that it is unique (`unique_routes`), it does not assume it.
     """
 
-    def __init__(self, seed):
+    def __init__(self, seed, n=None, n_zones=12, share_of_pairs=0.6):
         rng = np.random.default_rng(seed)
-        self.n = int(rng.integers(30, 201))
+        self.n = int(rng.integers(30, 201)) if n is None else n
         n_arcs = 4 * self.n
         pairs = set()
         while len(pairs) < n_arcs:
@@ -46,13 +48,13 @@ class Random:
         self.cost[rng.random(n_arcs) < 0.05] = INF  # barred arcs
         self.extra = rng.uniform(0.0, 100.0, n_arcs)
         self.through = rng.random(self.n) >= 0.15
-        # Zones: 12 nodes, half of them closed to through routes when the graph has enough closed nodes.
+        # Zones: `n_zones` nodes, half of them closed to through routes when the graph has enough closed nodes.
         closed = np.flatnonzero(~self.through)
         open_ = np.flatnonzero(self.through)
-        some_closed = rng.choice(closed, min(6, len(closed)), replace=False)
-        some_open = rng.choice(open_, 12 - len(some_closed), replace=False)
+        some_closed = rng.choice(closed, min(n_zones // 2, len(closed)), replace=False)
+        some_open = rng.choice(open_, n_zones - len(some_closed), replace=False)
         self.zones = np.sort(np.concatenate([some_closed, some_open]))
-        od = [(int(o), int(d)) for o in self.zones for d in self.zones if o != d and rng.random() < 0.6]
+        od = [(int(o), int(d)) for o in self.zones for d in self.zones if o != d and rng.random() < share_of_pairs]
         self.od_origin = np.array([o for o, _ in od])
         self.od_destination = np.array([d for _, d in od])
         self.od_flow = rng.uniform(1.0, 500.0, len(od))
@@ -126,20 +128,38 @@ def test_least_costs_to_each_zone_equal_networkx_on_the_reversed_graph(seed):
             assert matrix[i, node] == pytest.approx(expected.get(node, INF), rel=1e-9)
 
 
+def networkx_flows(r):
+    """The flow on every arc when each demand row travels on networkx's route."""
+    expected = np.zeros(len(r.cost))
+    for row, _, route in r.networkx_routes():
+        if route is not None:
+            for a, b in zip(route[:-1], route[1:]):
+                expected[r.arc_of[(a, b)]] += r.od_flow[row]
+    return expected
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_loaded_flows_equal_the_flows_on_networkx_routes(seed):
     r = Random(seed)
     assert r.unique_routes()  # so that networkx's route is the only least-cost route
-    expected_flow = np.zeros(len(r.cost))
-    expected_least = np.empty(len(r.od_flow))
-    for row, cost, route in r.networkx_routes():
-        expected_least[row] = cost
-        if route is not None:
-            for a, b in zip(route[:-1], route[1:]):
-                expected_flow[r.arc_of[(a, b)]] += r.od_flow[row]
-    flow, least = r.load()
-    assert least == pytest.approx(expected_least, rel=1e-9)
-    assert flow == pytest.approx(expected_flow, rel=1e-9, abs=1e-9)
+    flow, _ = r.load()
+    assert flow == pytest.approx(networkx_flows(r), rel=1e-9, abs=1e-9)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_least_cost_of_each_row_equals_networkx(seed):
+    r = Random(seed)
+    _, least = r.load()
+    expected = np.array([cost for _, cost, _ in r.networkx_routes()])
+    assert least == pytest.approx(expected, rel=1e-9)
+
+
+def test_loaded_flows_equal_networkx_with_more_origins_than_are_held_at_once():
+    """300 origins: more than the 256 whose flows are held at once, so the loading runs in two rounds."""
+    r = Random(100, n=400, n_zones=300, share_of_pairs=0.01)
+    assert len(np.unique(r.od_origin)) > 256 and r.unique_routes()
+    flow, _ = r.load()
+    assert flow == pytest.approx(networkx_flows(r), rel=1e-9, abs=1e-9)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -219,41 +239,80 @@ def test_some_random_graph_has_a_row_without_a_route():
     assert any(any(route is None for _, _, route in Random(seed).networkx_routes()) for seed in SEEDS)
 
 
-@pytest.mark.parametrize("seed", [0, 7, 13])
-def test_every_table_of_bytes_is_identical_at_1_2_and_8_threads(seed):
-    r = Random(seed)
-
-    def run(threads):
-        return (
-            _core.load(r.graph, floats(r.cost), indices(r.od_origin), indices(r.od_destination), floats(r.od_flow), threads),
-            _core.costs(r.graph, floats(r.cost), indices(r.zones), indices(r.zones), [floats(r.extra)], threads),
-            _core.paths(r.graph, floats(r.cost), indices(r.od_origin), indices(r.od_destination), threads),
-            _core.to_destination(r.graph, floats(r.cost), indices(r.zones), threads),
-        )
-
-    one = run(1)
-    assert one == run(2)
-    assert one == run(8)
+MANY = Random(200, n=150, n_zones=40)  # 40 origins: five blocks of 8, so the order of the block sums matters
+KERNELS = {
+    "load": lambda r, t: _core.load(r.graph, floats(r.cost), indices(r.od_origin), indices(r.od_destination), floats(r.od_flow), t),
+    "costs": lambda r, t: _core.costs(r.graph, floats(r.cost), indices(r.zones), indices(r.zones), [floats(r.extra)], t),
+    "paths": lambda r, t: _core.paths(r.graph, floats(r.cost), indices(r.od_origin), indices(r.od_destination), t),
+    "to_destination": lambda r, t: _core.to_destination(r.graph, floats(r.cost), indices(r.zones), t),
+}
 
 
-def test_a_wrong_input_raises_an_error_and_never_reads_out_of_bounds():
-    graph = _core.Graph(3, indices([0, 1]), indices([1, 2]), bytes([1, 1, 1]))
-    cost = floats([1.0, 1.0])
-    with pytest.raises(ValueError, match="32-bit"):
-        _core.Graph(3, b"\x00\x00\x00", indices([1]), bytes([1, 1, 1]))  # three bytes are not an index
-    with pytest.raises(ValueError, match="nodes"):
-        _core.Graph(3, indices([0]), indices([3]), bytes([1, 1, 1]))  # node 3 of 3 does not exist
-    with pytest.raises(ValueError, match="through"):
-        _core.Graph(3, indices([0]), indices([1]), bytes([1, 1]))  # two marks for three nodes
-    with pytest.raises(ValueError, match="cost"):
-        _core.load(graph, floats([1.0]), indices([0]), indices([2]), floats([1.0]), 1)  # one cost for two arcs
-    with pytest.raises(ValueError, match="64-bit"):
-        _core.load(graph, cost[:-1], indices([0]), indices([2]), floats([1.0]), 1)  # a cut value
-    with pytest.raises(ValueError, match="od_destination"):
-        _core.load(graph, cost, indices([0]), indices([9]), floats([1.0]), 1)  # node 9 does not exist
-    with pytest.raises(ValueError, match="od_flow"):
-        _core.load(graph, cost, indices([0]), indices([2]), floats([1.0, 2.0]), 1)  # two flows for one pair
-    with pytest.raises(ValueError, match="cost"):
-        _core.load(graph, floats([1.0, -1.0]), indices([0]), indices([2]), floats([1.0]), 1)  # a negative cost
-    with pytest.raises(ValueError, match="extra"):
-        _core.costs(graph, cost, indices([0]), indices([2]), [floats([1.0])], 1)  # one extra value for two arcs
+@pytest.mark.parametrize("kernel", KERNELS)
+@pytest.mark.parametrize("threads", [2, 8])
+def test_a_kernels_bytes_are_identical_at_any_number_of_threads(kernel, threads):
+    assert KERNELS[kernel](MANY, threads) == KERNELS[kernel](MANY, 1)
+
+
+def test_more_threads_than_can_be_started_give_the_same_bytes():
+    """A number of threads far above the machine's cores is brought down to one per core."""
+    assert KERNELS["load"](MANY, 1_000_000) == KERNELS["load"](MANY, 1)
+
+
+def child_costs(queue):
+    queue.put(len(KERNELS["costs"](MANY, 2)[0]))
+
+
+@pytest.mark.skipif("fork" not in multiprocessing.get_all_start_methods(), reason="this system cannot fork a process")
+@pytest.mark.filterwarnings("ignore:.*fork.*:DeprecationWarning")
+def test_a_process_forked_after_a_parallel_call_can_call_a_kernel():
+    """A forked child has the parent's memory but not its threads: its call must start its own."""
+    KERNELS["costs"](MANY, 2)  # the parent starts its threads
+    context = multiprocessing.get_context("fork")
+    queue = context.Queue()
+    child = context.Process(target=child_costs, args=(queue,))
+    child.start()
+    child.join(60)
+    alive = child.is_alive()
+    if alive:
+        child.kill()
+    assert not alive
+    assert queue.get(timeout=5) == 40 * 40 * 8  # the bytes of a 40 by 40 matrix of 64-bit values
+
+
+LINE = dict(n=3, arc_from=[0, 1], arc_to=[1, 2], cost=[1.0, 1.0])  # 0 -> 1 -> 2
+
+
+def line():
+    return _core.Graph(3, indices(LINE["arc_from"]), indices(LINE["arc_to"]), bytes([1, 1, 1]))
+
+
+COST = floats(LINE["cost"])
+REFUSED = {
+    "three bytes are not an index": (lambda: _core.Graph(3, b"\x00\x00\x00", indices([1]), bytes([1, 1, 1])), "32-bit"),
+    "an arc to node 3 of 3": (lambda: _core.Graph(3, indices([0]), indices([3]), bytes([1, 1, 1])), "arc_to"),
+    "two marks for three nodes": (lambda: _core.Graph(3, indices([0]), indices([1]), bytes([1, 1])), "through"),
+    "one cost for two arcs": (lambda: _core.load(line(), floats([1.0]), indices([0]), indices([2]), floats([1.0]), 1), "cost"),
+    "a cut value": (lambda: _core.load(line(), COST[:-1], indices([0]), indices([2]), floats([1.0]), 1), "64-bit"),
+    "a negative cost": (lambda: _core.load(line(), floats([1.0, -1.0]), indices([0]), indices([2]), floats([1.0]), 1), "cost"),
+    "a cost that is not a number": (lambda: _core.paths(line(), floats([1.0, np.nan]), indices([0]), indices([2]), 1), "cost"),
+    "load from node 9": (lambda: _core.load(line(), COST, indices([9]), indices([2]), floats([1.0]), 1), "od_origin"),
+    "load to node 9": (lambda: _core.load(line(), COST, indices([0]), indices([9]), floats([1.0]), 1), "od_destination"),
+    "two flows for one pair": (lambda: _core.load(line(), COST, indices([0]), indices([2]), floats([1.0, 2.0]), 1), "od_flow"),
+    "a negative flow": (lambda: _core.load(line(), COST, indices([0]), indices([2]), floats([-1.0]), 1), "od_flow"),
+    "a flow that is not a number": (lambda: _core.load(line(), COST, indices([0]), indices([2]), floats([np.nan]), 1), "od_flow"),
+    "costs from node 9": (lambda: _core.costs(line(), COST, indices([9]), indices([2]), [], 1), "origins"),
+    "costs to node 9": (lambda: _core.costs(line(), COST, indices([0]), indices([9]), [], 1), "destinations"),
+    "one extra value for two arcs": (lambda: _core.costs(line(), COST, indices([0]), indices([2]), [floats([1.0])], 1), "extra"),
+    "a route from node 9": (lambda: _core.paths(line(), COST, indices([9]), indices([2]), 1), "od_origin"),
+    "a route to node 9": (lambda: _core.paths(line(), COST, indices([0]), indices([9]), 1), "od_destination"),
+    "two origins for one destination": (lambda: _core.paths(line(), COST, indices([0, 1]), indices([2]), 1), "od_origin"),
+    "backward costs to node 9": (lambda: _core.to_destination(line(), COST, indices([9]), 1), "destinations"),
+}
+
+
+@pytest.mark.parametrize("case", REFUSED)
+def test_a_wrong_input_raises_a_value_error_that_names_it(case):
+    call, named = REFUSED[case]
+    with pytest.raises(ValueError, match=named):
+        call()

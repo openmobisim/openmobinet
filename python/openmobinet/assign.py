@@ -11,7 +11,7 @@ import pandas as pd
 
 from openmobinet import _core, costs, tables
 from openmobinet.classes import Classes
-from openmobinet.graph import mode_graph
+from openmobinet.graph import mode_graph, thread_count
 from openmobinet.result import Result
 from openmobinet.skim import pairs_table, zone_costs
 
@@ -36,7 +36,7 @@ def settings_of(mode, given):
     if run["routes"] not in ("least_cost", "logit"):
         raise ValueError(f"settings: routes is '{run['routes']}'; it is 'least_cost' or 'logit'")
     run["congestion"] = mode == "car" if run["congestion"] is None else bool(run["congestion"]) and mode == "car"
-    run["threads"] = int(run["threads"])
+    run["threads"] = thread_count(run["threads"])
     return run
 
 
@@ -116,13 +116,13 @@ def assign(network, demand, classes=None, mode="car", **settings):
     iterations = pd.DataFrame(
         [{"model": mode, "iteration": 0, "gap": np.nan, "step": 1.0, "objective": np.nan, "seconds": seconds}]
     )
-    found = {
-        "iterations": 1,
+    of_mode = {
         "trips_assigned_per_h": float(rows["trips_per_h"][routed].sum()),
         "trips_inside_one_zone_per_h": intrazonal_trips,
         "trips_without_route_per_h": float(rows["trips_per_h"][~routed].sum() + lost["trips_per_h"].sum()),
         **totals(links, network, rows["trips_per_h"][routed].sum()),
     }
+    found = {"iterations": 1, "modes": {mode: of_mode}}
     result = Result(
         record_of(network, demand, classes, mode, run, counts, found),
         links=links,
@@ -149,7 +149,8 @@ def links_table(network, classes, mode, graph, flows, free_flow, time_min):
         equivalent = sum(classes[class_id]["car_equivalent"] * one for class_id, one in flows.items())[graph.link_rows]
         table["flow_car_equivalent"] = equivalent
         if "capacity_veh_h" in links.columns:
-            table["volume_capacity"] = equivalent / links["capacity_veh_h"].to_numpy(dtype=float)
+            capacity = links["capacity_veh_h"].to_numpy(dtype=float)
+            table["volume_capacity"] = equivalent / np.where(capacity > 0, capacity, np.nan)
     return table
 
 
@@ -190,16 +191,19 @@ def skims_of_rows(network, classes, mode, time_min, rows, threads):
 
 def totals(links, network, trips):
     """What a run found on the links of its mode: the hours and kilometres travelled per hour on links other than
-    connectors, and the mean time of a trip in minutes, its connectors included."""
+    connectors, and the mean time of a trip in minutes, its connectors included (left out when no trip is
+    assigned)."""
     lengths = network._links.set_index("link_id")["length_m"].reindex(links["link_id"]).to_numpy(dtype=float)
     real = (links["road_class"] != "connector").to_numpy()
     minutes = np.nan_to_num(links["flow"].to_numpy() * links["time_min"].to_numpy())
     metres = np.nan_to_num(links["flow"].to_numpy() * lengths)
-    return {
+    found = {
         "hours_travelled_per_h": float(minutes[real].sum() / 60.0),
         "km_travelled_per_h": float(metres[real].sum() / 1000.0),
-        "mean_trip_time_min": float(minutes.sum() / trips) if trips > 0 else float("nan"),
     }
+    if trips > 0:
+        found["mean_trip_time_min"] = float(minutes.sum() / trips)
+    return found
 
 
 def record_of(network, demand, classes, mode, run, counts, found):
