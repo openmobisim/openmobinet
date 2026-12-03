@@ -59,8 +59,9 @@ def settings_of(mode, given):
     mix of them and the two points before, which needs fewer iterations) or `msa` (successive averages); `objective` is `user` (the user equilibrium) or `system`
     (the system optimum); `bpr_alpha` and `bpr_beta` are the delay function's parameters on links without their
     own; the run stops at the relative gap `gap` or after `max_iterations`. Under logit routes: `max_routes` is
-    the size of a pair's route set, `nest_scale` the logit's scale (mu; the lectures' theta is 1 / mu), and with
-    congestion the route flows move by 1 / (n + 1) ** `step_exponent` until their residual is `gap`. `threads` is
+    the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often written theta), and with
+    congestion the route flows move by 1 / (n + 1) ** `step_exponent` (above 0, at most 1) until their residual
+    is `gap`. `threads` is
     0 for one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
@@ -78,8 +79,12 @@ def settings_of(mode, given):
         run[name] = float(run[name])
         if not run[name] >= 0:
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
-    if not run["nest_scale"] > 0:
-        raise ValueError("settings: nest_scale is 0; it is above zero")
+    if not (run["nest_scale"] > 0 and np.isfinite(run["nest_scale"])):
+        raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is a number above zero")
+    if not 0 < run["step_exponent"] <= 1:
+        raise ValueError(f"settings: step_exponent is {run['step_exponent']}; it is above 0 and at most 1 (larger steps die out before the equilibrium is reached)")
+    if run["routes"] == "logit" and run["objective"] == "system":
+        raise ValueError("settings: objective 'system' is for least-cost routes; logit routes have no system optimum here")
     for name in ("max_iterations", "max_routes"):
         whole = isinstance(run[name], (int, np.integer, float)) and float(run[name]).is_integer()
         if isinstance(run[name], bool) or not whole or run[name] < 1:
@@ -379,11 +384,15 @@ def assign(network, demand, classes=None, mode="car", **settings):
     """Assign the demand of one mode: every demand row naming `mode` travels by it.
 
     Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
-    `max_iterations`, `gap`, `threads`. With least-cost routes and without congestion this is the all-or-nothing
-    assignment at free-flow times; with congestion (cars) the user equilibrium, or the system optimum. Returns a
-    `Result` with the tables `links` (per link: flow and time), `link_classes` (per link and class: flow and
-    cost), `skims` (per pair with demand and class: the cost, time and length of its least-cost route at the final
-    times), `iterations` (per iteration: the relative gap, the step and the objective), and the record.
+    `max_iterations`, `gap`, `nest_scale`, `max_routes`, `step_exponent`, `threads`. With least-cost routes and
+    without congestion this is the all-or-nothing assignment at free-flow times; with congestion (cars) the user
+    equilibrium, or the system optimum. With logit routes the trips of a pair spread over its route set: one
+    loading without congestion, the stochastic user equilibrium with it. Returns a `Result` with the tables
+    `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
+    demand and class: the cost, time and length of its least-cost route at the final times; under logit routes
+    the logsum and the expected time and length over its routes), `routes` (under logit routes: every route with
+    its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
+    of the route flows; the step; the objective), and the record.
 
     After a system optimum the `skims` still hold each pair's least cost at the real times, which is not what its
     travellers pay: they are spread so that the total is least. Their mean time is in the record.
@@ -400,9 +409,8 @@ def assign(network, demand, classes=None, mode="car", **settings):
         chosen, arc_times, iterations = logit.logit_assignment(network, classes, graph, rows, run)
         flows = {c: graph.per_link(one["set"].arc_flows(one["flow"])) for c, one in chosen.items()}
         time_min = graph.per_link(arc_times, fill=np.nan)
-        zone_of_node = {node: zone for zone, node in graph.zone_node.items()}
-        routes = logit.routes_table(network, classes, graph, chosen, arc_times, zone_of_node)
-        skims = logit.skims_table(network, classes, graph, chosen, arc_times, zone_of_node)
+        routes = logit.routes_table(network, classes, graph, chosen, arc_times)
+        skims = logit.skims_table(network, classes, graph, chosen, arc_times)
     elif run["congestion"]:
         run["method"] = method_used(classes, rows, run)  # the record holds the method the run used
         arc_flows, arc_times, iterations = equilibrium(network, classes, graph, rows, run)

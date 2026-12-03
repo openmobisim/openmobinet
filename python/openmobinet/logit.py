@@ -5,7 +5,7 @@ class's free-flow cost. Among them the travellers of the pair spread by a logit 
 
     P_r is proportional to exp(-c_r / mu - b * ln PS_r)
 
-c_r the route's cost at the current link times, mu the `nest_scale` (the lectures' theta is 1 / mu), PS_r the
+c_r the route's cost at the current link times, mu the `nest_scale` (1 / mu is often written theta), PS_r the
 route's path size by length (Ben-Akiva and Bierlaire 1999) and b the class's coefficient `<mode>_ln_path_size`:
 -1 gives the path-size logit, in which routes that share links count for less; 0 the plain logit.
 
@@ -76,7 +76,9 @@ class RouteSet:
         value = -np.asarray(route_cost, dtype=float) / nest_scale - path_size_coefficient * np.log(self.path_size)
         best = np.full(self.n_pairs, -np.inf)
         np.maximum.at(best, self.pair, value)  # the exponentials are taken against each pair's best value
-        weight = np.exp(value - best[self.pair])
+        # A pair whose routes all cost infinity (times beyond what a number holds) has no best value to compare
+        # with: its routes then share equally.
+        weight = np.exp(np.where(np.isfinite(best[self.pair]), value - best[self.pair], 0.0))
         total = np.bincount(self.pair, weights=weight, minlength=self.n_pairs)
         with np.errstate(divide="ignore"):
             logsum = -nest_scale * (best + np.log(total))
@@ -111,10 +113,13 @@ def route_set(network, graph, arc_cost, origins, destinations, k, threads=0):
 
 
 def class_pairs(rows, class_id):
-    """The pairs of zones' nodes with trips of one class, and the trips of each pair (its rows added)."""
+    """The pairs of zones with trips of one class: a table with one row per pair, its zones (`origin`,
+    `destination`), their nodes, and its trips per hour (its demand rows added). Two zones on one node are two
+    pairs, with the same routes."""
     mine = rows[rows["class_id"] == class_id]
-    pairs = mine.groupby(["origin_node", "destination_node"], sort=True)["trips_per_h"].sum().reset_index()
-    return pairs["origin_node"].to_numpy(), pairs["destination_node"].to_numpy(), pairs["trips_per_h"].to_numpy(dtype=float)
+    grouped = mine.groupby(["origin", "destination"], sort=True)
+    pairs = grouped.agg(origin_node=("origin_node", "first"), destination_node=("destination_node", "first"), trips_per_h=("trips_per_h", "sum"))
+    return pairs.reset_index()
 
 
 def logit_assignment(network, classes, graph, rows, run, watch=None):
@@ -130,8 +135,8 @@ def logit_assignment(network, classes, graph, rows, run, watch=None):
             stop when residual <= `gap` or n = `max_iterations`
             f = f + (target - f) / (n + 1) ** `step_exponent`       successive averages
 
-    Returns per class its route set, its pairs (origin nodes, destination nodes, trips), its route flows,
-    probabilities and each pair's logsum; the links' times; the rows of the `iterations` table. `watch(n, flows, numbers)` is called at every iteration with the route flows per class
+    Returns per class its route set, its pairs (a table: zones, nodes, trips), its route flows, probabilities
+    and each pair's logsum; the links' times; the rows of the `iterations` table. `watch(n, flows, numbers)` is called at every iteration with the route flows per class
     and a dict holding the `gap` (the residual).
     """
     started = time.perf_counter()
@@ -147,10 +152,11 @@ def logit_assignment(network, classes, graph, rows, run, watch=None):
         other[c] = costs.fixed_cost(network, classes, c, mode)[graph.link_rows]  # infinite on a barred link
         weight[c] = classes[c]["car_equivalent"]
         path_size_coefficient[c] = coefficients[f"{mode}_ln_path_size"]
-        origins, destinations, trips = class_pairs(rows, c)
-        pairs[c] = (origins, destinations, trips)
-        sets[c] = route_set(network, graph, per_minute[c] * free_flow + other[c], origins, destinations, run["max_routes"], run["threads"])
-        demand[c] = trips[sets[c].pair]  # each route's pair's trips
+        pairs[c] = class_pairs(rows, c)
+        sets[c] = route_set(
+            network, graph, per_minute[c] * free_flow + other[c], pairs[c]["origin_node"], pairs[c]["destination_node"], run["max_routes"], run["threads"]
+        )
+        demand[c] = pairs[c]["trips_per_h"].to_numpy(dtype=float)[sets[c].pair]  # each route's pair's trips
 
     def choose(times):
         """Each class's route probabilities and logsums at the link times."""
@@ -194,7 +200,7 @@ def logit_assignment(network, classes, graph, rows, run, watch=None):
     return found, times, iterations
 
 
-def routes_table(network, classes, graph, found, times, zone_of_node):
+def routes_table(network, classes, graph, found, times):
     """The result's `routes` table: one row per route of a pair, class and mode, with its links (ids joined by
     `;`), its length, its time and cost at the final link times, its path size, its probability and its flow."""
     link_ids = network._links["link_id"].to_numpy()[graph.link_rows]
@@ -207,8 +213,8 @@ def routes_table(network, classes, graph, found, times, zone_of_node):
         parts.append(
             pd.DataFrame(
                 {
-                    "origin": [zone_of_node[node] for node in pairs[0][routes.pair]],
-                    "destination": [zone_of_node[node] for node in pairs[1][routes.pair]],
+                    "origin": pairs["origin"].to_numpy()[routes.pair],
+                    "destination": pairs["destination"].to_numpy()[routes.pair],
                     "class_id": class_id,
                     "mode": graph.mode,
                     "route": routes.number,
@@ -225,29 +231,35 @@ def routes_table(network, classes, graph, found, times, zone_of_node):
     return pd.concat(parts, ignore_index=True)
 
 
-def skims_table(network, classes, graph, found, times, zone_of_node):
+def skims_table(network, classes, graph, found, times):
     """The result's `skims` table under logit routes: per pair with demand and class, the `cost` of the route set
-    as travellers perceive it (the logsum, plus the mode's constant), and the expected `time_min` and `length_m`
-    over its routes. A pair without a route has an infinite cost and missing expectations."""
+    as travellers perceive it (the logsum, plus the mode's constant), and the expected values over its routes,
+    each route weighted by its probability, of `time_min`, `length_m` and the class's other cost attributes. A
+    pair without a route has an infinite cost and missing expectations."""
+    links = network._links.iloc[graph.link_rows]
     parts = []
     for class_id, one in found.items():
-        routes, (origins, destinations, _) = one["set"], one["pairs"]
-        expected_time = np.bincount(routes.pair, weights=one["probability"] * routes.sum(times), minlength=routes.n_pairs)
-        expected_length = np.bincount(routes.pair, weights=one["probability"] * routes.length_m, minlength=routes.n_pairs)
+        routes, pairs = one["set"], one["pairs"]
         has_route = np.diff(routes.first) > 0
-        parts.append(
-            pd.DataFrame(
-                {
-                    "origin": [zone_of_node[node] for node in origins],
-                    "destination": [zone_of_node[node] for node in destinations],
-                    "class_id": class_id,
-                    "mode": graph.mode,
-                    "cost": one["logsum"] + costs.mode_constant(classes, class_id, graph.mode),
-                    "time_min": np.where(has_route, expected_time, np.nan),
-                    "length_m": np.where(has_route, expected_length, np.nan),
-                }
-            )
+
+        def expected(route_values, routes=routes, one=one, has_route=has_route):
+            summed = np.bincount(routes.pair, weights=one["probability"] * route_values, minlength=routes.n_pairs)
+            return np.where(has_route, summed, np.nan)
+
+        table = pd.DataFrame(
+            {
+                "origin": pairs["origin"].to_numpy(),
+                "destination": pairs["destination"].to_numpy(),
+                "class_id": class_id,
+                "mode": graph.mode,
+                "cost": one["logsum"] + costs.mode_constant(classes, class_id, graph.mode),
+                "time_min": expected(routes.sum(times)),
+                "length_m": expected(routes.length_m),
+            }
         )
+        for column in costs.attribute_columns(network, classes, class_id, graph.mode):
+            table[column] = expected(routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0)))
+        parts.append(table)
     return pd.concat(parts, ignore_index=True)
 
 
@@ -255,25 +267,40 @@ def routes(network, origin, destination, mode="car", k=6, classes=None, class_id
     """The `k` cheapest loopless routes from zone `origin` to zone `destination` by `mode` at free-flow times, as
     a routes table: per route its `links`, `length_m`, `time_min`, `cost`, `path_size` and the `probability` the
     logit model gives it within this set at the scale `nest_scale`. The costs are those of `class_id` in `classes`
-    (default: the first class; without classes, time-only). No row when there is no route.
+    (default: the first class; without classes, time-only). No row when there is no route, or from a zone to
+    itself.
+
+    The routes come cheapest first, routes of equal cost in the order of their links in the links table. When
+    several routes of equal cost compete for the last place, which of them is taken is fixed (the same on every
+    run) but follows no rule a user can rely on; the routes for `k` are always among the routes for `k + 1`.
     """
     classes = Classes() if classes is None else classes
     class_id = classes.ids[0] if class_id is None else str(class_id)
     if class_id not in classes:
         raise ValueError(f"classes: '{class_id}' is not one of the classes {', '.join(classes.ids)}")
+    if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k < 1:
+        raise ValueError(f"routes: k is {k!r}; it is a whole number, 1 or more")
+    if isinstance(nest_scale, bool) or not isinstance(nest_scale, (int, float, np.integer, np.floating)) or not 0 < nest_scale < np.inf:
+        raise ValueError(f"routes: nest_scale is {nest_scale!r}; it is a number above zero")
     graph = mode_graph(network, mode)
     for zone in (origin, destination):
         if str(zone) not in graph.zone_node:
             raise ValueError(f"zones: '{zone}' is not a zone with a node")
-    ends = (np.array([graph.zone_node[str(origin)]]), np.array([graph.zone_node[str(destination)]]))
+    pairs = pd.DataFrame(
+        {
+            "origin": [str(origin)],
+            "destination": [str(destination)],
+            "origin_node": [graph.zone_node[str(origin)]],
+            "destination_node": [graph.zone_node[str(destination)]],
+            "trips_per_h": [np.nan],
+        }
+    )
     times = costs.free_flow_min(network, mode)[graph.link_rows]
     coefficients = classes[class_id]["coefficients"]
     other = costs.fixed_cost(network, classes, class_id, mode)[graph.link_rows]
     arc_cost = coefficients[costs.TIME_COEFFICIENT[mode]] * times + other
-    found = route_set(network, graph, arc_cost, *ends, k, threads)
+    found = route_set(network, graph, arc_cost, pairs["origin_node"], pairs["destination_node"], k, threads)
     route_cost = found.sum(np.where(np.isfinite(arc_cost), arc_cost, 0.0))
-    probability, logsum = found.probabilities(route_cost, nest_scale, coefficients[f"{mode}_ln_path_size"])
-    one = {"set": found, "pairs": (*ends, np.array([np.nan])), "flow": np.full(found.n_routes, np.nan), "probability": probability, "logsum": logsum}
-    zone_of_node = {node: zone for zone, node in graph.zone_node.items()}
-    single = Classes({class_id: classes[class_id]})
-    return routes_table(network, single, graph, {class_id: one}, times, zone_of_node)
+    probability, logsum = found.probabilities(route_cost, float(nest_scale), coefficients[f"{mode}_ln_path_size"])
+    one = {"set": found, "pairs": pairs, "flow": np.full(found.n_routes, np.nan), "probability": probability, "logsum": logsum}
+    return routes_table(network, Classes({class_id: classes[class_id]}), graph, {class_id: one}, times)

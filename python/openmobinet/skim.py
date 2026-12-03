@@ -79,7 +79,7 @@ def skim(network, classes=None, mode="car", link_times=None, threads=0):
 
 def shortest_route(network, origin, destination, mode="car", classes=None, class_id=None, link_times=None):
     """The least-cost route from zone `origin` to zone `destination` by `mode`, as a routes table of one row
-    (no row when there is no route): its `links` (ids joined by `;`), `length_m`, `time_min` and `cost`.
+    (no row when there is no route, or from a zone to itself): its `links` (ids joined by `;`), `length_m`, `time_min` and `cost`.
 
     The cost is that of `class_id` in `classes` (default: the first class; without classes, time-only): the sum
     over the route's links plus the mode's constant.
@@ -110,4 +110,4 @@ def shortest_route(network, origin, destination, mode="car", classes=None, class
         "probability": 1.0,
         "flow": np.nan,
     }
-    return pd.DataFrame([route] if len(rows) > 0 or str(origin) == str(destination) else [], columns=list(route))
+    return pd.DataFrame([route] if len(rows) > 0 else [], columns=list(route))
