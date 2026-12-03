@@ -129,6 +129,14 @@ def fixed_cost(network, classes, class_id, mode):
     return cost
 
 
+def other_cost(network, classes, class_id, mode, needed):
+    """`fixed_cost`, but for a class that has no trip by the mode (`needed` false) zero everywhere: a column its
+    coefficients or its barred links name may then be missing from the links without stopping the run."""
+    if needed:
+        return fixed_cost(network, classes, class_id, mode)
+    return np.zeros(len(network._links))
+
+
 def class_cost(network, classes, class_id, mode, time_min):
     """The cost of every link for a class and mode at the link times `time_min` (minutes, table order): the
     class's time coefficient times the time, plus `fixed_cost`. Infinite on a link the class is barred from or
