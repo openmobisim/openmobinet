@@ -1,0 +1,21 @@
+# Rust
+target/
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+# The extension module that `maturin develop` puts beside the Python code
+python/openmobinet/_core*.so
+python/openmobinet/_core*.pyd
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+# Never part of this repository
+/docs/
+/CLAUDE.md
+/.claude/
