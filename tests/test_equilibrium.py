@@ -13,7 +13,7 @@ import pytest
 
 import openmobinet as omn
 from openmobinet import costs
-from openmobinet.assign import demand_rows, equilibrium, line_search, settings_of
+from openmobinet.assign import demand_rows, equilibrium, line_search, relative_gap, settings_of
 from openmobinet.graph import mode_graph
 
 SIOUX_FALLS = Path(__file__).parent / "fixtures" / "sioux_falls"
@@ -218,6 +218,17 @@ def test_cars_split_until_the_toll_is_worth_the_time_and_trucks_take_the_tolled_
     assert class_flows(result) == pytest.approx(expected, rel=1e-6, abs=1e-6)
 
 
+def test_the_objective_weighs_each_classs_other_costs_by_its_car_equivalent():
+    # At the equilibrium above, with x cars on link one: the two integrals 10 * q * (1 + 0.03 * (q / 1 000) ** 4)
+    # at q = x and 9 * q * (1 + 0.03 * (q / 1 000) ** 4) at q = 2 400 - x car equivalents, plus the toll in each
+    # class's minutes times its car equivalent: 2 * (1 500 - x) * 1 for the cars and 0.5 * 300 * 3 for the trucks.
+    x = bisect(lambda x: bpr(10.0, x, 1000.0) - bpr(9.0, 2400.0 - x, 1000.0) - 2.0, 0.0, 1500.0)
+    on_links = 10.0 * x * (1 + 0.03 * (x / 1000.0) ** 4) + 9.0 * (2400.0 - x) * (1 + 0.03 * ((2400.0 - x) / 1000.0) ** 4)
+    expected = on_links + 2.0 * (1500.0 - x) + 0.5 * 300.0 * 3.0
+    result = run(cars_and_trucks(), gap=1e-12)
+    assert result.iterations["objective"].iloc[-1] == pytest.approx(expected, rel=1e-9)
+
+
 def test_the_gap_counts_vehicles_not_car_equivalents():
     # After the first loading (above) all-or-nothing puts the cars on link two as well, at t2 + 2 against 17.59375,
     # and leaves the trucks there at t2 + 0.5. In vehicle minutes:
@@ -252,7 +263,8 @@ def heavy_trucks(car_equivalent=10.0):
 
 
 def test_frank_wolfe_converges_when_a_truck_counts_as_ten_cars():
-    """The objective falls along every step, so the gap must fall: two tiers, 100 and 1 000 iterations."""
+    """Two tiers: the gap after 1 000 iterations is smaller than after 100, and under 0.01. (Measured: 0.008 and
+    0.001; a slope that counts vehicles outside the delay function leaves it at 0.95.)"""
     after_100, after_1000 = (run(heavy_trucks(), gap=0.0, max_iterations=n).iterations["gap"].iloc[-1] for n in (100, 1000))
     print(f"a truck of 10 cars, Frank-Wolfe: gap {after_100:.2e} after 100 iterations, {after_1000:.2e} after 1 000")
     assert after_1000 < after_100 and after_1000 < 0.01
@@ -263,11 +275,26 @@ def test_the_objective_falls_at_every_step_when_car_equivalents_differ():
     assert (np.diff(objective) <= 1e-9 * objective[:-1]).all()
 
 
-def test_no_gap_is_below_zero():
-    """sum y * m is the least possible cost at the times of x, so the gap is zero or more at every iteration, also
-    when rounding makes the two sums cross (a truck of 5 cars on this network, near its equilibrium)."""
-    gaps = run(heavy_trucks(car_equivalent=5.0), gap=0.0, max_iterations=1000).iterations["gap"]
-    assert (gaps >= 0.0).all()
+def test_the_relative_gap_of_two_sums_by_hand():
+    # 100 vehicle minutes travelled, 90 on the least-cost routes: a tenth could be saved.
+    assert relative_gap(100.0, 90.0) == pytest.approx(0.1, rel=1e-12)
+
+
+def test_a_gap_below_zero_by_rounding_is_zero():
+    assert relative_gap(100.0, 100.00000000000003) == 0.0
+
+
+def test_a_gap_well_below_zero_is_left_to_be_seen():
+    # Least-cost routes cannot cost more than the routes travelled: 1 % more would be a fault, not rounding.
+    assert relative_gap(100.0, 101.0) == pytest.approx(-0.01, rel=1e-12)
+
+
+def test_the_gap_of_no_travel_is_zero():
+    assert relative_gap(0.0, 0.0) == 0.0
+
+
+def test_a_whole_number_of_iterations_written_as_a_real_is_taken():
+    assert settings_of("car", {"max_iterations": 10.0})["max_iterations"] == 10
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")

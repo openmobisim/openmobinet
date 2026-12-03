@@ -145,6 +145,17 @@ def line_search(slope):
     return 0.5 * (low + high)
 
 
+def relative_gap(cost_of_flows, cost_of_least):
+    """(sum x * m - sum y * m) / sum x * m: how much of the cost travelled at the flows x would be saved if every
+    traveller took a least-cost route at those costs. Zero at equilibrium, and zero when nothing travels. A value
+    below zero only by rounding (the two sums equal to their last digits) is given as zero; one further below
+    zero, which no correct loading gives, is left to be seen."""
+    if not cost_of_flows > 0 and not np.isnan(cost_of_flows):
+        return 0.0
+    gap = (cost_of_flows - cost_of_least) / cost_of_flows
+    return 0.0 if -1e-12 < gap < 0.0 else gap
+
+
 def equilibrium(network, classes, graph, rows, run, watch=None):
     """The user equilibrium of cars (`objective = "user"`) or their system optimum (`"system"`), by successive
     averages (`method = "msa"`) or by Frank and Wolfe's method (`"frank_wolfe"`).
@@ -203,11 +214,12 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     # A barred link carries none of the class, so its infinite cost counts for nothing in a sum over flows.
     payable = {c: np.where(np.isfinite(other[c]), other[c], 0.0) for c in classes.ids}
 
-    def felt_time(car_equivalents):
-        """The time routes are chosen on: the link's own time, or for the system optimum the time added to all."""
+    def felt_time(total):
+        """The time routes are chosen on at the links' flows `total` (in car equivalents): the link's own time,
+        or for the system optimum the time added to all."""
         if system:
-            return costs.marginal_time(free_flow, car_equivalents, capacity, alpha, beta)
-        return costs.link_time(free_flow, car_equivalents, capacity, alpha, beta)
+            return costs.marginal_time(free_flow, total, capacity, alpha, beta)
+        return costs.link_time(free_flow, total, capacity, alpha, beta)
 
     def load(felt):
         return {c: graph.load_arcs(felt + other[c], pairs[c], run["threads"])[0] for c in classes.ids}
@@ -236,9 +248,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
         felt = felt_time(total)
         y = load(felt)
         cost_of_flows, cost_of_least = cost_of(x, felt), cost_of(y, felt)
-        gap = (cost_of_flows - cost_of_least) / cost_of_flows if cost_of_flows > 0 else 0.0
-        if gap < 0.0:  # the two sums are equal but for rounding (a gap that is not a number stays so)
-            gap = 0.0
+        gap = relative_gap(cost_of_flows, cost_of_least)
         objective = objective_of(x)
         if watch is not None:
             watch(n, x, {"gap": gap, "objective": objective, "cost_of_flows": cost_of_flows, "cost_of_least": cost_of_least})
