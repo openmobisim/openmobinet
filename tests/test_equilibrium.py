@@ -141,11 +141,163 @@ def test_a_toll_shifts_the_equilibrium_until_it_is_worth_the_time_saved():
     assert flows(result)["one"] == pytest.approx(root, rel=1e-6)
 
 
+def test_the_objective_holds_the_other_costs_by_hand():
+    # The tolled case above at its equilibrium: x on link one and 2 000 - x on link two, where the toll is 2 min.
+    # The objective is the two integrals 10 * q * (1 + 0.03 * (q / 1 000) ** 4) plus 2 min for each vehicle on link two.
+    root = bisect(lambda x: bpr(10.0, x, 1000.0) - bpr(10.0, 2000.0 - x, 1000.0) - 2.0, 0.0, 2000.0)
+    expected = sum(10.0 * q * (1 + 0.03 * (q / 1000.0) ** 4) for q in (root, 2000.0 - root)) + 2.0 * (2000.0 - root)
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}}})
+    links = [("one", "A", "B", 10.0, 1000.0, 0.15, 4.0), ("two", "A", "B", 10.0, 1000.0, 0.15, 4.0)]
+    case = case_of(links, [("A", "B", "c", 2000.0)], classes)
+    network = case.network.with_column("toll_eur", [0.0, 2.0])
+    result = run(omn.Case("tolled", network, omn.Demand.from_table(case.demand.table, network), classes), gap=1e-12, max_iterations=50)
+    assert result.iterations["objective"].iloc[-1] == pytest.approx(expected, rel=1e-9)
+
+
+def test_one_iteration_returns_the_all_or_nothing_flows():
+    # Free-flow 10 and 12 min: all 4 000 on link one. The gap of a run of one iteration belongs to these flows.
+    assert flows(run(two_links(10.0, 12.0), max_iterations=1)).to_dict() == {"one": 4000.0, "two": 0.0}
+
+
+def test_the_iteration_that_stops_takes_no_step():
+    assert np.isnan(run(two_links(10.0, 12.0), gap=0.5, max_iterations=50).iterations["step"].iloc[-1])
+
+
+def test_a_run_that_reaches_its_gap_at_its_last_iteration_does_not_warn():
+    # The second iteration is the last allowed, and its gap is under the 0.5 asked.
+    result = omn.assign(two_links(10.0, 12.0).network, two_links(10.0, 12.0).demand, mode="car", gap=0.5, max_iterations=2)
+    assert "gap_not_reached" not in result.record["warnings"]
+
+
+def test_the_record_of_an_equilibrium_holds_the_settings_of_the_congestion():
+    settings = run(two_links(), max_iterations=7, threads=1).record["settings"]
+    assert settings == {
+        "routes": "least_cost", "congestion": True, "method": "frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
+        "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "threads": 1,
+    }  # fmt: skip
+
+
 def test_a_run_stops_at_the_first_iteration_whose_gap_is_small_enough():
     # Free-flow 10 and 12 min: the first gap is 382 / 394, and after one exact step the two links are in
     # equilibrium, so with a gap of 0.5 asked the run ends at its second iteration, well before its 50th.
     result = run(two_links(10.0, 12.0), gap=0.5, max_iterations=50)
     assert len(result.iterations) == 2
+
+
+# Two classes that count as different numbers of cars, and value a toll differently.
+# Link one takes 10 min and link two 9 min, both with capacity 1 000; a toll of 2 euros on link two. Cars: 1 500
+# veh/h, 1 per minute and 1 per euro, so the toll is 2 of their minutes. Trucks: 300 veh/h, each counting as 3
+# cars, 1 per minute and 0.25 per euro, so the toll is half a minute to them.
+# Empty, link two costs the cars 9 + 2 = 11 and the trucks 9.5, against 10 on link one: the first loading puts the
+# cars on link one and the trucks on link two. Then link one takes 10 * (1 + 0.15 * 1.5 ** 4) = 17.59375 min and
+# link two, with 900 car equivalents, t2 = 9 * (1 + 0.15 * 0.9 ** 4): 7.7 min apart, more than the cars' 2. So the
+# cars split until link one takes exactly 2 min more than link two, and the trucks stay on link two throughout,
+# since those 2 min are worth more to them than their half minute of toll. The cars on link one, x, solve
+# t1(x) - t2(900 + 1 500 - x) = 2.
+def cars_and_trucks():
+    classes = omn.Classes(
+        {
+            "car": {"coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}},
+            "truck": {"car_equivalent": 3.0, "coefficients": {"car_drive_min": 1.0, "money_eur": 0.25}},
+        }
+    )
+    links = [("one", "A", "B", 10.0, 1000.0, 0.15, 4.0), ("two", "A", "B", 9.0, 1000.0, 0.15, 4.0)]
+    case = case_of(links, [("A", "B", "car", 1500.0), ("A", "B", "truck", 300.0)], classes)
+    network = case.network.with_column("toll_eur", [0.0, 2.0])
+    return omn.Case("cars and trucks", network, omn.Demand.from_table(case.demand.table, network), classes)
+
+
+def class_flows(result):
+    return result.link_classes.set_index(["link_id", "class_id"])["flow"].to_dict()
+
+
+def test_cars_split_until_the_toll_is_worth_the_time_and_trucks_take_the_tolled_link():
+    root = bisect(lambda x: bpr(10.0, x, 1000.0) - bpr(9.0, 2400.0 - x, 1000.0) - 2.0, 0.0, 1500.0)
+    result = run(cars_and_trucks(), gap=1e-12)
+    expected = {("one", "car"): root, ("two", "car"): 1500.0 - root, ("one", "truck"): 0.0, ("two", "truck"): 300.0}
+    assert class_flows(result) == pytest.approx(expected, rel=1e-6, abs=1e-6)
+
+
+def test_the_gap_counts_vehicles_not_car_equivalents():
+    # After the first loading (above) all-or-nothing puts the cars on link two as well, at t2 + 2 against 17.59375,
+    # and leaves the trucks there at t2 + 0.5. In vehicle minutes:
+    # sum x * m = 1 500 * 17.59375 + 300 * (t2 + 0.5); sum y * m = 1 500 * (t2 + 2) + 300 * (t2 + 0.5).
+    t2 = 9.0 * (1 + 0.15 * 0.9**4)
+    of_flows, of_least = 1500 * 17.59375 + 300 * (t2 + 0.5), 1500 * (t2 + 2.0) + 300 * (t2 + 0.5)
+    result = run(cars_and_trucks(), max_iterations=1)
+    assert result.iterations["gap"].iloc[0] == pytest.approx((of_flows - of_least) / of_flows, rel=1e-12)
+
+
+# A network on which the line search fails to converge when its slope counts vehicles where the objective counts
+# car equivalents: three zones A, M, B; two links from A to M, two from M to B and one from A to B, with tolls;
+# cars and trucks from A to B and from A to M; a truck counts as 10 cars.
+def heavy_trucks(car_equivalent=10.0):
+    classes = omn.Classes(
+        {
+            "car": {"coefficients": {"car_drive_min": 2.5, "money_eur": 1.0}},
+            "truck": {"car_equivalent": car_equivalent, "coefficients": {"car_drive_min": 0.25, "money_eur": 1.0}},
+        }
+    )
+    links = [
+        ("am0", "A", "M", 12.0, 1300.0, 0.15, 4.0),
+        ("am1", "A", "M", 11.0, 350.0, 0.15, 4.0),
+        ("mb0", "M", "B", 5.0, 1000.0, 0.15, 4.0),
+        ("mb1", "M", "B", 6.0, 800.0, 0.15, 4.0),
+        ("ab", "A", "B", 13.0, 1500.0, 0.15, 4.0),
+    ]
+    trips = [("A", "B", "car", 1700.0), ("A", "B", "truck", 300.0), ("A", "M", "car", 2000.0), ("A", "M", "truck", 270.0)]
+    case = case_of(links, trips, classes)
+    network = case.network.with_column("toll_eur", [10.0, 0.0, 5.0, 0.0, 0.0])
+    return omn.Case("heavy trucks", network, omn.Demand.from_table(case.demand.table, network), classes)
+
+
+def test_frank_wolfe_converges_when_a_truck_counts_as_ten_cars():
+    """The objective falls along every step, so the gap must fall: two tiers, 100 and 1 000 iterations."""
+    after_100, after_1000 = (run(heavy_trucks(), gap=0.0, max_iterations=n).iterations["gap"].iloc[-1] for n in (100, 1000))
+    print(f"a truck of 10 cars, Frank-Wolfe: gap {after_100:.2e} after 100 iterations, {after_1000:.2e} after 1 000")
+    assert after_1000 < after_100 and after_1000 < 0.01
+
+
+def test_the_objective_falls_at_every_step_when_car_equivalents_differ():
+    objective = run(heavy_trucks(), gap=0.0, max_iterations=200).iterations["objective"].to_numpy()
+    assert (np.diff(objective) <= 1e-9 * objective[:-1]).all()
+
+
+def test_no_gap_is_below_zero():
+    """sum y * m is the least possible cost at the times of x, so the gap is zero or more at every iteration, also
+    when rounding makes the two sums cross (a truck of 5 cars on this network, near its equilibrium)."""
+    gaps = run(heavy_trucks(car_equivalent=5.0), gap=0.0, max_iterations=1000).iterations["gap"]
+    assert (gaps >= 0.0).all()
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_a_gap_that_is_not_a_number_counts_as_not_reached():
+    # Capacities of 1e-80 make the times overflow at the first loading: the gap is then not a number.
+    links = [("one", "A", "B", 10.0, 1e-80, 0.15, 4.0), ("two", "A", "B", 12.0, 1e-80, 0.15, 4.0)]
+    case = case_of(links, [("A", "B", 4000.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = omn.assign(case.network, case.demand, mode="car", max_iterations=5)
+    assert result.record["warnings"].get("gap_not_reached") == 1
+
+
+# A class barred from a link under congestion.
+def test_a_class_barred_from_a_link_carries_none_on_it_at_equilibrium():
+    # Trucks (500 veh/h) may not use link one, so all are on link two. The 1 500 cars split so that both links
+    # take the same time: x on link one solves t(x) = t(500 + 1 500 - x), which is x = 1 000.
+    classes = omn.Classes({"car": {}, "truck": {"barred": "no_trucks"}})
+    links = [("one", "A", "B", 10.0, 1000.0, 0.15, 4.0), ("two", "A", "B", 10.0, 1000.0, 0.15, 4.0)]
+    case = case_of(links, [("A", "B", "car", 1500.0), ("A", "B", "truck", 500.0)], classes)
+    network = case.network.with_column("no_trucks", [True, False])
+    result = run(omn.Case("barred", network, omn.Demand.from_table(case.demand.table, network), classes), gap=1e-12)
+    expected = {("one", "car"): 1000.0, ("two", "car"): 500.0, ("one", "truck"): 0.0, ("two", "truck"): 500.0}
+    assert class_flows(result) == pytest.approx(expected, rel=1e-6, abs=1e-6)
+
+
+def test_a_class_without_car_trips_needs_no_coefficient_on_car_time():
+    classes = omn.Classes({"everyone": {}, "cyclist": {"coefficients": {"bike_ride_min": 1.0}}})
+    result = run(two_links(classes=classes), gap=1e-12)
+    assert flows(result).to_dict() == pytest.approx({"one": 1000.0, "two": 3000.0}, rel=1e-6)
 
 
 def test_a_links_time_counts_each_class_in_car_equivalents():
@@ -255,9 +407,9 @@ def test_braess_with_the_bridge_costs_1200_thirteenths():
 
 # At the system optimum the bridge ends unused, but the first loading (at the times a vehicle adds on empty links:
 # 1 + 10 + 1 = 12 by the bridge) puts everything on it, and neither method ever takes a flow fully off a link: a
-# step s leaves (1 - s) of it. The bridge's flow falls as one over the number of iterations (measured: 0.10 after
-# 100, 0.0013 after 10 000, with either method). So these tests have two tiers: nearer after 10 000 iterations than
-# after 100, and near enough.
+# step s leaves (1 - s) of it. The bridge's flow falls as one over the number of iterations (measured with Frank
+# and Wolfe's method: 0.10 veh/h after 100, 0.0013 after 10 000; with successive averages it is 6 / n exactly).
+# So these tests have two tiers: nearer after 10 000 iterations than after 100, and near enough.
 @pytest.fixture(scope="module")
 def system_optimum():
     return {n: braess(objective="system", gap=0.0, max_iterations=n) for n in (100, 10_000)}
@@ -284,6 +436,30 @@ def test_the_system_optimum_reports_the_real_times_not_the_marginal_ones(system_
 def test_the_equilibrium_of_braess_costs_1_0989_times_its_system_optimum(system_optimum):
     # 6 * 1 200 / 13 = 553.85 against 504: the ratio is 100 / 91.
     assert total_minutes(braess()) / total_minutes(system_optimum[10_000]) == pytest.approx(100 / 91, rel=1e-4)
+
+
+# The system optimum of two links: 10 and 12 min, capacities 1 000 and 3 000, 4 000 veh/h. The total time
+# x * t1(x) + (4 000 - x) * t2(4 000 - x) is least where one more vehicle adds the same on both links:
+# t1 + x * t1' = 10 * (1 + 0.75 * (x / 1 000) ** 4) on link one, 12 * (1 + 0.75 * (q / 3 000) ** 4) on link two.
+def two_link_optimum():
+    return bisect(lambda x: 10.0 * (1 + 0.75 * (x / 1000.0) ** 4) - 12.0 * (1 + 0.75 * ((4000.0 - x) / 3000.0) ** 4), 0.0, 4000.0)
+
+
+def test_the_system_optimum_of_two_links_equalises_the_time_a_vehicle_adds():
+    result = run(two_links(10.0, 12.0), objective="system", gap=1e-12)
+    assert flows(result)["one"] == pytest.approx(two_link_optimum(), rel=1e-6)
+
+
+def test_the_objective_of_a_system_optimum_is_the_total_time():
+    x = two_link_optimum()
+    total = x * bpr(10.0, x, 1000.0) + (4000.0 - x) * bpr(12.0, 4000.0 - x, 3000.0)
+    result = run(two_links(10.0, 12.0), objective="system", gap=1e-12)
+    assert result.iterations["objective"].iloc[-1] == pytest.approx(total, rel=1e-9)
+
+
+def test_the_system_optimum_takes_less_total_time_than_the_equilibrium():
+    equilibrium_total = total_minutes(run(two_links(10.0, 12.0), gap=1e-12))
+    assert total_minutes(run(two_links(10.0, 12.0), objective="system", gap=1e-12)) < equilibrium_total
 
 
 # Sioux Falls.
@@ -412,6 +588,14 @@ def test_a_class_that_does_not_pay_for_time_is_refused_under_congestion():
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 0.0, "money_eur": 1.0}}})
     with pytest.raises(ValueError, match="car time"):
         run(two_links(classes=classes, class_id="c"))
+
+
+@pytest.mark.parametrize("column", ["bpr_alpha", "bpr_beta"])
+def test_a_links_own_delay_parameter_below_zero_is_refused_by_the_links_name(column):
+    values = {"bpr_alpha": 0.15, "bpr_beta": 4.0, column: -1.0}
+    links = [("one", "A", "B", 10.0, 1000.0, 0.15, 4.0), ("two", "A", "B", 10.0, 3000.0, values["bpr_alpha"], values["bpr_beta"])]
+    with pytest.raises(ValueError, match=f"{column} of link 'two'"):
+        run(case_of(links, [("A", "B", 4000.0)]))
 
 
 @pytest.mark.parametrize("setting", [{"method": "newton"}, {"objective": "selfish"}, {"max_iterations": 0}, {"gap": -1.0}, {"bpr_beta": -4.0}])

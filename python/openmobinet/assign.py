@@ -65,11 +65,20 @@ def settings_of(mode, given):
         run[name] = float(run[name])
         if not run[name] >= 0:
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
-    if isinstance(run["max_iterations"], bool) or not isinstance(run["max_iterations"], (int, np.integer)) or run["max_iterations"] < 1:
+    whole = isinstance(run["max_iterations"], (int, np.integer, float)) and float(run["max_iterations"]).is_integer()
+    if isinstance(run["max_iterations"], bool) or not whole or run["max_iterations"] < 1:
         raise ValueError(f"settings: max_iterations is {run['max_iterations']!r}; it is a whole number, 1 or more")
     run["max_iterations"] = int(run["max_iterations"])
     run["threads"] = thread_count(run["threads"])
     return run
+
+
+def settings_used(run):
+    """The settings a run used, for its record: those of the congestion only under congestion."""
+    used = ["routes", "congestion"]
+    if run["congestion"]:
+        used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap"]
+    return {name: run[name] for name in [*used, "threads"]}
 
 
 def demand_rows(demand, classes, mode, graph, counts):
@@ -150,34 +159,55 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
             gap = (sum x * m - sum y * m) / sum x * m          sums over classes and links
             stop when gap <= `gap` or n = `max_iterations`
             step = 1 / (n + 1)                                  successive averages
-                 = the zero of sum m(x + s * (y - x)) * (y - x) Frank and Wolfe: the best s in [0, 1]
+                 = the s in [0, 1] where Z is least on the line  Frank and Wolfe
             x = x + step * (y - x)
 
-    For the system optimum, t(X) is replaced in the costs by the time a vehicle adds to all, t(X) + X * t'(X).
+    Z is the objective that the equilibrium minimises: the sum over the links of the integral of t from 0 to X,
+    plus for each class its car equivalent times its other costs in minutes times its flow. The slope of Z in the
+    flow of class c on a link is car_equivalent_c * m_c, so at the least Z every class is on its least-cost
+    routes. Along the line, with dX the move in car equivalents, the slope is
+    sum t(X + s * dX) * dX + sum car_equivalent_c * other_c * (y_c - x_c); when every class counts as one car
+    this is sum m * (y - x).
+
+    For the system optimum, t is replaced in the costs, in the gap and in Z by the time a vehicle adds to all,
+    t(X) + X * t'(X): Z is then the total time sum X * t(X), each class weighted by its car equivalent, plus the
+    other costs. The times returned are the real ones.
+
     Returns the flow of each class on the mode's links (in the order of `graph.link_rows`), the links' real times
-    at those flows, and the rows of the `iterations` table. `watch(n, x, numbers)` is called at every iteration
-    with the flows and a dict of `gap`, `objective`, `cost_of_flows` (sum x * m) and `cost_of_least` (sum y * m).
+    at those flows, and the rows of the `iterations` table (`objective` is Z). `watch(n, x, numbers)` is called
+    at every iteration with the flows and a dict of `gap`, `objective`, `cost_of_flows` (sum x * m) and
+    `cost_of_least` (sum y * m).
     """
     started = time.perf_counter()
+    system = run["objective"] == "system"
     links = network._links.iloc[graph.link_rows]
     free_flow = costs.free_flow_min(network, graph.mode)[graph.link_rows]
     capacity = _link_numbers(links, "capacity_veh_h", np.nan)
     alpha = _link_numbers(links, "bpr_alpha", run["bpr_alpha"])
     beta = _link_numbers(links, "bpr_beta", run["bpr_beta"])
-    felt_time = costs.marginal_time if run["objective"] == "system" else costs.link_time
-    integral = (lambda t0, x, c, a, b: x * costs.link_time(t0, x, c, a, b)) if run["objective"] == "system" else costs.time_integral
+    for name, values in (("bpr_alpha", alpha), ("bpr_beta", beta)):
+        if (values < 0).any():
+            link = graph.link_ids[np.flatnonzero(values < 0)[0]]
+            raise ValueError(f"links: the {name} of link '{link}' is below zero; it is zero or more")
 
     weight, other, pairs = {}, {}, {}
-    for class_id in classes.ids:
-        coefficient = classes[class_id]["coefficients"][costs.TIME_COEFFICIENT[graph.mode]]
-        if not coefficient > 0:
-            raise ValueError(f"classes: class '{class_id}' has the coefficient {coefficient:g} on car time; under congestion it must be above zero")
-        weight[class_id] = classes[class_id]["car_equivalent"]
-        # The class's other costs in minutes; infinite on a link it is barred from.
-        other[class_id] = costs.fixed_cost(network, classes, class_id, graph.mode)[graph.link_rows] / coefficient
-        mine = rows[rows["class_id"] == class_id]
-        pairs[class_id] = graph.pairs(mine["origin_node"], mine["destination_node"], mine["trips_per_h"])
-    payable = {c: np.where(np.isfinite(other[c]), other[c], 0.0) for c in classes.ids}  # a barred link carries no flow
+    for c in classes.ids:
+        mine = rows[rows["class_id"] == c]
+        per_minute = classes[c]["coefficients"][costs.TIME_COEFFICIENT[graph.mode]]
+        if len(mine) > 0 and not per_minute > 0:
+            raise ValueError(f"classes: class '{c}' has the coefficient {per_minute:g} on car time; under congestion it must be above zero")
+        weight[c] = classes[c]["car_equivalent"]
+        # The class's other costs in minutes: zero where it has none, infinite on a link it is barred from.
+        other[c] = costs.fixed_cost(network, classes, c, graph.mode)[graph.link_rows] / (per_minute if per_minute > 0 else 1.0)
+        pairs[c] = graph.pairs(mine["origin_node"], mine["destination_node"], mine["trips_per_h"])
+    # A barred link carries none of the class, so its infinite cost counts for nothing in a sum over flows.
+    payable = {c: np.where(np.isfinite(other[c]), other[c], 0.0) for c in classes.ids}
+
+    def felt_time(car_equivalents):
+        """The time routes are chosen on: the link's own time, or for the system optimum the time added to all."""
+        if system:
+            return costs.marginal_time(free_flow, car_equivalents, capacity, alpha, beta)
+        return costs.link_time(free_flow, car_equivalents, capacity, alpha, beta)
 
     def load(felt):
         return {c: graph.load_arcs(felt + other[c], pairs[c], run["threads"])[0] for c in classes.ids}
@@ -188,32 +218,43 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     def cost_of(flows, felt):
         return sum(float(flows[c] @ (felt + payable[c])) for c in classes.ids)
 
-    one_objective = all(weight[c] == 1.0 for c in classes.ids)
-    x = load(felt_time(free_flow, 0.0, capacity, alpha, beta))
+    def other_costs(flows):
+        return sum(weight[c] * float(flows[c] @ payable[c]) for c in classes.ids)
+
+    def objective_of(flows):
+        total = car_equivalents(flows)
+        if system:
+            on_links = total * costs.link_time(free_flow, total, capacity, alpha, beta)
+        else:
+            on_links = costs.time_integral(free_flow, total, capacity, alpha, beta)
+        return float(on_links.sum()) + other_costs(flows)
+
+    x = load(felt_time(0.0))
     iterations = []
     for n in range(1, run["max_iterations"] + 1):
         total = car_equivalents(x)
-        felt = felt_time(free_flow, total, capacity, alpha, beta)
+        felt = felt_time(total)
         y = load(felt)
         cost_of_flows, cost_of_least = cost_of(x, felt), cost_of(y, felt)
         gap = (cost_of_flows - cost_of_least) / cost_of_flows if cost_of_flows > 0 else 0.0
-        objective = np.nan
-        if one_objective:
-            objective = float(integral(free_flow, total, capacity, alpha, beta).sum()) + sum(float(x[c] @ payable[c]) for c in classes.ids)
+        if gap < 0.0:  # the two sums are equal but for rounding (a gap that is not a number stays so)
+            gap = 0.0
+        objective = objective_of(x)
         if watch is not None:
             watch(n, x, {"gap": gap, "objective": objective, "cost_of_flows": cost_of_flows, "cost_of_least": cost_of_least})
         done = gap <= run["gap"] or n == run["max_iterations"]
-        step = np.nan
+        step = np.nan  # the iteration that stops takes no step: its gap belongs to the flows returned
         if not done:
             move = {c: y[c] - x[c] for c in classes.ids}
             if run["method"] == "msa":
                 step = 1.0 / (n + 1)
             else:
-                move_total, move_vehicles = car_equivalents(move), sum(move.values())
-                move_other = sum(float(move[c] @ payable[c]) for c in classes.ids)
-                step = line_search(
-                    lambda s: float(felt_time(free_flow, total + s * move_total, capacity, alpha, beta) @ move_vehicles) + move_other
-                )
+                move_total, move_other = car_equivalents(move), other_costs(move)
+
+                def slope(s):  # the slope of Z along the move, at the step s
+                    return float(felt_time(total + s * move_total) @ move_total) + move_other
+
+                step = line_search(slope)
             x = {c: x[c] + step * move[c] for c in classes.ids}
         iterations.append(
             {"model": graph.mode, "iteration": n, "gap": gap, "step": step, "objective": objective, "seconds": time.perf_counter() - started}
@@ -240,6 +281,9 @@ def assign(network, demand, classes=None, mode="car", **settings):
     `Result` with the tables `links` (per link: flow and time), `link_classes` (per link and class: flow and
     cost), `skims` (per pair with demand and class: the cost, time and length of its least-cost route at the final
     times), `iterations` (per iteration: the relative gap, the step and the objective), and the record.
+
+    After a system optimum the `skims` still hold each pair's least cost at the real times, which is not what its
+    travellers pay: they are spread so that the total is least. Their mean time is in the record.
     """
     started = time.perf_counter()
     classes = Classes() if classes is None else classes
@@ -254,7 +298,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
         arc_flows, arc_times, iterations = equilibrium(network, classes, graph, rows, run)
         flows = {class_id: graph.per_link(flow) for class_id, flow in arc_flows.items()}
         time_min = graph.per_link(arc_times, fill=np.nan)
-        if iterations[-1]["gap"] > run["gap"]:
+        if not iterations[-1]["gap"] <= run["gap"]:
             about = f"model(s) stopped at {run['max_iterations']} iterations above the gap {run['gap']:g}"
             tables.warn(counts, "gap_not_reached", [f"{mode}, at a gap of {iterations[-1]['gap']:.3g}"], about)
     else:
@@ -379,7 +423,7 @@ def record_of(network, demand, classes, mode, run, counts, found):
         "version": _core.version(),
         "model": "assign",
         "mode": mode,
-        "settings": dict(run),
+        "settings": settings_used(run),
         "parameters": network.parameters,
         "classes": classes.to_dict(),
         "network": {"nodes": len(network._nodes), "links": len(network._links), "zones": len(network._zones)},

@@ -44,7 +44,7 @@ def link_time(free_flow, flow, capacity, alpha, beta):
     """The time of car links under flow, in minutes: t = t0 * (1 + alpha * (x / c) ** beta) (Bureau of Public
     Roads 1964), x the flow in car equivalents per hour and c the capacity in vehicles per hour. A link without a
     capacity (missing, or not above zero) has no congestion: its time is its free-flow time. Flow may exceed
-    capacity.
+    capacity. With beta = 0 the delay does not depend on the flow: t = t0 * (1 + alpha) even on an empty link.
     """
     flow, capacity = np.asarray(flow, dtype=float), np.asarray(capacity, dtype=float)
     has_capacity = capacity > 0
