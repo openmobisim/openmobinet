@@ -1,0 +1,72 @@
+# The gate: everything here is green before a change lands. The steps are named so that a failure names its cause.
+# The first job checks the formatting, the lints, the budgets and the leak guard, once, on Linux; the second builds
+# and tests the package on Linux, macOS and Windows. The wheels for Linux, macOS and Windows are built and tested by
+# wheels.yml, on a version tag or by hand.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  check:
+    name: Format, lint, budgets, guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Clippy, warnings as errors (functions over 80 lines fail here)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Budgets
+        run: bash tools/check_limits.sh
+      - name: Leak guard, built-in rules
+        run: bash tools/guard.sh tree .
+
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with:
+          # The oldest Python the package serves.
+          python-version: "3.11"
+      - name: Rust tests
+        run: cargo test --workspace
+      # The virtual environment is `.venv` at the top of the checkout (ignored by git), where `maturin develop`
+      # finds it by itself; its programs are in `Scripts` on Windows and in `bin` elsewhere.
+      - name: The package built in release by maturin into a virtual environment, with its test dependencies
+        shell: bash
+        run: |
+          python -m venv .venv
+          if [ "$RUNNER_OS" = Windows ]; then bin=.venv/Scripts; else bin=.venv/bin; fi
+          echo "VENV_BIN=$bin" >> "$GITHUB_ENV"
+          "$bin/python" -m pip install --quiet maturin==1.16.0 pytest==9.2.0
+          "$bin/maturin" develop --release --extras test
+      - name: Python tests
+        shell: bash
+        run: '"$VENV_BIN/python" -m pytest tests -p no:cacheprovider'

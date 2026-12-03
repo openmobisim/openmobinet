@@ -1,0 +1,38 @@
+# The Python package `openmobinet`: the Python code of `python/openmobinet` and the extension module
+# `openmobinet._core` of `crates/binding`, built together by maturin. It sits at the top of the tree so that maturin
+# finds README.md (the long description), LICENSE and NOTICE beside it and packs them into the wheel and the source
+# archive.
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "openmobinet"
+description = "Static multimodal network model: cars, bikes, walkers and transit assigned to a network, modes chosen by logit."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{ name = "Bahman Madadi" }]
+classifiers = [
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = ["numpy", "pandas", "pyarrow", "matplotlib", "networkx"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+# Maps on a background of tiles.
+maps = ["geopandas", "contextily"]
+test = ["pytest"]
+
+[project.urls]
+Repository = "https://github.com/openmobisim/openmobinet"
+Issues = "https://github.com/openmobisim/openmobinet/issues"
+
+# The Python code is in `python/`; the crate maturin builds is the binding, whose module is `openmobinet._core`.
+[tool.maturin]
+python-source = "python"
+module-name = "openmobinet._core"
+manifest-path = "crates/binding/Cargo.toml"

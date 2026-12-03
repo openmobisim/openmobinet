@@ -1,0 +1,24 @@
+[package]
+name = "openmobinet-binding"
+description = "The Python module openmobinet._core: the core's functions behind Python names, nothing but argument conversion."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+# The extension module `openmobinet._core`, built by maturin (the `pyproject.toml` at the top of the tree). Its tests
+# are in Python (`tests/`, pytest), so there is no Rust test harness to link against the interpreter.
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+openmobinet-core = { workspace = true }
+pyo3 = { workspace = true }

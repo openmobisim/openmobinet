@@ -1,0 +1,48 @@
+# openmobinet — the Cargo workspace.
+#
+# Two crates: `crates/core`, pure Rust without Python, and `crates/binding`, the Python module `openmobinet._core`,
+# which depends on the core. The core depends neither on the binding nor on pyo3 (checked by
+# `tools/check_limits.sh`): the binding is the only crate that knows Python exists.
+
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/binding"]
+
+[workspace.package]
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/openmobisim/openmobinet"
+authors = ["The openmobinet authors"]
+
+[workspace.dependencies]
+# Internal
+openmobinet-core = { path = "crates/core", version = "0.1.0-dev" }
+
+# External: kept short. Every addition is a decision, made when a module needs it.
+# The Python binding, on Python's stable ABI from 3.11 (abi3): one extension for every later Python.
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+# Warnings are errors in CI. `too_many_lines` with the threshold in clippy.toml is the function budget.
+too_many_lines = "warn"
+undocumented_unsafe_blocks = "warn"
+float_cmp = "warn"
+cast_possible_truncation = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+needless_pass_by_value = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+
+# `panic` stays at "unwind": the Python binding turns panics into exceptions, which needs unwinding.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = 1
