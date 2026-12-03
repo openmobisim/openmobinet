@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use openmobinet_core::{graph, routes, trees};
+use openmobinet_core::{graph, routes, strategies as transit, trees};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -233,6 +233,46 @@ fn shortest_routes<'py>(
         index_bytes(py, &found.arcs_per_route),
         index_bytes(py, &found.arcs),
     ))
+
+/// `strategies(graph, arc_cost, arc_frequency, node_wait, od_origin, od_destination, od_flow,
+/// threads) -> (arc_volume, expected_cost)`: the optimal strategies of transit travellers (Spiess
+/// and Florian 1989). An arc's frequency is per unit of time, infinite when nothing is waited
+/// for; `node_wait` is the waiting constant of each node (one value per node).
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn strategies<'py>(
+    py: Python<'py>,
+    graph: &Graph,
+    arc_cost: &[u8],
+    arc_frequency: &[u8],
+    node_wait: &[u8],
+    od_origin: &[u8],
+    od_destination: &[u8],
+    od_flow: &[u8],
+    threads: usize,
+) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    let graph = Arc::clone(&graph.inner);
+    let arc_cost = values("arc_cost", arc_cost)?;
+    let arc_frequency = values("arc_frequency", arc_frequency)?;
+    let node_wait = values("node_wait", node_wait)?;
+    let od_origin = indices("od_origin", od_origin)?;
+    let od_destination = indices("od_destination", od_destination)?;
+    let od_flow = values("od_flow", od_flow)?;
+    let (arc_volume, expected_cost) = py
+        .detach(move || {
+            transit::strategies(
+                &graph,
+                &arc_cost,
+                &arc_frequency,
+                &node_wait,
+                &od_origin,
+                &od_destination,
+                &od_flow,
+                threads,
+            )
+        })
+        .map_err(|error| refuse(&error))?;
+    Ok((value_bytes(py, &arc_volume), value_bytes(py, &expected_cost)))
 }
 
 /// The compiled part of openmobinet.
@@ -245,5 +285,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(paths, m)?)?;
     m.add_function(wrap_pyfunction!(to_destination, m)?)?;
     m.add_function(wrap_pyfunction!(shortest_routes, m)?)?;
+    m.add_function(wrap_pyfunction!(strategies, m)?)?;
     Ok(())
 }
