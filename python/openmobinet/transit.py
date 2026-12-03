@@ -1,0 +1,333 @@
+"""Transit by frequency: lines, stops, and the assignment of travellers by optimal strategies.
+
+A line is one direction of one stop pattern, with a headway. A traveller does not choose one itinerary but a
+strategy (Spiess and Florian 1989): at a stop, board the first vehicle to come among the lines worth boarding. The
+cost of a journey is the sum of its parts, each with its own coefficient: the access walk, the first wait, the time
+in vehicles, the transfer walks, the transfer waits, the transfers, the egress walk, and the fares.
+
+To give each part its own coefficient the walking network is laid out three times: before the first ride (the
+access layer), between rides (the transfer layer) and after the last ride (the egress layer). A journey starts at
+its origin zone's node in the access layer and ends at its destination zone's node in the egress layer; no walk
+leads from the first to the last, so a journey holds at least one ride.
+"""
+
+import time
+
+import numpy as np
+import pandas as pd
+
+from openmobinet import _core, costs, tables
+from openmobinet.assign import demand_rows
+from openmobinet.classes import Classes
+from openmobinet.graph import _indices, _values, mode_graph, thread_count
+from openmobinet.network import DEGREES, distance_m
+from openmobinet.result import Result
+
+#: The settings of a transit assignment and their defaults.
+DEFAULTS = {"wait_factor": 0.5, "threads": 0}
+#: The kinds of arc of the layered graph, in the order they are made.
+WALK_ACCESS, WALK_TRANSFER, WALK_EGRESS, TO_FIRST_PLATFORM, TO_PLATFORM = 0, 1, 2, 3, 4
+BOARD_FIRST, BOARD_AGAIN, RIDE, ALIGHT, TO_TRANSFER, TO_EGRESS, STAY = 5, 6, 7, 8, 9, 10, 11
+NO_FREQUENCY = np.inf
+
+
+class Transit:
+    """The transit lines of a network: `stops`, `lines` and `line_stops` (the tables' reference gives their
+    columns). Build one with `Transit.from_tables`. Each stop is joined to the nearest node of a walk link; the
+    gap between them is walked. `warnings` counts the stops that could not be joined (`stops_without_walk_node`:
+    they are left out, with the lines' calls at them).
+    """
+
+    def __init__(self, lines, line_stops, stops, network):
+        self.warnings = {}
+        self.network = network
+        self._stops = _read_stops(stops, network, self.warnings)
+        self._lines = _read_lines(lines)
+        self._line_stops = _read_line_stops(line_stops, self._lines, self._stops)
+
+    @classmethod
+    def from_tables(cls, lines, line_stops, stops, network):
+        """The transit lines of `network` from the three tables: DataFrames or paths of Parquet or CSV files."""
+        return cls(lines, line_stops, stops, network)
+
+    def __repr__(self):
+        return f"Transit({len(self._lines)} lines, {len(self._stops)} stops)"
+
+    @property
+    def stops(self):
+        """The stops (a copy), each with its `node_id` and the `gap_m` walked between the two."""
+        return self._stops.copy()
+
+    @property
+    def lines(self):
+        """The lines (a copy)."""
+        return self._lines.copy()
+
+    @property
+    def line_stops(self):
+        """Each line's stops in order (a copy)."""
+        return self._line_stops.copy()
+
+
+def _read_stops(source, network, counts):
+    frame = tables.read_table(source, "stops", ["stop_id"])
+    tables.require(frame, "stops", ["stop_id", *network._points])
+    frame["stop_id"] = tables.as_text(frame["stop_id"])
+    tables.unique(frame, "stops", "stop_id")
+    for column in network._points:
+        frame[column] = tables.as_number(frame, "stops", column)
+    # The nodes a stop can be joined to: the ends of walk links, but for nodes no route passes through.
+    walk = network._links[network._serves("walk")]
+    nodes = network._nodes
+    usable = nodes["node_id"].isin(set(walk["upstream"]) | set(walk["downstream"])) & nodes["through"]
+    candidates = nodes[usable.to_numpy()]
+    xs, ys = (candidates[column].to_numpy(dtype=float) for column in network._points)
+    node_id, gap = [], []
+    for x, y in zip(frame[network._points[0]], frame[network._points[1]]):
+        if len(candidates) == 0 or np.isnan(x) or np.isnan(y):
+            node_id.append(None)
+            gap.append(np.nan)
+            continue
+        distances = distance_m(x, y, xs, ys, network._points == DEGREES)
+        nearest = int(np.argmin(distances))
+        node_id.append(candidates["node_id"].iloc[nearest])
+        gap.append(float(distances[nearest]))
+    frame["node_id"], frame["gap_m"] = node_id, gap
+    lost = frame["node_id"].isna()
+    about = "stop(s) that no node of a walk link can be joined to, left out"
+    tables.warn(counts, "stops_without_walk_node", [f"stop '{stop}'" for stop in frame["stop_id"][lost]], about)
+    return frame[~lost].reset_index(drop=True)
+
+
+def _read_lines(source):
+    frame = tables.read_table(source, "lines", ["line_id"])
+    tables.require(frame, "lines", ["line_id", "headway_min"])
+    frame["line_id"] = tables.as_text(frame["line_id"])
+    tables.unique(frame, "lines", "line_id")
+    frame["headway_min"] = tables.as_number(frame, "lines", "headway_min")
+    if not (frame["headway_min"] > 0).all():
+        line = frame["line_id"][~(frame["headway_min"] > 0)].iloc[0]
+        raise ValueError(f"lines: the headway_min of line '{line}' is not above zero")
+    frame["fare_eur"] = tables.as_number(frame, "lines", "fare_eur").fillna(0.0) if "fare_eur" in frame.columns else 0.0
+    return frame.reset_index(drop=True)
+
+
+def _read_line_stops(source, lines, stops):
+    frame = tables.read_table(source, "line_stops", ["line_id", "stop_id"])
+    tables.require(frame, "line_stops", ["line_id", "sequence", "stop_id"])
+    for column in ("line_id", "stop_id"):
+        frame[column] = tables.as_text(frame[column])
+    frame["sequence"] = tables.as_number(frame, "line_stops", "sequence")
+    frame["time_to_next_min"] = (
+        tables.as_number(frame, "line_stops", "time_to_next_min") if "time_to_next_min" in frame.columns else np.nan
+    )
+    unknown = frame["line_id"][~frame["line_id"].isin(lines["line_id"])]
+    if len(unknown) > 0:
+        raise ValueError(f"line_stops: '{unknown.iloc[0]}' is not a line_id of the lines table")
+    # A call at a stop that is not known (or was left out) is passed over: the line runs on to its next stop.
+    frame = frame[frame["stop_id"].isin(stops["stop_id"])]
+    return frame.sort_values(["line_id", "sequence"], kind="stable").reset_index(drop=True)
+
+
+class Layers:
+    """The layered graph of a network and its transit lines, made once and kept with the `Transit`: its arcs, the
+    kind of each and the quantity each kind is paid on (minutes walked or ridden, a fare), and where each line's
+    calls are among them. A class's costs are put on it by `costs_of`."""
+
+    def __init__(self, network, transit):
+        n = len(network._nodes)
+        node_index = pd.Series(np.arange(n), index=network._nodes["node_id"].to_numpy())
+        closed = ~network._nodes["through"].to_numpy()
+        stops, lines, calls = transit._stops, transit._lines, transit._line_stops
+        self.n_network_nodes = n
+        arc_from, arc_to, kind, amount, frequency = [], [], [], [], []
+
+        def add(a, b, arc_kind, quantity=0.0, per_minute=NO_FREQUENCY):
+            arc_from.append(int(a))
+            arc_to.append(int(b))
+            kind.append(arc_kind)
+            amount.append(float(quantity))
+            frequency.append(float(per_minute))
+            return len(kind) - 1
+
+        # The walking links, once per layer. A node no route passes through (a centroid) is left from in the
+        # access layer only and arrived at in the egress layer only.
+        walk_rows = np.flatnonzero(network._serves("walk"))
+        walk_minutes = costs.free_flow_min(network, "walk")[walk_rows]
+        up = node_index.reindex(network._links["upstream"].to_numpy()[walk_rows]).to_numpy()
+        down = node_index.reindex(network._links["downstream"].to_numpy()[walk_rows]).to_numpy()
+        for a, b, minutes in zip(up, down, walk_minutes):
+            if np.isnan(minutes):
+                continue
+            if not closed[b]:
+                add(a, b, WALK_ACCESS, minutes)
+            if not closed[a] and not closed[b]:
+                add(n + a, n + b, WALK_TRANSFER, minutes)
+            if not closed[a]:
+                add(2 * n + a, 2 * n + b, WALK_EGRESS, minutes)
+
+        # Per stop: a platform for a first boarding, a platform for a later one, and a point of alighting.
+        stop_index = pd.Series(np.arange(len(stops)), index=stops["stop_id"].to_numpy())
+        stop_node = node_index.reindex(stops["node_id"].to_numpy()).to_numpy()
+        gap_minutes = stops["gap_m"].to_numpy(dtype=float) / 1000.0 / network.walk_speed * 60.0
+        first = 3 * n + 3 * np.arange(len(stops))
+        again, alighted = first + 1, first + 2
+        self.first_platforms, self.later_platforms = first, again
+        for s in range(len(stops)):
+            add(stop_node[s], first[s], TO_FIRST_PLATFORM, gap_minutes[s])
+            add(n + stop_node[s], again[s], TO_PLATFORM, gap_minutes[s])
+            add(alighted[s], n + stop_node[s], TO_TRANSFER, gap_minutes[s])
+            add(alighted[s], 2 * n + stop_node[s], TO_EGRESS, gap_minutes[s])
+            add(alighted[s], again[s], STAY)
+
+        # Per line: a node at each of its stops; boarding arcs to it, riding arcs along it, alighting arcs from it.
+        line_node = 3 * n + 3 * len(stops)
+        headway = lines.set_index("line_id")["headway_min"]
+        fare = lines.set_index("line_id")["fare_eur"]
+        boards, alights, rides = [], [], []
+        for line_id, its in calls.groupby("line_id", sort=False):
+            its = its.reset_index(drop=True)
+            nodes = line_node + np.arange(len(its))
+            line_node += len(its)
+            at = stop_index.reindex(its["stop_id"]).to_numpy()
+            for position in range(len(its)):
+                last = position == len(its) - 1
+                board_first = board_again = ride = alight = -1
+                if not last:
+                    board_first = add(first[at[position]], nodes[position], BOARD_FIRST, fare[line_id], 1.0 / headway[line_id])
+                    board_again = add(again[at[position]], nodes[position], BOARD_AGAIN, fare[line_id], 1.0 / headway[line_id])
+                    ride = add(nodes[position], nodes[position + 1], RIDE, its["time_to_next_min"].iloc[position])
+                if position > 0:
+                    alight = add(nodes[position], alighted[at[position]], ALIGHT)
+                boards.append((board_first, board_again))
+                alights.append(alight)
+                rides.append(ride)
+        self.calls = calls[["line_id", "sequence", "stop_id"]].reset_index(drop=True)
+        self.board_arcs, self.alight_arcs, self.ride_arcs = np.array(boards).reshape(-1, 2), np.array(alights), np.array(rides)
+        self.n_nodes = int(line_node)
+        self.kind, self.amount, self.frequency = np.array(kind), np.array(amount), np.array(frequency)
+        if np.isnan(self.amount[self.kind == RIDE]).any():
+            raise ValueError("line_stops: a time_to_next_min is missing before a line's last stop")
+        self.graph = _core.Graph(self.n_nodes, _indices(arc_from), _indices(arc_to), bytes([1]) * self.n_nodes)
+
+    def costs_of(self, classes, class_id, wait_factor):
+        """A class's cost of every arc and the waiting constant of every node: each part of a journey times the
+        class's coefficient for it."""
+        c = classes[class_id]["coefficients"]
+        per_minute = {
+            WALK_ACCESS: c["transit_access_min"],
+            TO_FIRST_PLATFORM: c["transit_access_min"],
+            WALK_TRANSFER: c["transit_transfer_walk_min"],
+            TO_PLATFORM: c["transit_transfer_walk_min"],
+            TO_TRANSFER: c["transit_transfer_walk_min"],
+            WALK_EGRESS: c["transit_egress_min"],
+            TO_EGRESS: c["transit_egress_min"],
+            RIDE: c["transit_in_vehicle_min"],
+            BOARD_FIRST: c["money_eur"],  # paid on the fare
+            BOARD_AGAIN: c["money_eur"],
+            ALIGHT: 0.0,
+            STAY: 0.0,
+        }
+        cost = np.array([per_minute[k] for k in range(12)])[self.kind] * self.amount
+        cost[self.kind == BOARD_AGAIN] += c["transit_transfers"]
+        wait = np.zeros(self.n_nodes)
+        wait[self.first_platforms] = wait_factor * c["transit_first_wait_min"]
+        wait[self.later_platforms] = wait_factor * c["transit_transfer_wait_min"]
+        return cost, wait
+
+
+def layers_of(network, transit):
+    """The layered graph of `transit` on `network`, made at the first call and kept with the transit lines."""
+    kept = transit.__dict__.setdefault("_layers", {})
+    if id(network) not in kept:
+        kept[id(network)] = Layers(network, transit)
+    return kept[id(network)]
+
+
+def settings_of(given):
+    """The settings of a transit assignment: `wait_factor` (the wait at a stop is this times the combined headway
+    of the lines waited for: 0.5 for vehicles that come at regular intervals) and `threads` (0: one per core)."""
+    unknown = set(given) - set(DEFAULTS)
+    if unknown:
+        raise ValueError(f"settings: {sorted(unknown)} are not settings of a transit assignment; they are {', '.join(DEFAULTS)}")
+    run = {**DEFAULTS, **given}
+    run["wait_factor"] = float(run["wait_factor"])
+    if not run["wait_factor"] >= 0 or not np.isfinite(run["wait_factor"]):
+        raise ValueError(f"settings: wait_factor is {run['wait_factor']}; it is zero or more")
+    run["threads"] = thread_count(run["threads"])
+    return run
+
+
+def assign_transit(network, transit, demand, classes=None, **settings):
+    """Assign the demand rows naming `transit` to the lines by optimal strategies.
+
+    Returns a `Result` with the tables `lines` (per line and stop: `boardings`, `alightings` and the `flow` of
+    riders per hour on to the next stop), `skims` (per pair with demand and class: the expected `cost` of its
+    strategy, the mode's constant included), `iterations` (one row) and the record. A pair that no journey with at
+    least one ride joins has an infinite cost, is not assigned, and is counted (`trips_without_route`).
+    """
+    started = time.perf_counter()
+    classes = Classes() if classes is None else classes
+    run = settings_of(settings)
+    counts = dict(transit.warnings)
+    layers = layers_of(network, transit)
+    rows, lost, intrazonal_trips = demand_rows(demand, classes, "transit", mode_graph(network, "walk"), counts)
+    volume = np.zeros(len(layers.kind))
+    expected = np.full(len(rows), np.inf)
+    for class_id in classes.ids:
+        mine = np.flatnonzero((rows["class_id"] == class_id).to_numpy())
+        if len(mine) == 0:
+            continue
+        cost, wait = layers.costs_of(classes, class_id, run["wait_factor"])
+        origins = rows["origin_node"].to_numpy()[mine]
+        destinations = 2 * layers.n_network_nodes + rows["destination_node"].to_numpy()[mine]
+        class_volume, class_expected = _core.strategies(
+            layers.graph, _values(cost), _values(layers.frequency), _values(wait),
+            _indices(origins), _indices(destinations), _values(rows["trips_per_h"].to_numpy()[mine]), run["threads"],
+        )  # fmt: skip
+        volume += np.frombuffer(class_volume, "<f8")
+        expected[mine] = np.frombuffer(class_expected, "<f8") + classes[class_id]["coefficients"]["is_transit"]
+    routed = np.isfinite(expected)
+    without_route = [f"{o} to {d}" for o, d in zip(rows["origin"][~routed], rows["destination"][~routed])]
+    without_route += [f"{o} to {d}" for o, d in zip(lost["origin"], lost["destination"])]
+    tables.warn(counts, "trips_without_route", without_route, "transit demand row(s) without a journey, not assigned")
+
+    def on(arcs):
+        return np.where(arcs >= 0, volume[np.maximum(arcs, 0)], 0.0)
+
+    lines = layers.calls.copy()
+    lines["boardings"] = on(layers.board_arcs[:, 0]) + on(layers.board_arcs[:, 1])
+    lines["alightings"] = on(layers.alight_arcs)
+    lines["flow"] = on(layers.ride_arcs)
+    skims = rows.assign(cost=expected, mode="transit").groupby(["origin", "destination", "class_id", "mode"], sort=False)["cost"].first().reset_index()
+    skims["time_min"], skims["length_m"] = np.nan, np.nan
+    seconds = time.perf_counter() - started
+    iterations = pd.DataFrame([{"model": "transit", "iteration": 0, "gap": np.nan, "step": 1.0, "objective": np.nan, "seconds": seconds}])
+    warnings = dict(network.warnings)
+    for name, count in demand.warnings.items():
+        if name != "intrazonal_trips":
+            warnings[name] = warnings.get(name, 0) + count
+    for name, count in counts.items():
+        warnings[name] = warnings.get(name, 0) + count
+    of_mode = {
+        "trips_assigned_per_h": float(rows["trips_per_h"][routed].sum()),
+        "trips_inside_one_zone_per_h": intrazonal_trips,
+        "trips_without_route_per_h": float(rows["trips_per_h"][~routed].sum() + lost["trips_per_h"].sum()),
+        "boardings_per_h": float(lines["boardings"].sum()),
+    }
+    table = demand._table
+    record = {
+        "version": _core.version(),
+        "model": "assign_transit",
+        "mode": "transit",
+        "settings": dict(run),
+        "parameters": network.parameters,
+        "classes": classes.to_dict(),
+        "network": {"nodes": len(network._nodes), "links": len(network._links), "zones": len(network._zones)},
+        "transit": {"lines": len(transit._lines), "stops": len(transit._stops)},
+        "demand": {"rows": len(table), "trips_per_h": float(table["trips_per_h"].sum())},
+        "warnings": warnings,
+        "found": {"iterations": 1, "modes": {"transit": of_mode}},
+        "seconds": time.perf_counter() - started,
+    }
+    return Result(record, lines=lines, skims=skims, iterations=iterations)
