@@ -61,15 +61,9 @@ def test_a_link_without_a_capacity_has_no_congestion():
     assert time[0] == 10.0
 
 
-def test_a_link_with_a_capacity_of_zero_has_no_congestion():
-    time = costs.link_time(np.array([10.0, 10.0]), np.array([0.0, 500.0]), np.array([0.0, 0.0]), 0.15, 4.0)
-    assert time.tolist() == [10.0, 10.0]
-
-
 def test_the_delay_function_takes_plain_numbers():
-    # 10 * (1 + 0.15 * (500 / 1000) ** 4) = 10 * 1.009375 = 10.09375 min; and a capacity of 0 gives the free-flow time.
+    # 10 * (1 + 0.15 * (500 / 1000) ** 4) = 10 * 1.009375 = 10.09375 min.
     assert float(costs.link_time(10.0, 500.0, 1000.0, 0.15, 4.0)) == pytest.approx(10.09375, rel=1e-12)
-    assert float(costs.link_time(10.0, 500.0, 0.0, 0.15, 4.0)) == 10.0
 
 
 def test_a_time_only_class_costs_the_time_in_minutes():

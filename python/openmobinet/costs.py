@@ -43,14 +43,14 @@ def free_flow_min(network, mode):
 def link_time(free_flow, flow, capacity, alpha, beta):
     """The time of car links under flow, in minutes: t = t0 * (1 + alpha * (x / c) ** beta) (Bureau of Public
     Roads 1964), x the flow in car equivalents per hour and c the capacity in vehicles per hour. A link without a
-    capacity (missing, or not above zero) has no congestion: its time is its free-flow time. Flow may exceed
-    capacity. With beta = 0 the delay does not depend on the flow: t = t0 * (1 + alpha) even on an empty link.
+    capacity (a missing value) has no congestion: its time is its free-flow time. Flow may exceed capacity. With
+    beta = 0 the delay does not depend on the flow: t = t0 * (1 + alpha) even on an empty link. (A capacity is
+    above zero: a network refuses a capacity of zero or less when it is read.)
     """
     flow, capacity = np.asarray(flow, dtype=float), np.asarray(capacity, dtype=float)
-    has_capacity = capacity > 0
-    with np.errstate(invalid="ignore", divide="ignore"):
+    with np.errstate(invalid="ignore"):
         delay = alpha * (flow / capacity) ** beta
-    return free_flow * (1.0 + np.where(has_capacity, delay, 0.0))
+    return free_flow * (1.0 + np.where(np.isnan(capacity), 0.0, delay))
 
 
 def marginal_time(free_flow, flow, capacity, alpha, beta):
@@ -59,6 +59,16 @@ def marginal_time(free_flow, flow, capacity, alpha, beta):
     equilibrium of travellers who each pay this instead of their own time.
     """
     return link_time(free_flow, flow, capacity, np.asarray(alpha, dtype=float) * (np.asarray(beta, dtype=float) + 1.0), beta)
+
+
+def link_time_slope(free_flow, flow, capacity, alpha, beta):
+    """How fast the time of a car link rises with its flow, in minutes per vehicle per hour: the derivative of the
+    delay function, t0 * alpha * beta * (x / c) ** (beta - 1) / c. Zero on a link without a capacity."""
+    flow, capacity = np.asarray(flow, dtype=float), np.asarray(capacity, dtype=float)
+    alpha, beta = np.asarray(alpha, dtype=float), np.asarray(beta, dtype=float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        slope = free_flow * alpha * beta * (flow / capacity) ** (beta - 1.0) / capacity
+    return np.where(np.isnan(capacity) | (beta == 0.0), 0.0, np.nan_to_num(slope, nan=0.0, posinf=0.0))
 
 
 def time_integral(free_flow, flow, capacity, alpha, beta):

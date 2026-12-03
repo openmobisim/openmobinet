@@ -31,6 +31,11 @@ test = ["pytest"]
 Repository = "https://github.com/openmobisim/openmobinet"
 Issues = "https://github.com/openmobisim/openmobinet/issues"
 
+[tool.pytest.ini_options]
+markers = [
+    "validation: a check against a benchmark case with a published or known result (Sioux Falls, Braess), as distinct from a test of a piece of logic",
+]
+
 # The Python code is in `python/`; the crate maturin builds is the binding, whose module is `openmobinet._core`.
 [tool.maturin]
 python-source = "python"

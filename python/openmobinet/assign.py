@@ -33,7 +33,13 @@ DEFAULTS = {
     "threads": 0,
 }
 #: The words a setting may take.
-CHOICES = {"routes": ("least_cost", "logit"), "method": ("frank_wolfe", "msa"), "objective": ("user", "system")}
+CHOICES = {
+    "routes": ("least_cost", "logit"),
+    "method": ("frank_wolfe", "biconjugate_frank_wolfe", "msa"),
+    "objective": ("user", "system"),
+}
+#: The largest share of the point before in a conjugate direction (Mitradjieva and Lindberg 2013: 1 - delta).
+CONJUGATE_LIMIT = 0.99
 #: How far the line search of Frank and Wolfe narrows the step.
 STEP_PRECISION = 1e-12
 #: How each mode chooses its routes by default: all on the least-cost route, or spread by a logit model.
@@ -45,7 +51,8 @@ def settings_of(mode, given):
 
     `routes` is `least_cost` or `logit` (default: car and walk least cost, bike logit). `congestion` is true by
     default for cars; bike and walk times never depend on flow. Under congestion: `method` is `frank_wolfe` (the
-    best step on the line) or `msa` (successive averages); `objective` is `user` (the user equilibrium) or `system`
+    best step on the line towards the all-or-nothing flows), `biconjugate_frank_wolfe` (the best step towards a
+    mix of them and the two points before, which needs fewer iterations) or `msa` (successive averages); `objective` is `user` (the user equilibrium) or `system`
     (the system optimum); `bpr_alpha` and `bpr_beta` are the delay function's parameters on links without their
     own; the run stops at the relative gap `gap` or after `max_iterations`. `threads` is 0 for one per core, and a
     run never uses more threads than the machine has cores, whatever is asked."""
@@ -145,6 +152,51 @@ def line_search(slope):
     return 0.5 * (low + high)
 
 
+def conjugate_point(x, y, previous, before, last_step, curvature):
+    """The point the flows move towards in the conjugate methods of Frank and Wolfe (Mitradjieva and Lindberg 2013).
+
+    Plain Frank and Wolfe moves from the flows x towards the all-or-nothing flows y, and near the equilibrium its
+    moves zigzag. Here the point is a mix of y, the point of the iteration before (`previous`) and the one before
+    that (`before`), with shares chosen so that the new move is conjugate to the last one, and to the one before
+    it: for two moves a and b, sum over the links of a * t' * b = 0, with t' the slope of the links' times
+    (`curvature`). All arguments are flows per link, in car equivalents, of all classes together. Returns the
+    shares of (y, previous, before), which add up to 1: (1, 0, 0) is plain Frank and Wolfe, taken at the first
+    iteration and after a full step; (., ., 0) is the conjugate method, taken at the second.
+    """
+    if previous is None or last_step >= 1.0:
+        return 1.0, 0.0, 0.0
+
+    def product(a, b):
+        return float(np.sum(a * curvature * b))
+
+    to_y, to_previous = y - x, previous - x
+    if before is None:
+        # Conjugate: the move to (share * previous + (1 - share) * y) is conjugate to the move to `previous`.
+        over = product(to_previous, y - previous)
+        share = product(to_previous, to_y) / over if over != 0.0 else 0.0
+        share = min(max(share, 0.0), CONJUGATE_LIMIT) if np.isfinite(share) else 0.0
+        return 1.0 - share, share, 0.0
+    # Biconjugate: also conjugate to the move before the last, which went from the flows then to `before`.
+    to_before = last_step * previous + (1.0 - last_step) * before - x
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mu = -np.divide(product(to_before, to_y), product(to_before, before - previous))
+        nu = -np.divide(product(to_previous, to_y), product(to_previous, to_previous)) + mu * last_step / (1.0 - last_step)
+    mu = float(mu) if np.isfinite(mu) and mu > 0.0 else 0.0
+    nu = float(nu) if np.isfinite(nu) and nu > 0.0 else 0.0
+    of_y = 1.0 / (1.0 + mu + nu)
+    return of_y, nu * of_y, mu * of_y
+
+
+def method_used(classes, rows, run):
+    """The method an equilibrium of cars runs by: the one asked, but successive averages when the classes that
+    have car trips count as different numbers of cars. Then a link's cost for one class depends on the other
+    classes' flows otherwise than theirs on its own, and Frank and Wolfe's line search has no objective to
+    search; successive averages are the usual method for such asymmetric costs."""
+    with_trips = set(rows["class_id"])
+    equivalents = {classes[c]["car_equivalent"] for c in classes.ids if c in with_trips}
+    return "msa" if len(equivalents) > 1 else run["method"]
+
+
 def relative_gap(cost_of_flows, cost_of_least):
     """(sum x * m - sum y * m) / sum x * m: how much of the cost travelled at the flows x would be saved if every
     traveller took a least-cost route at those costs. Zero at equilibrium, and zero when nothing travels. A value
@@ -170,27 +222,30 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
             gap = (sum x * m - sum y * m) / sum x * m          sums over classes and links
             stop when gap <= `gap` or n = `max_iterations`
             step = 1 / (n + 1)                                  successive averages
-                 = the s in [0, 1] where Z is least on the line  Frank and Wolfe
+                 = the zero of sum m(x + s * (y - x)) * (y - x) Frank and Wolfe: the best s in [0, 1]
             x = x + step * (y - x)
 
-    Z is the objective that the equilibrium minimises: the sum over the links of the integral of t from 0 to X,
-    plus for each class its car equivalent times its other costs in minutes times its flow. The slope of Z in the
-    flow of class c on a link is car_equivalent_c * m_c, so at the least Z every class is on its least-cost
-    routes. Along the line, with dX the move in car equivalents, the slope is
-    sum t(X + s * dX) * dX + sum car_equivalent_c * other_c * (y_c - x_c); when every class counts as one car
-    this is sum m * (y - x).
+    The biconjugate method of Frank and Wolfe is the same loop with y replaced, in the last two lines, by a mix
+    of y and the points the two iterations before moved towards (`conjugate_point`).
 
-    For the system optimum, t is replaced in the costs, in the gap and in Z by the time a vehicle adds to all,
-    t(X) + X * t'(X): Z is then the total time sum X * t(X), each class weighted by its car equivalent, plus the
-    other costs. The times returned are the real ones.
+    Frank and Wolfe's step is the least, on the line from x to y, of the objective that the equilibrium minimises
+    when the links' costs are symmetric: the sum over the links of the integral of t from 0 to X, plus the
+    classes' other costs (Beckmann, McGuire and Winsten 1956); sum m * (y - x) is its slope. When classes count as
+    different numbers of cars the costs are not symmetric and that slope is the slope of nothing: such a run is
+    made by successive averages, whatever `method` asks (see `method_used`).
+
+    For the system optimum, t is replaced in the costs, in the gap and in the objective by the time a vehicle
+    adds to all, t(X) + X * t'(X); the objective is then the total time sum X * t(X) plus the other costs, each
+    class weighted by its car equivalent. The times returned are the real ones.
 
     Returns the flow of each class on the mode's links (in the order of `graph.link_rows`), the links' real times
-    at those flows, and the rows of the `iterations` table (`objective` is Z). `watch(n, x, numbers)` is called
-    at every iteration with the flows and a dict of `gap`, `objective`, `cost_of_flows` (sum x * m) and
-    `cost_of_least` (sum y * m).
+    at those flows, and the rows of the `iterations` table (the `objective` is given when every class counts as
+    one car). `watch(n, x, numbers)` is called at every iteration with the flows and a dict of `gap`,
+    `objective`, `cost_of_flows` (sum x * m) and `cost_of_least` (sum y * m).
     """
     started = time.perf_counter()
     system = run["objective"] == "system"
+    method = method_used(classes, rows, run)
     links = network._links.iloc[graph.link_rows]
     free_flow = costs.free_flow_min(network, graph.mode)[graph.link_rows]
     capacity = _link_numbers(links, "capacity_veh_h", np.nan)
@@ -221,6 +276,10 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
             return costs.marginal_time(free_flow, total, capacity, alpha, beta)
         return costs.link_time(free_flow, total, capacity, alpha, beta)
 
+    def felt_time_slope(total):
+        """How fast that time rises with the flow (the time added to all has alpha * (beta + 1) for alpha)."""
+        return costs.link_time_slope(free_flow, total, capacity, alpha * (beta + 1.0) if system else alpha, beta)
+
     def load(felt):
         return {c: graph.load_arcs(felt + other[c], pairs[c], run["threads"])[0] for c in classes.ids}
 
@@ -231,9 +290,13 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
         return sum(float(flows[c] @ (felt + payable[c])) for c in classes.ids)
 
     def other_costs(flows):
-        return sum(weight[c] * float(flows[c] @ payable[c]) for c in classes.ids)
+        return sum(float(flows[c] @ payable[c]) for c in classes.ids)
+
+    one_car_each = all(weight[c] == 1.0 for c in classes.ids)
 
     def objective_of(flows):
+        if not one_car_each:
+            return np.nan
         total = car_equivalents(flows)
         if system:
             on_links = total * costs.link_time(free_flow, total, capacity, alpha, beta)
@@ -243,6 +306,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
 
     x = load(felt_time(0.0))
     iterations = []
+    previous, before, last_step = None, None, 1.0  # the points of the two iterations before, for the conjugate moves
     for n in range(1, run["max_iterations"] + 1):
         total = car_equivalents(x)
         felt = felt_time(total)
@@ -255,17 +319,30 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
         done = gap <= run["gap"] or n == run["max_iterations"]
         step = np.nan  # the iteration that stops takes no step: its gap belongs to the flows returned
         if not done:
-            move = {c: y[c] - x[c] for c in classes.ids}
-            if run["method"] == "msa":
+            towards = y
+            if method == "biconjugate_frank_wolfe":
+                of_y, of_previous, of_before = conjugate_point(
+                    total,
+                    car_equivalents(y),
+                    None if previous is None else car_equivalents(previous),
+                    None if before is None else car_equivalents(before),
+                    last_step,
+                    felt_time_slope(total),
+                )
+                if of_previous > 0.0 or of_before > 0.0:
+                    towards = {c: of_y * y[c] + of_previous * previous[c] + (of_before * before[c] if before is not None else 0.0) for c in classes.ids}
+            move = {c: towards[c] - x[c] for c in classes.ids}
+            if method == "msa":
                 step = 1.0 / (n + 1)
             else:
-                move_total, move_other = car_equivalents(move), other_costs(move)
+                move_total, move_vehicles, move_other = car_equivalents(move), sum(move.values()), other_costs(move)
 
-                def slope(s):  # the slope of Z along the move, at the step s
-                    return float(felt_time(total + s * move_total) @ move_total) + move_other
+                def slope(s):  # sum m(x + s * (y - x)) * (y - x): the slope of the objective along the move
+                    return float(felt_time(total + s * move_total) @ move_vehicles) + move_other
 
                 step = line_search(slope)
             x = {c: x[c] + step * move[c] for c in classes.ids}
+            previous, before, last_step = towards, previous, step
         iterations.append(
             {"model": graph.mode, "iteration": n, "gap": gap, "step": step, "objective": objective, "seconds": time.perf_counter() - started}
         )
@@ -305,6 +382,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     rows, lost, intrazonal_trips = demand_rows(demand, classes, mode, graph, counts)
     free_flow = costs.free_flow_min(network, mode)
     if run["congestion"]:
+        run["method"] = method_used(classes, rows, run)  # the record holds the method the run used
         arc_flows, arc_times, iterations = equilibrium(network, classes, graph, rows, run)
         flows = {class_id: graph.per_link(flow) for class_id, flow in arc_flows.items()}
         time_min = graph.per_link(arc_times, fill=np.nan)
@@ -362,8 +440,7 @@ def links_table(network, classes, mode, graph, flows, free_flow, time_min):
         equivalent = sum(classes[class_id]["car_equivalent"] * one for class_id, one in flows.items())[graph.link_rows]
         table["flow_car_equivalent"] = equivalent
         if "capacity_veh_h" in links.columns:
-            capacity = links["capacity_veh_h"].to_numpy(dtype=float)
-            table["volume_capacity"] = equivalent / np.where(capacity > 0, capacity, np.nan)
+            table["volume_capacity"] = equivalent / links["capacity_veh_h"].to_numpy(dtype=float)
     return table
 
 

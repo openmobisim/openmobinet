@@ -1,5 +1,6 @@
-"""User equilibrium and system optimum of cars: every expected value is a hand value, a root found in the test, or
-a published result (Sioux Falls: Transportation Networks for Research, best-known flows and objective).
+"""User equilibrium and system optimum of cars: tests of the logic, each against a hand value, a root found in the
+test, or a property that theory gives. The validation tests against the benchmark cases (Braess, Sioux Falls) are
+in test_equilibrium_validation.py.
 """
 
 import os
@@ -13,12 +14,10 @@ import pytest
 
 import openmobinet as omn
 from openmobinet import costs
-from openmobinet.assign import demand_rows, equilibrium, line_search, relative_gap, settings_of
+from openmobinet.assign import conjugate_point, demand_rows, equilibrium, line_search, relative_gap, settings_of
 from openmobinet.graph import mode_graph
 
 SIOUX_FALLS = Path(__file__).parent / "fixtures" / "sioux_falls"
-#: The published objective of Sioux Falls's user equilibrium, times in minutes, in 100 000 vehicle minutes.
-PUBLISHED_OBJECTIVE = 42.31335287107440
 TIME_BUDGETS = os.environ.get("OPENMOBINET_TIME_BUDGETS") == "1"
 
 
@@ -212,21 +211,45 @@ def class_flows(result):
 
 
 def test_cars_split_until_the_toll_is_worth_the_time_and_trucks_take_the_tolled_link():
+    """Classes that count as different numbers of cars are assigned by successive averages, which near the answer
+    slowly: two tiers, the largest difference from the hand flows after 100 and after 10 000 iterations."""
     root = bisect(lambda x: bpr(10.0, x, 1000.0) - bpr(9.0, 2400.0 - x, 1000.0) - 2.0, 0.0, 1500.0)
-    result = run(cars_and_trucks(), gap=1e-12)
     expected = {("one", "car"): root, ("two", "car"): 1500.0 - root, ("one", "truck"): 0.0, ("two", "truck"): 300.0}
-    assert class_flows(result) == pytest.approx(expected, rel=1e-6, abs=1e-6)
+
+    def error(iterations):
+        found = class_flows(run(cars_and_trucks(), gap=0.0, max_iterations=iterations))
+        return max(abs(found[key] - expected[key]) for key in expected)
+
+    after_100, after_10000 = error(100), error(10_000)
+    print(f"cars and trucks, largest flow error: {after_100:.2e} veh/h after 100 iterations, {after_10000:.2e} after 10 000")
+    assert after_10000 < after_100 and after_10000 < 1.0
 
 
-def test_the_objective_weighs_each_classs_other_costs_by_its_car_equivalent():
-    # At the equilibrium above, with x cars on link one: the two integrals 10 * q * (1 + 0.03 * (q / 1 000) ** 4)
-    # at q = x and 9 * q * (1 + 0.03 * (q / 1 000) ** 4) at q = 2 400 - x car equivalents, plus the toll in each
-    # class's minutes times its car equivalent: 2 * (1 500 - x) * 1 for the cars and 0.5 * 300 * 3 for the trucks.
-    x = bisect(lambda x: bpr(10.0, x, 1000.0) - bpr(9.0, 2400.0 - x, 1000.0) - 2.0, 0.0, 1500.0)
-    on_links = 10.0 * x * (1 + 0.03 * (x / 1000.0) ** 4) + 9.0 * (2400.0 - x) * (1 + 0.03 * ((2400.0 - x) / 1000.0) ** 4)
-    expected = on_links + 2.0 * (1500.0 - x) + 0.5 * 300.0 * 3.0
-    result = run(cars_and_trucks(), gap=1e-12)
-    assert result.iterations["objective"].iloc[-1] == pytest.approx(expected, rel=1e-9)
+def test_classes_that_count_as_different_numbers_of_cars_are_assigned_by_successive_averages():
+    """Frank and Wolfe's method is asked (the default); the costs are not symmetric, so the run steps by 1 / (n + 1)
+    and its record names the method it used."""
+    result = run(cars_and_trucks(), gap=0.0, max_iterations=4)
+    assert result.record["settings"]["method"] == "msa"
+    assert result.iterations["step"].tolist()[:3] == [1 / 2, 1 / 3, 1 / 4]
+
+
+def test_the_objective_is_not_given_when_classes_count_as_different_numbers_of_cars():
+    assert run(cars_and_trucks(), max_iterations=3).iterations["objective"].isna().all()
+
+
+def test_classes_that_all_count_the_same_keep_frank_and_wolfes_method():
+    # One class whose vehicles each count as 2 cars: 2 000 veh/h are 4 000 car equivalents on two equal links of
+    # capacity 1 000 and 3 000, which split 1 000 and 3 000 car equivalents: 500 and 1 500 vehicles.
+    classes = omn.Classes({"van": {"car_equivalent": 2.0}})
+    result = run(two_links(trips=2000.0, classes=classes, class_id="van"), gap=1e-12)
+    assert result.record["settings"]["method"] == "frank_wolfe"
+    assert flows(result).to_dict() == pytest.approx({"one": 500.0, "two": 1500.0}, rel=1e-6)
+
+
+def test_a_class_without_car_trips_does_not_decide_the_method():
+    # Trucks count as 3 cars but have no car trip here: the run keeps Frank and Wolfe's method.
+    classes = omn.Classes({"everyone": {}, "truck": {"car_equivalent": 3.0}})
+    assert run(two_links(classes=classes), max_iterations=2).record["settings"]["method"] == "frank_wolfe"
 
 
 def test_the_gap_counts_vehicles_not_car_equivalents():
@@ -239,8 +262,8 @@ def test_the_gap_counts_vehicles_not_car_equivalents():
     assert result.iterations["gap"].iloc[0] == pytest.approx((of_flows - of_least) / of_flows, rel=1e-12)
 
 
-# A network on which the line search fails to converge when its slope counts vehicles where the objective counts
-# car equivalents: three zones A, M, B; two links from A to M, two from M to B and one from A to B, with tolls;
+# A network on which Frank and Wolfe's line search does not converge when classes count as different numbers of
+# cars: three zones A, M, B; two links from A to M, two from M to B and one from A to B, with tolls;
 # cars and trucks from A to B and from A to M; a truck counts as 10 cars.
 def heavy_trucks(car_equivalent=10.0):
     classes = omn.Classes(
@@ -262,17 +285,12 @@ def heavy_trucks(car_equivalent=10.0):
     return omn.Case("heavy trucks", network, omn.Demand.from_table(case.demand.table, network), classes)
 
 
-def test_frank_wolfe_converges_when_a_truck_counts_as_ten_cars():
-    """Two tiers: the gap after 1 000 iterations is smaller than after 100, and under 0.01. (Measured: 0.008 and
-    0.001; a slope that counts vehicles outside the delay function leaves it at 0.95.)"""
+def test_the_equilibrium_is_neared_when_a_truck_counts_as_ten_cars():
+    """Two tiers: the gap after 1 000 iterations is smaller than after 100, and under 0.01. (With Frank and
+    Wolfe's line search on these asymmetric costs the gap stays at 0.95.)"""
     after_100, after_1000 = (run(heavy_trucks(), gap=0.0, max_iterations=n).iterations["gap"].iloc[-1] for n in (100, 1000))
-    print(f"a truck of 10 cars, Frank-Wolfe: gap {after_100:.2e} after 100 iterations, {after_1000:.2e} after 1 000")
+    print(f"a truck of 10 cars: gap {after_100:.2e} after 100 iterations, {after_1000:.2e} after 1 000")
     assert after_1000 < after_100 and after_1000 < 0.01
-
-
-def test_the_objective_falls_at_every_step_when_car_equivalents_differ():
-    objective = run(heavy_trucks(), gap=0.0, max_iterations=200).iterations["objective"].to_numpy()
-    assert (np.diff(objective) <= 1e-9 * objective[:-1]).all()
 
 
 def test_the_relative_gap_of_two_sums_by_hand():
@@ -383,86 +401,86 @@ def test_the_line_search_does_not_move_when_the_slope_is_positive_at_zero():
     assert line_search(lambda s: s + 0.1) == 0.0
 
 
-# The network of Braess (1968) with affine costs, through the delay function with alpha = 1, beta = 1 and
-# capacity = free-flow time / slope: s -> a and b -> t cost 1 + 10 x, a -> t and s -> b cost 50 + x, the bridge
-# a -> b costs 10 + x; 6 vehicles per hour from s to t.
-#
-# Without the bridge: 3 on each route, each costing 1 + 30 + 50 + 3 = 84.
-# With the bridge, routes s-a-t and s-b-t carry f each and s-a-b-t carries g = 6 - 2 f. Their costs are
-# 51 + 11 f + 10 g and 12 + 20 f + 21 g; equal when 39 = 9 f + 11 g = 66 - 13 f: f = 27 / 13, g = 24 / 13, and the
-# cost is 51 + (297 + 240) / 13 = 1 200 / 13 = 92.31, worse for everyone than 84.
-# System optimum with the bridge: at f = 3, g = 0 a vehicle more on an outer route adds (1 + 20 * 3) + (50 + 2 * 3)
-# = 117 and one on the bridge route adds 61 + 10 + 61 = 132, so the bridge stays unused and the total is 6 * 84 = 504.
-BRAESS = [
-    ("s-a", "s", "a", 1.0, 0.1, 1.0, 1.0),
-    ("a-t", "a", "t", 50.0, 50.0, 1.0, 1.0),
-    ("s-b", "s", "b", 50.0, 50.0, 1.0, 1.0),
-    ("b-t", "b", "t", 1.0, 0.1, 1.0, 1.0),
-    ("bridge", "a", "b", 10.0, 10.0, 1.0, 1.0),
-]
+# The conjugate point of the biconjugate method of Frank and Wolfe (Mitradjieva and Lindberg 2013). For two moves a
+# and b, "conjugate" means that the sum over the links of a * t' * b is zero, t' the slope of the links' times.
+# The expected property is the method's definition, not a run. The arrays are small and without pattern, but they
+# must be a state the method can be in: the flows x were reached by the step 0.4 towards `previous`, and the last
+# two moves, seen from x, previous - x and 0.4 * previous + 0.6 * before - x, are conjugate to each other. `before`
+# is built here to make them so: before - x = v + shift * (previous - x), with the shift solved from that condition.
+STEP = 0.4
+X = np.array([10.0, 4.0, 7.0, 1.0, 6.0])
+PREVIOUS = np.array([12.0, 2.0, 9.0, 0.0, 5.0])
+CURVATURE = np.array([0.5, 2.0, 1.0, 0.25, 3.0])
 
 
-def braess(bridge=True, **settings):
-    case = case_of(BRAESS, [("s", "t", 6.0)])
-    network = case.network if bridge else case.network.close("bridge")
-    settings = {"gap": 1e-12, "max_iterations": 5000, **settings}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(network, omn.Demand.from_table(case.demand.table, network), mode="car", **settings)
+def conjugate(a, b):
+    return float(np.sum(a * CURVATURE * b))
+
+
+LAST = PREVIOUS - X
+_V = np.array([-7.0, 7.0, -5.0, 8.0, -3.0])
+BEFORE = X + _V + (-STEP / (1 - STEP) - conjugate(LAST, _V) / conjugate(LAST, LAST)) * LAST
+BEFORE_LAST = STEP * PREVIOUS + (1 - STEP) * BEFORE - X
+# The all-or-nothing flows lie "against" both earlier moves, as they do when those moves overshot.
+Y = X - 0.5 * LAST - 0.8 * BEFORE_LAST + np.array([0.3, -0.2, 0.1, 0.4, -0.1])
+
+
+def test_the_state_of_the_conjugate_tests_is_one_the_method_can_be_in():
+    assert conjugate(LAST, BEFORE_LAST) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_first_move_is_plain_frank_and_wolfe():
+    assert conjugate_point(X, Y, None, None, 1.0, CURVATURE) == (1.0, 0.0, 0.0)
+
+
+def test_the_move_after_a_full_step_is_plain_frank_and_wolfe():
+    # After a step of 1 the flows are the point before itself and the mix has no meaning. The point before that is
+    # put where the formula, were it used, would give it a share (its move from `previous` along the last move).
+    assert conjugate_point(X, Y, PREVIOUS, PREVIOUS + LAST, 1.0, CURVATURE) == (1.0, 0.0, 0.0)
+
+
+def test_the_shares_of_a_conjugate_point_add_up_to_one():
+    assert sum(conjugate_point(X, Y, PREVIOUS, BEFORE, STEP, CURVATURE)) == pytest.approx(1.0, rel=1e-12)
+
+
+def test_the_conjugate_move_is_conjugate_to_the_move_before():
+    of_y, of_previous, _ = conjugate_point(X, Y, PREVIOUS, None, STEP, CURVATURE)
+    assert 0.0 < of_previous < 0.99  # the share was not cut, so the property must hold
+    assert conjugate(of_y * Y + of_previous * PREVIOUS - X, LAST) == pytest.approx(0.0, abs=1e-9)
+
+
+def biconjugate_move():
+    of_y, of_previous, of_before = conjugate_point(X, Y, PREVIOUS, BEFORE, STEP, CURVATURE)
+    assert of_previous > 0.0 and of_before > 0.0  # neither share was cut, so both properties must hold
+    return of_y * Y + of_previous * PREVIOUS + of_before * BEFORE - X
+
+
+def test_the_biconjugate_move_is_conjugate_to_the_move_before():
+    assert conjugate(biconjugate_move(), LAST) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_biconjugate_move_is_conjugate_to_the_move_before_that():
+    assert conjugate(biconjugate_move(), BEFORE_LAST) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_slope_of_the_delay_function_by_hand():
+    # t = 10 * (1 + 0.15 * (x / 1 000) ** 4): t' = 10 * 0.15 * 4 * (x / 1 000) ** 3 / 1 000 = 0.00075 min per veh/h
+    # at x = 500. With beta = 2 on a capacity of 500 at x = 250: 10 * 0.15 * 2 * 0.5 / 500 = 0.003.
+    slope = costs.link_time_slope(10.0, np.array([500.0, 250.0]), np.array([1000.0, 500.0]), 0.15, np.array([4.0, 2.0]))
+    assert slope == pytest.approx([0.00075, 0.003], rel=1e-12)
+
+
+def test_the_time_of_a_link_without_a_capacity_has_no_slope():
+    assert costs.link_time_slope(10.0, np.array([500.0]), np.array([np.nan]), 0.15, 4.0).tolist() == [0.0]
+
+
+def test_the_biconjugate_method_finds_the_same_two_link_equilibrium():
+    result = run(two_links(10.0, 12.0), method="biconjugate_frank_wolfe", gap=1e-12)
+    assert flows(result)["one"] == pytest.approx(unequal_root(), rel=1e-6)
 
 
 def total_minutes(result):
     return float((result.links["flow"] * result.links["time_min"]).sum())
-
-
-def test_braess_without_the_bridge_splits_in_two():
-    assert flows(braess(bridge=False)).to_dict() == pytest.approx({"s-a": 3.0, "a-t": 3.0, "s-b": 3.0, "b-t": 3.0}, rel=1e-6)
-
-
-def test_braess_without_the_bridge_costs_84():
-    assert braess(bridge=False).skims["cost"].tolist() == pytest.approx([84.0], rel=1e-6)
-
-
-def test_braess_with_the_bridge_puts_24_thirteenths_on_it():
-    expected = {"s-a": 51 / 13, "a-t": 27 / 13, "s-b": 27 / 13, "b-t": 51 / 13, "bridge": 24 / 13}
-    assert flows(braess()).to_dict() == pytest.approx(expected, rel=1e-6)
-
-
-def test_braess_with_the_bridge_costs_1200_thirteenths():
-    assert braess().skims["cost"].tolist() == pytest.approx([1200 / 13], rel=1e-6)
-
-
-# At the system optimum the bridge ends unused, but the first loading (at the times a vehicle adds on empty links:
-# 1 + 10 + 1 = 12 by the bridge) puts everything on it, and neither method ever takes a flow fully off a link: a
-# step s leaves (1 - s) of it. The bridge's flow falls as one over the number of iterations (measured with Frank
-# and Wolfe's method: 0.10 veh/h after 100, 0.0013 after 10 000; with successive averages it is 6 / n exactly).
-# So these tests have two tiers: nearer after 10 000 iterations than after 100, and near enough.
-@pytest.fixture(scope="module")
-def system_optimum():
-    return {n: braess(objective="system", gap=0.0, max_iterations=n) for n in (100, 10_000)}
-
-
-def test_the_system_optimum_of_braess_empties_the_bridge_with_more_iterations(system_optimum):
-    after_100, after_10000 = (flows(system_optimum[n])["bridge"] for n in (100, 10_000))
-    print(f"Braess, system optimum, flow on the bridge: {after_100:.2e} after 100, {after_10000:.2e} after 10 000 iterations (of 6 veh/h)")
-    assert after_10000 < after_100 and after_10000 < 0.005
-
-
-def test_the_system_optimum_of_braess_nears_504_vehicle_minutes(system_optimum):
-    after_100, after_10000 = (abs(total_minutes(system_optimum[n]) - 504.0) / 504.0 for n in (100, 10_000))
-    print(f"Braess, system optimum, total time above 504 vehicle minutes: {after_100:.2e} after 100, {after_10000:.2e} after 10 000 iterations")
-    assert after_10000 < after_100 and after_10000 < 1e-4
-
-
-def test_the_system_optimum_reports_the_real_times_not_the_marginal_ones(system_optimum):
-    # At 3 vehicles per hour s -> a takes 1 + 10 * 3 = 31 min; its marginal time would be 1 + 20 * 3 = 61.
-    times = system_optimum[10_000].links.set_index("link_id")["time_min"]
-    assert times["s-a"] == pytest.approx(31.0, rel=1e-3)
-
-
-def test_the_equilibrium_of_braess_costs_1_0989_times_its_system_optimum(system_optimum):
-    # 6 * 1 200 / 13 = 553.85 against 504: the ratio is 100 / 91.
-    assert total_minutes(braess()) / total_minutes(system_optimum[10_000]) == pytest.approx(100 / 91, rel=1e-4)
 
 
 # The system optimum of two links: 10 and 12 min, capacities 1 000 and 3 000, 4 000 veh/h. The total time
@@ -489,7 +507,7 @@ def test_the_system_optimum_takes_less_total_time_than_the_equilibrium():
     assert total_minutes(run(two_links(10.0, 12.0), objective="system", gap=1e-12)) < equilibrium_total
 
 
-# Sioux Falls.
+# Sioux Falls: the case of the determinism tests and of the validation tests (in test_equilibrium_validation.py).
 
 @pytest.fixture(scope="module")
 def sioux_falls():
@@ -501,7 +519,7 @@ def sioux_falls():
     )
 
 
-def watched(case, iterations, method="frank_wolfe"):
+def watched(case, iterations, method="frank_wolfe"):  # noqa: the flows of every iteration are kept
     """A run of a fixed number of iterations (gap 0), with what each iteration saw: its flows and numbers."""
     graph = mode_graph(case.network, "car")
     rows, _, _ = demand_rows(case.demand, case.classes, "car", graph, {})
@@ -515,67 +533,19 @@ def watched(case, iterations, method="frank_wolfe"):
     return seen
 
 
-def test_the_objective_at_the_published_flows_is_the_published_objective(sioux_falls):
-    """This fixes the units: times in minutes, flows in vehicles per hour, the objective in 100 000 vehicle minutes."""
+def test_a_biconjugate_runs_moves_are_nearly_conjugate_to_the_move_before_the_last(sioux_falls):
+    """The moves of a run, x(k+1) - x(k), on Sioux Falls: the cosine between a move and the move two before it,
+    weighted by the slope of the links' times at the flows the move starts from, is near zero. (It is not exactly
+    zero: the two earlier moves were conjugate at the slopes of the iteration before. Measured: a median of 0.0015
+    over 117 moves; with the point before the last left out, 0.37.)"""
     links = sioux_falls.network.links
-    integral = costs.time_integral(links["car_time_min"], links["reference_flow"], links["capacity_veh_h"], links["bpr_alpha"], links["bpr_beta"])
-    assert integral.sum() / 1e5 == pytest.approx(PUBLISHED_OBJECTIVE, rel=1e-9)
-
-
-@pytest.fixture(scope="module")
-def first_200(sioux_falls):
-    return watched(sioux_falls, 200)
-
-
-def test_the_objective_never_falls_below_the_published_optimum(first_200):
-    assert all(one["objective"] / 1e5 >= PUBLISHED_OBJECTIVE - 1e-9 for one in first_200)
-
-
-def test_the_objective_less_the_gap_never_rises_above_the_published_optimum(first_200):
-    """The objective at the flows less (sum x * m - sum y * m) is a lower bound of the optimum at every iteration."""
-    bounds = [(one["objective"] - (one["cost_of_flows"] - one["cost_of_least"])) / 1e5 for one in first_200]
-    assert all(bound <= PUBLISHED_OBJECTIVE + 1e-9 for bound in bounds)
-
-
-@pytest.fixture(scope="module")
-def link_errors(sioux_falls):
-    """Frank and Wolfe's method for 30 000 iterations: the largest error of a link's flow against its published
-    flow, |flow - published| / published over the 76 links, at 100, 1 000, 10 000 and 30 000 iterations."""
-    published = sioux_falls.network.links["reference_flow"].to_numpy()
-    errors = {}
-    for one in watched(sioux_falls, 30_000):
-        if one["iteration"] in (100, 1_000, 10_000, 30_000):
-            error = np.abs(one["flow"] - published) / published
-            errors[one["iteration"]] = float(error.max())
-            print(
-                f"Sioux Falls, Frank-Wolfe, iteration {one['iteration']:6d}: gap {one['gap']:.2e}, largest link error "
-                f"{100 * error.max():.4f} %, mean {100 * error.mean():.4f} %, {one['seconds']:.1f} s"
-            )
-    return errors
-
-
-def test_every_link_is_within_a_quarter_percent_of_its_published_flow_after_1000_iterations(link_errors):
-    assert link_errors[1_000] < 0.0025
-
-
-def test_every_link_is_within_a_hundredth_of_a_percent_of_its_published_flow_after_30000_iterations(link_errors):
-    assert link_errors[30_000] < 0.0001
-
-
-def test_frank_wolfe_reaches_a_gap_of_one_in_ten_thousand_within_5000_iterations(sioux_falls):
-    started = time.perf_counter()
-    result = run(sioux_falls, method="frank_wolfe", gap=1e-4, max_iterations=5000)
-    seconds = time.perf_counter() - started
-    print(f"Sioux Falls, Frank-Wolfe to a gap of 1e-4: {len(result.iterations)} iterations, {seconds:.2f} s")
-    assert result.iterations["gap"].iloc[-1] <= 1e-4
-    if TIME_BUDGETS:
-        assert seconds < 2.0
-
-
-def test_the_gap_of_successive_averages_falls_over_5000_iterations(sioux_falls):
-    gaps = run(sioux_falls, method="msa", gap=1e-4, max_iterations=5000).iterations["gap"]
-    print(f"Sioux Falls, successive averages: gap {gaps.iloc[0]:.2e} at iteration 1, {gaps.iloc[-1]:.2e} at iteration {len(gaps)}")
-    assert gaps.iloc[-1] < gaps.iloc[0]
+    x = [one["flow"] for one in watched(sioux_falls, 120, method="biconjugate_frank_wolfe")]
+    cosines = []
+    for k in range(2, len(x) - 1):
+        slope = costs.link_time_slope(links["car_time_min"], x[k], links["capacity_veh_h"], links["bpr_alpha"], links["bpr_beta"])
+        move, before = x[k + 1] - x[k], x[k - 1] - x[k - 2]
+        cosines.append(abs(np.sum(move * slope * before)) / np.sqrt(np.sum(move * slope * move) * np.sum(before * slope * before)))
+    assert np.median(cosines) < 0.05
 
 
 def test_a_run_stopped_above_its_gap_warns_once(sioux_falls):
@@ -596,7 +566,7 @@ def numbers(table):
     return numeric.to_numpy(dtype=float).tobytes(), table.drop(columns=numeric.columns).to_numpy().tolist()
 
 
-@pytest.mark.parametrize("method", ["frank_wolfe", "msa"])
+@pytest.mark.parametrize("method", ["frank_wolfe", "biconjugate_frank_wolfe", "msa"])
 @pytest.mark.parametrize("threads", [2, 8])
 def test_an_equilibrium_is_identical_at_any_number_of_threads(sioux_falls, method, threads):
     one = run(sioux_falls, method=method, max_iterations=50, threads=1)
