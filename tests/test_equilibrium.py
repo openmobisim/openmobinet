@@ -608,7 +608,7 @@ def watched(case, iterations, method="frank_wolfe"):  # noqa: the flows of every
 def test_a_biconjugate_runs_moves_are_nearly_conjugate_to_the_move_before_the_last(sioux_falls):
     """The moves of a run, x(k+1) - x(k), on Sioux Falls: the cosine between a move and the move two before it,
     weighted by the slope of the links' times at the flows the move starts from, is near zero. (It is not exactly
-    zero: the two earlier moves were conjugate at the slopes of the iteration before. Measured: a median of 0.0015
+    zero: the two earlier moves were conjugate at the slopes of the iteration before. Measured: a median of 0.0006
     over 117 moves; with the point before the last left out, 0.37.)"""
     links = sioux_falls.network.links
     x = [one["flow"] for one in watched(sioux_falls, 120, method="biconjugate_frank_wolfe")]

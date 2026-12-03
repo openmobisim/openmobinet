@@ -1,9 +1,11 @@
 //! The core of openmobinet, in pure Rust without Python: the kernels on plain arrays.
 //!
 //! [`graph`] holds the graph that is built once and searched many times; [`trees`] the least-cost
-//! trees and what is read from them (loaded flows, costs, routes).
+//! trees and what is read from them (loaded flows, costs, routes); [`routes`] the k cheapest routes
+//! of a pair.
 
 pub mod graph;
+pub mod routes;
 pub mod trees;
 
 use std::fmt;

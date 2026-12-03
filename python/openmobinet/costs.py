@@ -53,6 +53,25 @@ def link_time(free_flow, flow, capacity, alpha, beta):
     return free_flow * (1.0 + np.where(np.isnan(capacity), 0.0, delay))
 
 
+def delay_parameters(links, link_ids, alpha, beta):
+    """The capacity and the delay function's alpha and beta of each of `links` (rows of the links table; `link_ids`
+    their ids): a link's own `bpr_alpha` and `bpr_beta` where given, else the run's `alpha` and `beta`. A link's
+    own parameter below zero is refused by the link's name."""
+
+    def column(name, default):
+        if name not in links.columns:
+            return np.full(len(links), float(default))
+        values = links[name].to_numpy(dtype=float, na_value=np.nan)
+        return np.where(np.isnan(values), default, values)
+
+    own = {"bpr_alpha": column("bpr_alpha", alpha), "bpr_beta": column("bpr_beta", beta)}
+    for name, values in own.items():
+        if (values < 0).any():
+            link = np.asarray(link_ids)[np.flatnonzero(values < 0)[0]]
+            raise ValueError(f"links: the {name} of link '{link}' is below zero; it is zero or more")
+    return column("capacity_veh_h", np.nan), own["bpr_alpha"], own["bpr_beta"]
+
+
 def marginal_time(free_flow, flow, capacity, alpha, beta):
     """The time one more vehicle adds to the total time of a car link, in minutes: t(x) + x * t'(x), which for
     the delay function above is t0 * (1 + alpha * (beta + 1) * (x / c) ** beta). A system optimum is the
@@ -123,6 +142,12 @@ def class_cost(network, classes, class_id, mode, time_min):
 def mode_constant(classes, class_id, mode):
     """The class's constant of `mode`, its coefficient `is_<mode>`: part of the cost of every route by the mode."""
     return classes[class_id]["coefficients"][f"is_{mode}"]
+
+
+def skim_column(column, taken):
+    """The name a link column takes in a skims table: its own, or `link_<column>` when the table already has a
+    column of that name (a link column called `cost`, for example)."""
+    return f"link_{column}" if column in taken else column
 
 
 def attribute_columns(network, classes, class_id, mode):
