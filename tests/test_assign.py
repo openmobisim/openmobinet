@@ -445,7 +445,11 @@ def hand_record(**settings):
 
 
 def test_the_record_holds_the_settings_the_run_used():
-    assert hand_record(threads=2)["settings"] == {"routes": "least_cost", "congestion": False, "threads": 2}
+    # Those given (no congestion, 2 threads) and the others at their defaults.
+    assert hand_record(threads=2)["settings"] == {
+        "routes": "least_cost", "congestion": False, "method": "frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
+        "bpr_beta": 4.0, "max_iterations": 500, "gap": 1e-4, "threads": 2,
+    }  # fmt: skip
 
 
 def test_the_record_holds_the_networks_parameters():

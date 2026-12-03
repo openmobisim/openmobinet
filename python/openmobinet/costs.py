@@ -53,6 +53,23 @@ def link_time(free_flow, flow, capacity, alpha, beta):
     return free_flow * (1.0 + np.where(has_capacity, delay, 0.0))
 
 
+def marginal_time(free_flow, flow, capacity, alpha, beta):
+    """The time one more vehicle adds to the total time of a car link, in minutes: t(x) + x * t'(x), which for
+    the delay function above is t0 * (1 + alpha * (beta + 1) * (x / c) ** beta). A system optimum is the
+    equilibrium of travellers who each pay this instead of their own time.
+    """
+    return link_time(free_flow, flow, capacity, np.asarray(alpha, dtype=float) * (np.asarray(beta, dtype=float) + 1.0), beta)
+
+
+def time_integral(free_flow, flow, capacity, alpha, beta):
+    """The integral of a car link's time from zero flow to `flow`, in vehicle minutes per hour:
+    t0 * x * (1 + alpha / (beta + 1) * (x / c) ** beta). Its sum over the links is the objective that the user
+    equilibrium minimises (Beckmann, McGuire and Winsten 1956).
+    """
+    flow = np.asarray(flow, dtype=float)
+    return flow * link_time(free_flow, flow, capacity, np.asarray(alpha, dtype=float) / (np.asarray(beta, dtype=float) + 1.0), beta)
+
+
 def fixed_cost(network, classes, class_id, mode):
     """The part of a class's link cost that does not depend on time, for every link in table order: the sum over
     the class's `<mode>.<column>` coefficients of coefficient times that column, plus `money_eur` times the column
