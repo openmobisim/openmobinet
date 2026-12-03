@@ -42,6 +42,9 @@ DELFT_ROWS = {
     "links": "ebb7b5119b74570a250ee9ae38973378bd980b2721fbb6db9c27ab93614bff61",
 }
 NOT_FOR_CONNECTORS = ("motorway", "motorway_link", "trunk", "trunk_link")
+#: The published classes of travellers from outside the area and of goods vehicles: the only demand a zone on a
+#: network node may have (the classes bike_only, car_and_bike, car_only and no_vehicle live inside the area).
+FROM_OUTSIDE_AND_GOODS = {"from_outside_car", "from_outside_transit", "goods"}
 
 
 @functools.cache
@@ -75,6 +78,13 @@ def great_circle_m(lon1, lat1, lon2, lat2):
     p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
     h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * EARTH_M * math.asin(min(1.0, math.sqrt(h)))
+
+
+def great_circles_m(lon, lat, lons, lats):
+    """The distances in metres from one point to each of many, all given in degrees (haversine)."""
+    p1, p2, dl = np.radians(lat), np.radians(lats), np.radians(np.asarray(lons) - lon)
+    h = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2
+    return 2 * EARTH_M * np.arcsin(np.minimum(1.0, np.sqrt(h)))
 
 
 def modes_of(name):
@@ -272,6 +282,56 @@ def test_no_delft_connector_ends_on_a_motorway_or_trunk_node():
     connectors = links[links["road_class"] == "connector"]
     ends = set(connectors["upstream"]) | set(connectors["downstream"])
     assert ends & fast == set()
+
+
+# A centroid never stands on a network node; a zone on a network node is for demand from outside or goods only.
+
+
+def zones_on_network_nodes(name):
+    """The zones whose node is a network node (`through` true), not a centroid."""
+    zones, through = table(name, "zones"), table(name, "nodes").set_index("node_id")["through"]
+    return zones[zones["node_id"].map(through).eq(True)]
+
+
+def test_no_delft_connector_has_length_0():
+    links = table("delft", "links")
+    connectors = links[links["road_class"] == "connector"]
+    assert len(connectors) > 0
+    assert (connectors["length_m"] > 0).all()
+
+
+def test_no_delft_centroid_is_within_1_m_of_a_network_node():
+    nodes = table("delft", "nodes")
+    centroids, network = nodes[~nodes["through"]], nodes[nodes["through"]]
+    assert len(centroids) > 0
+    near = [
+        (centroid, float(least))
+        for centroid, lon, lat in zip(centroids["node_id"], centroids["lon_deg"], centroids["lat_deg"])
+        if (least := great_circles_m(lon, lat, network["lon_deg"], network["lat_deg"]).min()) < 1.0
+    ]
+    assert near == []
+
+
+def test_every_delft_inside_zone_has_a_centroid():
+    # A centroid: a node through which no route passes (`through` false).
+    zones, through = table("delft", "zones"), table("delft", "nodes").set_index("node_id")["through"]
+    inside = zones[zones["kind"] == "inside"]
+    assert len(inside) > 0
+    assert list(inside["zone_id"][~inside["node_id"].map(through).eq(False)]) == []
+
+
+def test_every_delft_zone_on_a_network_node_is_an_outside_zone():
+    on_node = zones_on_network_nodes("delft")
+    assert len(on_node) > 0
+    assert set(on_node["kind"]) == {"outside"}
+
+
+def test_the_demand_of_delfts_zones_on_network_nodes_is_from_outside_or_goods_only():
+    on_node = set(zones_on_network_nodes("delft")["zone_id"])
+    demand = table("delft", "demand")
+    theirs = demand[demand["origin"].isin(on_node) | demand["destination"].isin(on_node)]
+    assert len(theirs) > 0
+    assert set(theirs["class_id"]) <= FROM_OUTSIDE_AND_GOODS
 
 
 # Reading the built-in cases.

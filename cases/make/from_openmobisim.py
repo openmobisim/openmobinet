@@ -18,8 +18,11 @@ How the published trips become zones and a demand table:
    outside zones the same way.
 5. A zone of one point sits on the nearest node that is an end of a link of every mode its demand may use
    (transit counts as walk): no centroid, no connector.
-6. A zone of several points gets a centroid, a node `centroid_<zone_id>` through which no route passes, at the
-   street node nearest to its k-means centre, and the connectors of `Network.connect` with its defaults.
+6. A zone of several points gets a centroid, a node `centroid_<zone_id>` through which no route passes, and the
+   connectors of `Network.connect` with its defaults. The centroid stands at the zone's k-means centre; where no
+   street node (an end of a car link that is not a motorway, a trunk road or one of their ramps, of a bike link and
+   of a walk link) lies within 250 m of the centre, it stands on the straight line from the nearest street node to
+   the centre, 100 m from that node. A centroid never stands on a node: one within 1 m of a node stops the script.
 7. The published nodes and links stay unchanged and in their order; the centroids and connectors follow them.
 8. The demand counts the trips (one trip each, all departing within one hour) per origin zone, destination zone,
    class and set of modes.
@@ -43,6 +46,7 @@ from scipy.spatial import Voronoi
 
 import openmobinet as omn
 from openmobinet.cases import to_toml
+from openmobinet.network import distance_m
 
 RESIDENT = ("bike_only", "car_and_bike", "car_only", "no_vehicle")  # the classes living inside the study area
 EARTH_M = 6_371_008.8  # the radius of the Earth, metres
@@ -50,8 +54,12 @@ MAX_ZONES = 50  # zones per case, at most
 OUTSIDE_MIN_ENDS = 100  # an outside point (a gateway or a station) has at least this many trip ends
 MARGIN_M = 500.0  # the zones' outlines fill the inside points' bounding box widened by this, metres
 MODES = ("car", "bike", "walk")
-# A street node, where a centroid stands, is an end of a car link of a road class other than these.
+# A street node, the nearest of which a centroid stays close to, is an end of a car link of a road class other than
+# these (and of a bike link and of a walk link).
 NOT_FOR_CENTROIDS = ("motorway", "motorway_link", "trunk", "trunk_link")
+STREET_WITHIN_M = 250.0  # a centroid has a street node within this, metres (the longest connector of `connect`)
+FROM_STREET_M = 100.0  # else it stands this far from the nearest street node, towards its zone's centre, metres
+OFF_NODES_M = 1.0  # a centroid nearer than this to any node stops the script, metres
 HOUR_S = (27_000, 30_600)  # every departure is in [07:30, 08:30), seconds after midnight
 SOURCE = "openmobisim example cases, version 2 (Zenodo, doi:10.5281/zenodo.24585967)"
 METHOD = (
@@ -59,9 +67,12 @@ METHOD = (
     "from outside the area start or end (at least 100 of them) is a zone of its own; the others are grouped by "
     "k-means on a local plane, each point weighted by its trip ends, and each such zone's outline is its centre's "
     "Voronoi cell cut to the points' bounding box widened by 500 m. A zone of one point sits on the nearest node "
-    "serving its modes; a zone of several points has a centroid at the street node nearest its centre, joined to "
-    "the network by the connectors of Network.connect (per mode the nearest node, then at most 2 more, each at "
-    "least 100 m from those taken and at most 250 m from the centroid)."
+    "serving its modes, without a centroid or connector. A zone of several points has a centroid, an artificial "
+    "node off the network, at its centre, or, where no street node (an end of a car link other than a motorway, a "
+    "trunk road or their ramps, of a bike link and of a walk link) lies within 250 m of the centre, 100 m from the "
+    "nearest street node on the straight line to the centre; it is joined to the network by the connectors of "
+    "Network.connect (per mode the nearest node, then at most 2 more, each at least 100 m from those taken and at "
+    "most 250 m from the centroid)."
 )
 
 
@@ -211,17 +222,25 @@ def nodes_of_mode(links, mode, street):
     return set(has["upstream"]) | set(has["downstream"])
 
 
+def in_cell(x, y, cell):
+    """Whether (x, y) lies in a convex cell whose corners go counter-clockwise (as `cells_in_box` orders them)."""
+    edge, to_point = np.roll(cell, -1, axis=0) - cell, np.array([x, y]) - cell
+    return bool((edge[:, 0] * to_point[:, 1] - edge[:, 1] * to_point[:, 0] >= 0).all())
+
+
 def place_zones(groups, uses, nodes, links, origin):
-    """The zones table: a zone of one point on the nearest node serving all its modes; a zone of several points
-    without a node yet, at the street node nearest its k-means centre (where `connect` puts its centroid).
-    `moved_m` is how far the point or the centre moved to its node, on the plane."""
+    """The zones table. A zone of one point sits on the nearest node serving all its modes, at that node's position.
+    A zone of several points names no node yet; its position, where `connect` puts its centroid, is its k-means
+    centre, or, when no street node lies within STREET_WITHIN_M of the centre, the point FROM_STREET_M from the
+    nearest street node on the straight line to the centre. Distances to nodes are great circles, the move is made on
+    the plane. Kept for the report: `moved_m` (how far the point or the centre moved), `street_m` (from the centre to
+    the nearest street node), the centre (`centre_lon`, `centre_lat`) and the node nearest the centroid (`off_m`)."""
     lon0, lat0 = origin
-    nx, ny = (np.asarray(v) for v in to_plane(nodes["lon_deg"], nodes["lat_deg"], lon0, lat0))
-    node_id = nodes["node_id"].to_numpy()
+    lon, lat, node_id = nodes["lon_deg"].to_numpy(), nodes["lat_deg"].to_numpy(), nodes["node_id"].to_numpy()
+    nx, ny = to_plane(lon, lat, lon0, lat0)
     served = {m: np.isin(node_id, list(nodes_of_mode(links, m, street=False))) for m in MODES}
     local = {m: np.isin(node_id, list(nodes_of_mode(links, m, street=True))) for m in MODES}
     street = np.flatnonzero(local["car"] & local["bike"] & local["walk"])  # a node of a street for all three modes
-    inside = groups[groups["kind"] == "inside"]
     zones = []
     for g in groups.itertuples():
         modes = [m for m in MODES if m in uses[g.zone_id]]
@@ -229,20 +248,28 @@ def place_zones(groups, uses, nodes, links, origin):
         if g.kind == "inside":
             slon, slat = to_degrees(g.cell[:, 0], g.cell[:, 1], lon0, lat0)
             shape, area = ";".join(f"{a:.6f} {b:.6f}" for a, b in zip(slon, slat)), area_m2(g.cell) / 1e6
+        centre = dict(zip(("centre_lon", "centre_lat"), (float(v) for v in to_degrees(g.x, g.y, lon0, lat0))))
         if g.points == 1:
             ok = np.flatnonzero(np.logical_and.reduce([served[m] for m in modes]))
             j = ok[np.hypot(nx[ok] - g.x, ny[ok] - g.y).argmin()]
-            node = node_id[j]
+            node, x, y, at, street_m, off = node_id[j], nx[j], ny[j], (lon[j], lat[j]), np.nan, (np.nan, None)
         else:
-            j = street[np.hypot(nx[street] - g.x, ny[street] - g.y).argmin()]
-            node = None
-            nearest_centre = np.hypot(inside["x"] - nx[j], inside["y"] - ny[j]).idxmin()
-            assert nearest_centre == g.Index, f"the centroid of {g.zone_id} is outside its outline"
+            to_street = distance_m(centre["centre_lon"], centre["centre_lat"], lon[street], lat[street], degrees=True)
+            j, street_m = street[to_street.argmin()], float(to_street.min())
+            node, x, y = None, g.x, g.y
+            if street_m > STREET_WITHIN_M:  # no street near the centre: towards it from the nearest street node
+                share = FROM_STREET_M / np.hypot(g.x - nx[j], g.y - ny[j])
+                x, y = nx[j] + share * (g.x - nx[j]), ny[j] + share * (g.y - ny[j])
+            at = tuple(float(v) for v in to_degrees(x, y, lon0, lat0))
+            assert in_cell(x, y, g.cell), f"the centroid of {g.zone_id} is outside its outline"
+            to_node = distance_m(at[0], at[1], lon, lat, degrees=True)
+            off = (float(to_node.min()), node_id[to_node.argmin()])
+            assert off[0] >= OFF_NODES_M, f"the centroid of {g.zone_id} is {off[0]:.2f} m from the node {off[1]}"
         zones.append(
-            {"zone_id": g.zone_id, "node_id": node, "lon_deg": nodes["lon_deg"].iloc[j],
-             "lat_deg": nodes["lat_deg"].iloc[j], "kind": g.kind, "shape": shape, "points": g.points,
-             "trip_ends": g.trip_ends, "area_km2": area, "moved_m": float(np.hypot(nx[j] - g.x, ny[j] - g.y)),
-             "modes": modes}
+            {"zone_id": g.zone_id, "node_id": node, "lon_deg": at[0], "lat_deg": at[1], "kind": g.kind,
+             "shape": shape, "points": g.points, "trip_ends": g.trip_ends, "area_km2": area,
+             "moved_m": float(np.hypot(x - g.x, y - g.y)), "street_m": street_m, **centre, "off_m": off[0],
+             "off_node": off[1], "modes": modes}
         )  # fmt: skip
     return pd.DataFrame(zones)
 
@@ -385,7 +412,7 @@ def rows_sha256(path):
 # What was made, printed.
 
 
-def report(name, zones, zone_points, demand, new_links, in_folder):
+def report(name, zones, zone_points, demand, new_links, in_folder, nodes, links):
     """Print the counts of the case: points, zones, trips inside one zone, demand rows, connectors and outlines."""
     inside, outside = zones[zones["kind"] == "inside"], zones[zones["kind"] == "outside"]
     on_node = zones["node_id"].isin(zones["node_id"][~zones["node_id"].str.startswith("centroid_")])
@@ -403,6 +430,7 @@ def report(name, zones, zone_points, demand, new_links, in_folder):
         print("connectors: none; centroids: none")
     else:
         report_connectors(zones, new_links)
+        report_at_centres(zones, nodes, links)
     for kind in sorted({" and ".join(m) for m in outside["modes"]}):
         part = outside[outside["modes"].map(" and ".join) == kind]
         print(f"outside zones on a node of {kind}: {len(part)}, from their point (m): least {part['moved_m'].min():.0f}, most {part['moved_m'].max():.0f}")
@@ -419,15 +447,40 @@ def report_connectors(zones, new_links):
     print(f"connectors per mode (car / bike / walk): {counts} ({len(new_links)} link rows)")
     for m in MODES:
         lengths = per_mode[m]["length_m"]
-        print(f"  {m}: length (m) median {lengths.median():.0f}, 90 % {lengths.quantile(0.9):.0f}, longest {lengths.max():.0f}")
+        print(f"  {m}: length (m) least {lengths.min():.1f}, median {lengths.median():.0f}, 90 % {lengths.quantile(0.9):.0f}, longest {lengths.max():.0f}")
     lengths = out["length_m"]
-    print(f"  all connectors: length (m) median {lengths.median():.0f}, 90 % {lengths.quantile(0.9):.0f}, longest {lengths.max():.0f}")
+    print(f"  all connectors: length (m) least {lengths.min():.1f}, median {lengths.median():.0f}, 90 % {lengths.quantile(0.9):.0f}, longest {lengths.max():.0f}")
     for m in MODES:
         per = per_mode[m].groupby("upstream").size()
         print(f"  {m} connectors per centroid: 3 on {int((per == 3).sum())}, 2 on {int((per == 2).sum())}, 1 on {int((per == 1).sum())}")
+    print(f"  connectors of length 0: {int((out['length_m'] == 0).sum())}")
     centroid = zones[zones["node_id"].str.startswith("centroid_")]
-    print(f"centroids from their zone's k-means centre (m): median {centroid['moved_m'].median():.0f}, most {centroid['moved_m'].max():.0f}; "
-          f"each inside its own outline: {len(centroid)} of {len(centroid)}")
+    moved = centroid[centroid["street_m"] > STREET_WITHIN_M]
+    print(f"centroids at their zone's k-means centre: {len(centroid) - len(moved)}; moved, with no street node within "
+          f"{STREET_WITHIN_M:.0f} m of the centre: {len(moved)}; each inside its own outline: {len(centroid)} of {len(centroid)}")
+    for z in moved.itertuples():
+        print(f"  {z.zone_id}: the nearest street node {z.street_m:.1f} m from the centre; the centroid moved {z.moved_m:.1f} m "
+              f"towards it, to {FROM_STREET_M:.0f} m from it")
+    nearest = centroid.loc[centroid["off_m"].idxmin()]
+    print(f"least distance of a centroid to any node: {nearest['off_m']:.2f} m ({nearest['zone_id']}, node {nearest['off_node']})")
+
+
+def report_at_centres(zones, nodes, links):
+    """Print the connectors the moved centroids would have at their zones' centres instead (for comparison; the
+    case keeps the moved ones): per zone and mode their lengths, from `Network.connect` with its defaults."""
+    moved = zones[zones["street_m"] > STREET_WITHIN_M]
+    if len(moved) == 0:
+        return
+    at = moved[["zone_id", "centre_lon", "centre_lat"]].set_axis(["zone_id", "lon_deg", "lat_deg"], axis=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)  # zones without a node, then connectors over 250 m
+        network = omn.Network.from_tables(nodes, links, at.assign(node_id=None)).connect()
+    out = network.connectors[network.connectors["link_id"].str.endswith("_out")]
+    print("at their centres instead, these centroids would have the connectors (m):")
+    for z in moved.itertuples():
+        own = out[out["upstream"] == f"centroid_{z.zone_id}"]
+        lengths = {m: own[own["modes"].str.split(";").apply(lambda modes, m=m: m in modes)]["length_m"] for m in MODES}
+        print(f"  {z.zone_id}: " + "; ".join(f"{m} " + ", ".join(f"{v:.1f}" for v in lengths[m]) for m in MODES))
 
 
 def main(in_folder, out_folder):
@@ -449,7 +502,7 @@ def main(in_folder, out_folder):
     (out_folder / "case.toml").write_text(toml, encoding="utf-8", newline="\n")
     shutil.copyfile(in_folder / "LICENCE.md", out_folder / "LICENCE.md")
     write_checksums(out_folder)
-    report(name, zones, zone_points, demand, new_links, in_folder)
+    report(name, zones, zone_points, demand, new_links, in_folder, nodes, links)
     print(f"written to {out_folder.name}/ in {time.perf_counter() - started:.1f} s")
 
 
