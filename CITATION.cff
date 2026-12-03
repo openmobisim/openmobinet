@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: >-
+  If you use openmobinet in work you publish, please cite it as below, and name the version you used.
+title: "openmobinet: an open static multimodal network model"
+type: software
+authors:
+  - given-names: Bahman
+    family-names: Madadi
+    affiliation: "EMob-Lab (Energy & Mobility Laboratory), Université Gustave Eiffel & ENTPE"
+    orcid: "https://orcid.org/0000-0002-7130-8825"
+license: Apache-2.0
+repository-code: "https://github.com/openmobisim/openmobinet"
+keywords:
+  - static traffic assignment
+  - multimodal
+  - bicycles
+  - transit
+  - network design
