@@ -2,3 +2,5 @@ openmobinet
 Copyright 2026 The openmobinet authors
 Sioux Falls in TNTP format (tests/fixtures/sioux_falls): Transportation Networks for Research Core Team, Transportation Networks for Research, github.com/bstabler/TransportationNetworks
 Sioux Falls in GMNS Plus format (tests/fixtures/sioux_falls_gmns): the GMNS Plus Dataset, github.com/HanZhengIntelliTransport/GMNS_Plus_Dataset, Apache License 2.0
+The built-in case DOTNET (python/openmobinet/data/cases/dotnet) and its published trips (tests/fixtures/dotnet_trips.parquet): openmobisim example cases, version 2, doi:10.5281/zenodo.24585967, a synthetic city, CC BY 4.0
+The built-in case Delft (python/openmobinet/data/cases/delft): its network from OpenStreetMap, ODbL 1.0, © OpenStreetMap contributors; its trips (also tests/fixtures/delft_trips.parquet) and settings from openmobisim example cases, version 2, doi:10.5281/zenodo.24585967, CC BY 4.0; its timetable from the Dutch national GTFS feed, CC0 1.0

@@ -1,0 +1,87 @@
+format = 1
+name = "dotnet"
+
+[parameters]
+bike_speed = 15.0
+walk_speed = 4.8
+
+[classes.bike_only.coefficients]
+car_drive_min = 0.1
+bike_ride_min = 0.1
+walk_min = 0.165
+transit_in_vehicle_min = 0.1
+transit_access_min = 0.165
+transit_egress_min = 0.165
+transit_first_wait_min = 0.145
+transit_transfer_wait_min = 0.145
+transit_transfer_walk_min = 0.165
+transit_transfers = 0.5
+money_eur = 0.6
+car_ln_path_size = -1.0
+is_car = 0.0
+is_bike = 0.0
+is_walk = 0.5
+is_transit = 0.25
+
+[classes.car_and_bike.coefficients]
+car_drive_min = 0.1
+bike_ride_min = 0.1
+walk_min = 0.165
+transit_in_vehicle_min = 0.1
+transit_access_min = 0.165
+transit_egress_min = 0.165
+transit_first_wait_min = 0.145
+transit_transfer_wait_min = 0.145
+transit_transfer_walk_min = 0.165
+transit_transfers = 0.5
+money_eur = 0.6
+car_ln_path_size = -1.0
+is_car = 0.0
+is_bike = 0.0
+is_walk = 0.5
+is_transit = 0.25
+
+[classes.car_only.coefficients]
+car_drive_min = 0.1
+bike_ride_min = 0.1
+walk_min = 0.165
+transit_in_vehicle_min = 0.1
+transit_access_min = 0.165
+transit_egress_min = 0.165
+transit_first_wait_min = 0.145
+transit_transfer_wait_min = 0.145
+transit_transfer_walk_min = 0.165
+transit_transfers = 0.5
+money_eur = 0.6
+car_ln_path_size = -1.0
+is_car = 0.0
+is_bike = 0.0
+is_walk = 0.5
+is_transit = 0.25
+
+[classes.no_vehicle.coefficients]
+car_drive_min = 0.1
+bike_ride_min = 0.1
+walk_min = 0.165
+transit_in_vehicle_min = 0.1
+transit_access_min = 0.165
+transit_egress_min = 0.165
+transit_first_wait_min = 0.145
+transit_transfer_wait_min = 0.145
+transit_transfer_walk_min = 0.165
+transit_transfers = 0.5
+money_eur = 0.6
+car_ln_path_size = -1.0
+is_car = 0.0
+is_bike = 0.0
+is_walk = 0.5
+is_transit = 0.25
+
+[source]
+record = "openmobisim example cases, version 2 (Zenodo, doi:10.5281/zenodo.24585967), case \"dotnet\"; the licences are in LICENCE.md."
+nodes = "DOTNET is a synthetic city: its network, timetable (`gtfs.zip`), trips and settings were made for this record. CC BY 4.0. The published nodes.parquet, unchanged."
+links = "DOTNET is a synthetic city: its network, timetable (`gtfs.zip`), trips and settings were made for this record. CC BY 4.0. The published links.parquet, unchanged."
+zones = "The trip-end points of the published trips are grouped into at most 50 zones: a point where only travellers from outside the area start or end (at least 100 of them) is a zone of its own; the others are grouped by k-means on a local plane, each point weighted by its trip ends, and each such zone's outline is its centre's Voronoi cell cut to the points' bounding box widened by 500 m. A zone of one point sits on the nearest node serving its modes; a zone of several points has a centroid at the street node nearest its centre, joined to the network by the connectors of Network.connect (per mode the nearest node, then at most 2 more, each at least 100 m from those taken and at most 250 m from the centroid)."
+zone_points = "The trip-end points of the published trips, each with its zone and its trip ends."
+demand = "DOTNET is a synthetic city: its network, timetable (`gtfs.zip`), trips and settings were made for this record. CC BY 4.0. The published trips, all departing within one hour, counted per origin zone, destination zone, class and set of modes."
+classes = "DOTNET is a synthetic city: its network, timetable (`gtfs.zip`), trips and settings were made for this record. CC BY 4.0. The coefficients and speeds of the published run.toml."
