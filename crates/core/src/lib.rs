@@ -2,10 +2,11 @@
 //!
 //! [`graph`] holds the graph that is built once and searched many times; [`trees`] the least-cost
 //! trees and what is read from them (loaded flows, costs, routes); [`routes`] the k cheapest routes
-//! of a pair.
+//! of a pair; [`strategies`] the optimal strategies of transit travellers.
 
 pub mod graph;
 pub mod routes;
+pub mod strategies;
 pub mod trees;
 
 use std::fmt;
