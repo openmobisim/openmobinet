@@ -1,2 +1,4 @@
 openmobinet
 Copyright 2026 The openmobinet authors
+Sioux Falls in TNTP format (tests/fixtures/sioux_falls): Transportation Networks for Research Core Team, Transportation Networks for Research, github.com/bstabler/TransportationNetworks
+Sioux Falls in GMNS Plus format (tests/fixtures/sioux_falls_gmns): the GMNS Plus Dataset, github.com/HanZhengIntelliTransport/GMNS_Plus_Dataset, Apache License 2.0
