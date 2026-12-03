@@ -1,7 +1,95 @@
-//! The Python module `openmobinet._core`: the core's functions behind Python names, nothing but
-//! argument conversion. For now one function, `version()`.
+//! The Python module `openmobinet._core`: the core's kernels behind Python names, nothing but
+//! argument conversion.
+//!
+//! Arrays cross as bytes, little-endian: 32-bit unsigned integers for node and arc indices
+//! (numpy's `"<u4"`), 64-bit floats for values (`"<f8"`), one byte per node for `through`. Every
+//! length is checked on entry and a wrong input raises `ValueError`. A kernel runs without
+//! holding Python's lock.
 
+use std::sync::Arc;
+
+use openmobinet_core::{graph, trees};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
+
+/// The indices held in `bytes`, named `name` in the error raised when they are not whole.
+fn indices(name: &str, bytes: &[u8]) -> PyResult<Vec<u32>> {
+    if bytes.len() % 4 != 0 {
+        return Err(PyValueError::new_err(format!(
+            "{name}: {} bytes are not a whole number of 32-bit indices",
+            bytes.len()
+        )));
+    }
+    Ok(bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+}
+
+/// The values held in `bytes`, named `name` in the error raised when they are not whole.
+fn values(name: &str, bytes: &[u8]) -> PyResult<Vec<f64>> {
+    if bytes.len() % 8 != 0 {
+        return Err(PyValueError::new_err(format!(
+            "{name}: {} bytes are not a whole number of 64-bit values",
+            bytes.len()
+        )));
+    }
+    Ok(bytes
+        .chunks_exact(8)
+        .map(|b| f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
+        .collect())
+}
+
+/// Values as the bytes Python reads back with `numpy.frombuffer(..., "<f8")`.
+fn value_bytes<'py>(py: Python<'py>, values: &[f64]) -> Bound<'py, PyBytes> {
+    let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_le_bytes()).collect();
+    PyBytes::new(py, &bytes)
+}
+
+/// Indices as the bytes Python reads back with `numpy.frombuffer(..., "<u4")`.
+fn index_bytes<'py>(py: Python<'py>, indices: &[u32]) -> Bound<'py, PyBytes> {
+    let bytes: Vec<u8> = indices.iter().flat_map(|index| index.to_le_bytes()).collect();
+    PyBytes::new(py, &bytes)
+}
+
+/// A kernel's refusal as Python's `ValueError`.
+fn refuse(error: &openmobinet_core::Error) -> PyErr {
+    PyValueError::new_err(error.to_string())
+}
+
+/// A directed graph, built once and searched many times: `Graph(n_nodes, arc_from, arc_to,
+/// through)`, the arcs' ends as indices and `through` as one byte per node (0: no route passes
+/// through the node).
+#[pyclass(frozen)]
+struct Graph {
+    inner: Arc<graph::Graph>,
+}
+
+#[pymethods]
+impl Graph {
+    #[new]
+    fn new(n_nodes: usize, arc_from: &[u8], arc_to: &[u8], through: &[u8]) -> PyResult<Self> {
+        let through = through.iter().map(|&mark| mark != 0).collect();
+        let inner = graph::Graph::new(
+            n_nodes,
+            indices("arc_from", arc_from)?,
+            indices("arc_to", arc_to)?,
+            through,
+        )
+        .map_err(|error| refuse(&error))?;
+        Ok(Self { inner: Arc::new(inner) })
+    }
+
+    /// The number of nodes.
+    #[getter]
+    fn n_nodes(&self) -> usize {
+        self.inner.n_nodes()
+    }
+
+    /// The number of arcs.
+    #[getter]
+    fn n_arcs(&self) -> usize {
+        self.inner.n_arcs()
+    }
+}
 
 /// The package's version as Python's packaging writes it (PEP 440), which is the version the
 /// wheel carries: the workspace's version, a development release `X.Y.Z-dev` written
@@ -15,9 +103,111 @@ fn version() -> String {
     }
 }
 
+/// `load(graph, cost, od_origin, od_destination, od_flow, threads) -> (arc_flow, least_cost)`:
+/// each pair's flow on its least-cost route. A pair without a route has an infinite least cost
+/// and loads nothing.
+#[pyfunction]
+fn load<'py>(
+    py: Python<'py>,
+    graph: &Graph,
+    cost: &[u8],
+    od_origin: &[u8],
+    od_destination: &[u8],
+    od_flow: &[u8],
+    threads: usize,
+) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    let graph = Arc::clone(&graph.inner);
+    let cost = values("cost", cost)?;
+    let od_origin = indices("od_origin", od_origin)?;
+    let od_destination = indices("od_destination", od_destination)?;
+    let od_flow = values("od_flow", od_flow)?;
+    let (arc_flow, least_cost) = py
+        .detach(move || trees::load(&graph, &cost, &od_origin, &od_destination, &od_flow, threads))
+        .map_err(|error| refuse(&error))?;
+    Ok((value_bytes(py, &arc_flow), value_bytes(py, &least_cost)))
+}
+
+/// `costs(graph, cost, origins, destinations, extras, threads) -> (cost_matrix,
+/// extra_matrices)`: the least cost from each origin to each destination, and for each array of
+/// `extras` (a list of bytes, one value per arc) its sum along that route. Each matrix is origins
+/// by destinations in row order.
+#[pyfunction]
+fn costs<'py>(
+    py: Python<'py>,
+    graph: &Graph,
+    cost: &[u8],
+    origins: &[u8],
+    destinations: &[u8],
+    extras: Vec<Bound<'py, PyBytes>>,
+    threads: usize,
+) -> PyResult<(Bound<'py, PyBytes>, Vec<Bound<'py, PyBytes>>)> {
+    let graph = Arc::clone(&graph.inner);
+    let cost = values("cost", cost)?;
+    let origins = indices("origins", origins)?;
+    let destinations = indices("destinations", destinations)?;
+    let extras: Vec<Vec<f64>> = extras
+        .into_iter()
+        .map(|extra| values("extras", extra.as_bytes()))
+        .collect::<PyResult<_>>()?;
+    let (cost_matrix, extra_matrices) = py
+        .detach(move || {
+            let extras: Vec<&[f64]> = extras.iter().map(Vec::as_slice).collect();
+            trees::costs(&graph, &cost, &origins, &destinations, &extras, threads)
+        })
+        .map_err(|error| refuse(&error))?;
+    let extra_matrices = extra_matrices.iter().map(|matrix| value_bytes(py, matrix)).collect();
+    Ok((value_bytes(py, &cost_matrix), extra_matrices))
+}
+
+/// `paths(graph, cost, od_origin, od_destination, threads) -> (lengths, arcs)`: each pair's
+/// least-cost route as its arcs from the origin to the destination; `lengths` the number of arcs
+/// of each pair's route, `arcs` the routes one after the other.
+#[pyfunction]
+fn paths<'py>(
+    py: Python<'py>,
+    graph: &Graph,
+    cost: &[u8],
+    od_origin: &[u8],
+    od_destination: &[u8],
+    threads: usize,
+) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    let graph = Arc::clone(&graph.inner);
+    let cost = values("cost", cost)?;
+    let od_origin = indices("od_origin", od_origin)?;
+    let od_destination = indices("od_destination", od_destination)?;
+    let (lengths, arcs) = py
+        .detach(move || trees::paths(&graph, &cost, &od_origin, &od_destination, threads))
+        .map_err(|error| refuse(&error))?;
+    Ok((index_bytes(py, &lengths), index_bytes(py, &arcs)))
+}
+
+/// `to_destination(graph, cost, destinations, threads) -> cost_matrix`: the least cost from every
+/// node to each destination, destinations by nodes in row order.
+#[pyfunction]
+fn to_destination<'py>(
+    py: Python<'py>,
+    graph: &Graph,
+    cost: &[u8],
+    destinations: &[u8],
+    threads: usize,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let graph = Arc::clone(&graph.inner);
+    let cost = values("cost", cost)?;
+    let destinations = indices("destinations", destinations)?;
+    let matrix = py
+        .detach(move || trees::to_destination(&graph, &cost, &destinations, threads))
+        .map_err(|error| refuse(&error))?;
+    Ok(value_bytes(py, &matrix))
+}
+
 /// The compiled part of openmobinet.
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Graph>()?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
+    m.add_function(wrap_pyfunction!(load, m)?)?;
+    m.add_function(wrap_pyfunction!(costs, m)?)?;
+    m.add_function(wrap_pyfunction!(paths, m)?)?;
+    m.add_function(wrap_pyfunction!(to_destination, m)?)?;
     Ok(())
 }
