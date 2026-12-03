@@ -262,6 +262,8 @@ def skims_table(network, classes, graph, found, times):
             }
         )
         for column in costs.attribute_columns(network, classes, class_id, graph.mode):
+            if column not in links.columns:  # only a class without a trip can name a column the links lack
+                continue
             of_routes = routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0))
             table[costs.skim_column(column, table.columns)] = routes.expected(one["probability"], of_routes)
         parts.append(table)

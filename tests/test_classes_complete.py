@@ -557,3 +557,10 @@ def test_a_class_without_trips_whose_attribute_column_the_links_lack_does_not_st
     classes = omn.Classes({"driver": {}, "rider": {"coefficients": {"car_drive_min": 1.0, "car.stress_m": 1.0}}})
     result = run(parallel([10.0, 12.0]), [("A", "B", "driver", "car", 100.0)], classes, congestion=False)
     assert result.links["flow"].tolist() == [100.0, 0.0]
+
+
+def test_a_class_without_trips_whose_attribute_column_the_links_lack_does_not_stop_a_logit_run():
+    classes = omn.Classes({"driver": {}, "rider": {"coefficients": {"car_drive_min": 1.0, "car.stress_m": 1.0}}})
+    result = run(parallel([10.0, 12.0]), [("A", "B", "driver", "car", 100.0)], classes, routes="logit", congestion=False)
+    assert result.links["flow"].sum() == pytest.approx(100.0, rel=1e-12)
+
