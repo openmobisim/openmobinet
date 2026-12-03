@@ -233,6 +233,7 @@ fn shortest_routes<'py>(
         index_bytes(py, &found.arcs_per_route),
         index_bytes(py, &found.arcs),
     ))
+}
 
 /// `strategies(graph, arc_cost, arc_frequency, node_wait, od_origin, od_destination, od_flow,
 /// threads) -> (arc_volume, expected_cost)`: the optimal strategies of transit travellers (Spiess
