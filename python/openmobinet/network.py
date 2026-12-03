@@ -483,6 +483,13 @@ def _read_links(source, nodes, points, counts):
         if column in frame.columns:
             frame[column] = tables.as_number(frame, "links", column)
     frame = frame.reset_index(drop=True)
+    if "capacity_veh_h" in frame.columns and (frame["capacity_veh_h"] <= 0).any():
+        link = frame["link_id"][frame["capacity_veh_h"] <= 0].iloc[0]
+        value = frame["capacity_veh_h"][frame["capacity_veh_h"] <= 0].iloc[0]
+        raise ValueError(
+            f"links: the capacity_veh_h of link '{link}' is {value:g}; a capacity is above zero "
+            "(a closed link is taken out with network.close; an empty cell means no congestion)"
+        )
     tables.warn_unread(counts, frame, "links", LINK_COLUMNS)
     unknown = frame["link_id"][~_ends_known(frame, nodes)]
     about = "link(s) with an end that is not in the nodes table, left out"

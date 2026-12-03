@@ -347,3 +347,35 @@ def test_check_finds_a_centroid_on_a_node_once_per_connector_pair():
 
 def test_check_finds_nothing_on_a_sound_network():
     assert len(line_network(True).check()) == 0
+
+
+# A capacity is above zero: a closed link is taken out of the network, not given a capacity of zero.
+
+def capacity_links(capacity):
+    nodes = pd.DataFrame({"node_id": ["a", "b"], "x_m": [0.0, 1000.0], "y_m": [0.0, 0.0]})
+    links = pd.DataFrame(
+        {"link_id": ["ab", "ba"], "upstream": ["a", "b"], "downstream": ["b", "a"], "modes": "car", "car_speed_km_h": 50.0, "capacity_veh_h": [1800.0, capacity]}
+    )
+    return nodes, links
+
+
+@pytest.mark.parametrize("capacity", [0.0, -1.0])
+def test_a_capacity_of_zero_or_less_is_refused_when_the_network_is_read(capacity):
+    with pytest.raises(ValueError, match="capacity_veh_h of link 'ba'"):
+        omn.Network.from_tables(*capacity_links(capacity))
+
+
+def test_a_very_small_capacity_is_taken():
+    network = omn.Network.from_tables(*capacity_links(1e-6))
+    assert network.links["capacity_veh_h"].tolist() == [1800.0, 1e-6]
+
+
+def test_a_missing_capacity_is_taken():
+    network = omn.Network.from_tables(*capacity_links(float("nan")))
+    assert network.links["capacity_veh_h"].isna().tolist() == [False, True]
+
+
+def test_a_capacity_cannot_be_updated_to_zero():
+    network = omn.Network.from_tables(*capacity_links(900.0))
+    with pytest.raises(ValueError, match="capacity_veh_h of link 'ab'"):
+        network.update(["ab"], capacity_veh_h=0.0)
