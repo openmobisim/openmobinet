@@ -215,7 +215,9 @@ fn k_routes(
 }
 
 /// The `k` cheapest loopless routes of each pair, cheapest first, ties by the smaller sequence of
-/// arcs. A pair with fewer routes has those it has; a pair from a node to itself has none.
+/// arcs. A pair with fewer routes has those it has; a pair from a node to itself has none. When
+/// several routes tie at the k-th place, which of them are taken is fixed by the search, the same
+/// on every run and at any number of threads.
 ///
 /// # Errors
 /// When an array has the wrong length, a pair names a node the graph lacks, a cost is negative or
