@@ -59,6 +59,8 @@ class Classes:
     def __init__(self, classes=None):
         if classes is None:
             classes = {"everyone": {}}
+        if len(classes) == 0:
+            raise ValueError("classes: no class is given; a run needs at least one")
         self._classes = {str(class_id): _read_class(str(class_id), given) for class_id, given in classes.items()}
 
     @classmethod

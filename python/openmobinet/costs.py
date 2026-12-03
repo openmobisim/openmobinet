@@ -1,0 +1,102 @@
+"""Link times and class costs, from the links table's columns and a class's coefficients.
+
+Everything is a cost: the cost of a link for a class and mode is the sum of coefficient times attribute. The
+attributes are the mode's time in minutes and any numeric link column a coefficient names as `<mode>.<column>`.
+Positive is worse. A time-only class has coefficient 1 on time and 0 elsewhere, so its cost is minutes.
+"""
+
+import numpy as np
+
+from openmobinet import tables
+
+#: The coefficient on each mode's time on a link.
+TIME_COEFFICIENT = {"car": "car_drive_min", "bike": "bike_ride_min", "walk": "walk_min"}
+#: The link column a class pays its `money_eur` coefficient on, when the links table has it.
+TOLL_COLUMN = "toll_eur"
+
+
+def _column(links, name):
+    """A numeric link column as an array, all missing when the table does not have it."""
+    if name not in links.columns:
+        return np.full(len(links), np.nan)
+    return links[name].to_numpy(dtype=float, na_value=np.nan)
+
+
+def free_flow_min(network, mode):
+    """The free-flow time of every link for `mode`, in minutes, in table order; missing (NaN) on a link that does
+    not serve the mode.
+
+    The column `<mode>_time_min` when given; else the link's length divided by the mode's speed: the column
+    `<mode>_speed_km_h` when given, else for bike and walk the network's `bike_speed` or `walk_speed`.
+    """
+    links = network._links
+    speed = _column(links, f"{mode}_speed_km_h")
+    if mode in ("bike", "walk"):
+        speed = np.where(np.isnan(speed), getattr(network, f"{mode}_speed"), speed)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        from_speed = links["length_m"].to_numpy(dtype=float) / 1000.0 / speed * 60.0
+    given = _column(links, f"{mode}_time_min")
+    time = np.where(np.isnan(given), from_speed, given)
+    return np.where(network._serves(mode), time, np.nan)
+
+
+def link_time(free_flow, flow, capacity, alpha, beta):
+    """The time of car links under flow, in minutes: t = t0 * (1 + alpha * (x / c) ** beta) (Bureau of Public
+    Roads 1964), x the flow in car equivalents per hour and c the capacity in vehicles per hour. A link without a
+    capacity (missing, or not above zero) has no congestion: its time is its free-flow time. Flow may exceed
+    capacity.
+    """
+    flow, capacity = np.asarray(flow, dtype=float), np.asarray(capacity, dtype=float)
+    has_capacity = capacity > 0
+    with np.errstate(invalid="ignore", divide="ignore"):
+        delay = alpha * (flow / capacity) ** beta
+    return free_flow * (1.0 + np.where(has_capacity, delay, 0.0))
+
+
+def fixed_cost(network, classes, class_id, mode):
+    """The part of a class's link cost that does not depend on time, for every link in table order: the sum over
+    the class's `<mode>.<column>` coefficients of coefficient times that column, plus `money_eur` times the column
+    `toll_eur` when the links have one. Infinite on a link the class is barred from. A missing attribute counts 0.
+    """
+    links = network._links
+    one = classes[class_id]
+    cost = np.zeros(len(links))
+    for name, coefficient in one["coefficients"].items():
+        attribute_mode, dot, column = name.partition(".")
+        if dot and attribute_mode == mode and coefficient != 0.0:
+            if column not in links.columns:
+                raise ValueError(f"classes: class '{class_id}' has the coefficient '{name}', and the links have no column '{column}'")
+            cost += coefficient * np.nan_to_num(tables.as_number(links, "links", column).to_numpy(), nan=0.0)
+    money = one["coefficients"]["money_eur"]
+    if money != 0.0 and TOLL_COLUMN in links.columns:
+        cost += money * np.nan_to_num(_column(links, TOLL_COLUMN), nan=0.0)
+    if one["barred"] is not None:
+        if one["barred"] not in links.columns:
+            raise ValueError(f"classes: class '{class_id}' is barred by the column '{one['barred']}', and the links have none")
+        cost[tables.as_flag(links, "links", one["barred"], default=False).to_numpy()] = np.inf
+    return cost
+
+
+def class_cost(network, classes, class_id, mode, time_min):
+    """The cost of every link for a class and mode at the link times `time_min` (minutes, table order): the
+    class's time coefficient times the time, plus `fixed_cost`. Infinite on a link the class is barred from or
+    that does not serve the mode (a missing time).
+    """
+    coefficient = classes[class_id]["coefficients"][TIME_COEFFICIENT[mode]]
+    cost = coefficient * np.asarray(time_min, dtype=float) + fixed_cost(network, classes, class_id, mode)
+    return np.where(np.isnan(cost), np.inf, cost)
+
+
+def mode_constant(classes, class_id, mode):
+    """The class's constant of `mode`, its coefficient `is_<mode>`: part of the cost of every route by the mode."""
+    return classes[class_id]["coefficients"][f"is_{mode}"]
+
+
+def attribute_columns(network, classes, class_id, mode):
+    """The link columns that enter the class's cost for `mode` beside time: those of its `<mode>.<column>`
+    coefficients, then `toll_eur` when the class has a `money_eur` coefficient and the links have the column."""
+    one = classes[class_id]["coefficients"]
+    names = [name.partition(".")[2] for name, value in one.items() if name.startswith(f"{mode}.") and value != 0.0]
+    if one["money_eur"] != 0.0 and TOLL_COLUMN in network._links.columns and TOLL_COLUMN not in names:
+        names.append(TOLL_COLUMN)
+    return names
