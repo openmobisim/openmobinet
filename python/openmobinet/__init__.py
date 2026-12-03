@@ -1,10 +1,13 @@
 """openmobinet: a static, multimodal network model of cars, bikes, walkers and transit."""
 
-from openmobinet import _core, convert
+from openmobinet import _core, convert, plot
+from openmobinet.assign import assign
 from openmobinet.cases import Case, read_case, write_case
 from openmobinet.classes import Classes
 from openmobinet.demand import Demand
 from openmobinet.network import Network
+from openmobinet.result import Result
+from openmobinet.skim import shortest_route, skim
 from openmobinet.tables import TableWarning
 
 #: The package's version, in the form the wheel carries (PEP 440); its one source is the Cargo workspace.
@@ -15,9 +18,14 @@ __all__ = [
     "Classes",
     "Demand",
     "Network",
+    "Result",
     "TableWarning",
     "__version__",
+    "assign",
     "convert",
+    "plot",
     "read_case",
+    "shortest_route",
+    "skim",
     "write_case",
 ]
