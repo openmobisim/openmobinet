@@ -199,6 +199,59 @@ def test_a_stop_is_joined_to_the_nearest_node_of_a_walk_link_and_the_gap_is_walk
     assert cost(run(network, transit, JOURNEY, PRICED)) == pytest.approx([86.9], rel=1e-12)
 
 
+# A stop that stands 96 m from its node (1.2 min on foot): the gap is walked at the price of the walk it belongs to.
+@pytest.mark.parametrize(
+    "stop, extra",
+    [
+        ("S2", 4.8),  # from the vehicle to the transfer walk: 1.2 min at 4
+        ("S3", 4.8),  # from the transfer walk to the platform: 1.2 min at 4
+        ("S4", 3.6),  # from the vehicle to the egress walk: 1.2 min at 3
+    ],
+)
+def test_the_gap_at_each_stop_of_a_journey_is_walked_at_its_own_price(stop, extra):
+    network, _ = one_transfer()
+    stops = {"S1": 0, "S2": 5000, "S3": 5240, "S4": 9000}
+    # The stop is moved 96 m away from the rest of the line of nodes, off to the side: north of its node.
+    table = pd.DataFrame({"stop_id": list(stops), "x_m": [float(x) for x in stops.values()], "y_m": [96.0 if name == stop else 0.0 for name in stops]})
+    lines = pd.DataFrame({"line_id": ["A", "B"], "headway_min": [10.0, 20.0]})
+    calls = pd.DataFrame(
+        {"line_id": ["A", "A", "B", "B"], "sequence": [0, 1, 0, 1], "stop_id": ["S1", "S2", "S3", "S4"], "time_to_next_min": [10.0, np.nan, 8.0, np.nan]}
+    )
+    transit = omn.Transit.from_tables(lines, calls, table, network)
+    assert cost(run(network, transit, JOURNEY, PRICED)) == pytest.approx([84.5 + extra], rel=1e-12)
+
+
+def test_a_transfer_at_one_stop_needs_no_walk_to_its_node_and_back():
+    # The stop of the transfer stands 96 m from its node: staying at it still costs 57.5, with no walk.
+    network = network_of({"n1": 0, "n2": 5000, "n3": 9000}, [("n1", "n2", False), ("n2", "n3", False)], {"O": "n1", "D": "n3"})
+    table = pd.DataFrame({"stop_id": ["S1", "S2", "S3"], "x_m": [0.0, 5000.0, 9000.0], "y_m": [0.0, 96.0, 0.0]})
+    lines = pd.DataFrame({"line_id": ["A", "B"], "headway_min": [10.0, 20.0]})
+    calls = pd.DataFrame(
+        {"line_id": ["A", "A", "B", "B"], "sequence": [0, 1, 0, 1], "stop_id": ["S1", "S2", "S2", "S3"], "time_to_next_min": [10.0, np.nan, 8.0, np.nan]}
+    )
+    transit = omn.Transit.from_tables(lines, calls, table, network)
+    assert cost(run(network, transit, JOURNEY, PRICED)) == pytest.approx([57.5], rel=1e-12)
+
+
+def through_a_centroid(where):
+    """The journey with one transfer, with a centroid c of another zone standing on its way: on the transfer walk
+    (between n2 and n3) or on the egress walk (between n4 and n5). The walk's only links lead through c."""
+    points = {"n1": 0, "n2": 5000, "n3": 5240, "n4": 9000, "n5": 9400, "c": 5120 if where == "transfer" else 9200}
+    walks = [("n1", "n2", False)]
+    walks += [("n2", "c", True), ("c", "n3", True)] if where == "transfer" else [("n2", "n3", False)]
+    walks += [("n4", "c", True), ("c", "n5", True)] if where == "egress" else [("n4", "n5", False)]
+    network = network_of(points, walks, {"O": "n1", "D": "n5", "C": "c"}, closed=("c",))
+    stops = {"S1": 0, "S2": 5000, "S3": 5240, "S4": 9000}
+    transit = transit_of(network, stops, {"A": (10.0, 0.0, ["S1", "S2"], [10.0]), "B": (20.0, 0.0, ["S3", "S4"], [8.0])})
+    return run(network, transit, JOURNEY, PRICED)
+
+
+@pytest.mark.parametrize("where", ["transfer", "egress"])
+def test_no_walk_of_a_journey_passes_through_another_zones_centroid(where):
+    """Without the centroid the journey costs 84.5; with it on the only way, there is no journey."""
+    assert np.isinf(cost(through_a_centroid(where))[0])
+
+
 @pytest.mark.parametrize("threads", [2, 8])
 def test_a_transit_assignment_is_identical_at_any_number_of_threads(threads):
     network, transit = one_transfer()
