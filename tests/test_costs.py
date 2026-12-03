@@ -66,6 +66,12 @@ def test_a_link_with_a_capacity_of_zero_has_no_congestion():
     assert time.tolist() == [10.0, 10.0]
 
 
+def test_the_delay_function_takes_plain_numbers():
+    # 10 * (1 + 0.15 * (500 / 1000) ** 4) = 10 * 1.009375 = 10.09375 min; and a capacity of 0 gives the free-flow time.
+    assert float(costs.link_time(10.0, 500.0, 1000.0, 0.15, 4.0)) == pytest.approx(10.09375, rel=1e-12)
+    assert float(costs.link_time(10.0, 500.0, 0.0, 0.15, 4.0)) == 10.0
+
+
 def test_a_time_only_class_costs_the_time_in_minutes():
     net = network([{"modes": "car", "car_time_min": 7.0}])
     assert costs.class_cost(net, omn.Classes(), "everyone", "car", costs.free_flow_min(net, "car"))[0] == 7.0

@@ -24,7 +24,8 @@ DEFAULT_ROUTES = {"car": "least_cost", "bike": "logit", "walk": "least_cost"}
 def settings_of(mode, given):
     """The settings of a run for `mode`: those given, the others at their defaults. `routes` is `least_cost` or
     `logit` (default: car and walk least cost, bike logit); `congestion` is true by default for cars, and bike and
-    walk times never depend on flow; `threads` is 0 for one per core."""
+    walk times never depend on flow; `threads` is 0 for one per core, and a run never uses more threads than the
+    machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)

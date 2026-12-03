@@ -46,7 +46,8 @@ def link_time(free_flow, flow, capacity, alpha, beta):
     capacity (missing, or not above zero) has no congestion: its time is its free-flow time. Flow may exceed
     capacity.
     """
-    has_capacity = np.asarray(capacity, dtype=float) > 0
+    flow, capacity = np.asarray(flow, dtype=float), np.asarray(capacity, dtype=float)
+    has_capacity = capacity > 0
     with np.errstate(invalid="ignore", divide="ignore"):
         delay = alpha * (flow / capacity) ** beta
     return free_flow * (1.0 + np.where(has_capacity, delay, 0.0))

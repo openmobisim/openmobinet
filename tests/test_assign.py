@@ -163,6 +163,13 @@ def run_without_route():
         return omn.assign(network, demand, mode="car", congestion=False)
 
 
+def run_without_route_only():
+    network, demand = hand_case(WITHOUT_ROUTE[:3])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.assign(network, demand, mode="car", congestion=False)
+
+
 def test_a_row_without_a_route_is_counted_once_per_demand_row():
     assert run_without_route().record["warnings"]["trips_without_route"] == 3  # three rows, on two pairs
 
@@ -257,6 +264,14 @@ def test_the_cost_of_a_pair_holds_the_modes_constant():
     assert skims.loc[("A", "B"), "cost"] == pytest.approx(7.2, rel=1e-12)
 
 
+def test_a_zone_to_itself_costs_the_modes_constant():
+    # No link is travelled from A to A: what is left of the cost is the car's constant, 5.
+    network, _ = hand_case(HAND_DEMAND)
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+    skims = omn.skim(network, classes, mode="car").set_index(["origin", "destination"])
+    assert skims.loc[("A", "A"), "cost"] == 5.0
+
+
 def test_the_cost_of_a_route_holds_the_modes_constant():
     network, _ = hand_case(HAND_DEMAND)
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
@@ -297,6 +312,12 @@ def test_each_mode_is_loaded_on_its_own_links(mode, flows):
     network, demand = three_modes(BY_MODE)
     links = omn.assign(network, demand, mode=mode, congestion=False, routes="least_cost").links
     assert links.set_index("link_id")["flow"].to_dict() == flows
+
+
+@pytest.mark.parametrize("mode, links", [("car", "car_first;car_second"), ("bike", "bike"), ("walk", "walk")])
+def test_each_modes_route_names_its_own_links(mode, links):
+    network, _ = three_modes(BY_MODE)
+    assert omn.shortest_route(network, "P", "Q", mode=mode)["links"].tolist() == [links]
 
 
 @pytest.mark.parametrize("mode, minutes", [("car", 2.0), ("bike", 12.0), ("walk", 37.5)])
@@ -449,6 +470,13 @@ def test_the_record_holds_the_kilometres_travelled_on_links_other_than_connector
 def test_the_record_holds_the_mean_time_of_a_trip_with_its_connectors():
     # 100 * 2.2 + 50 * 3.2 + 30 * 11.1 = 713 min over 180 trips.
     assert hand_record()["found"]["modes"]["car"]["mean_trip_time_min"] == pytest.approx(713 / 180, rel=1e-12)
+
+
+def test_a_record_without_an_assigned_trip_is_equal_to_itself_when_opened(tmp_path):
+    """No trip is assigned, so there is no mean trip time: the record must hold no value that differs from itself."""
+    result = run_without_route_only()
+    result.save(tmp_path / "run")
+    assert omn.Result.open(tmp_path / "run").record == result.record
 
 
 @pytest.mark.parametrize("mode, routes, congestion", [("car", "least_cost", True), ("bike", "logit", False), ("walk", "least_cost", False)])

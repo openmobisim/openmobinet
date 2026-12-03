@@ -495,19 +495,32 @@ mod tests {
     }
 
     #[test]
-    fn wrong_inputs_are_refused() {
+    fn arrays_of_the_wrong_length_are_refused() {
         let (graph, cost) = diamond(vec![true; 4]);
         assert!(load(&graph, &cost[..4], &[0], &[3], &[1.0], 1).is_err());
-        assert!(load(&graph, &cost, &[0], &[4], &[1.0], 1).is_err());
         assert!(load(&graph, &cost, &[0], &[3], &[1.0, 2.0], 1).is_err());
+        assert!(costs(&graph, &cost, &[0], &[3], &[&cost[..2]], 1).is_err());
+        assert!(paths(&graph, &cost, &[0, 1], &[3], 1).is_err());
+    }
+
+    #[test]
+    fn a_node_that_does_not_exist_is_refused() {
+        let (graph, cost) = diamond(vec![true; 4]);
+        assert!(load(&graph, &cost, &[0], &[4], &[1.0], 1).is_err());
+        assert!(costs(&graph, &cost, &[4], &[3], &[], 1).is_err());
+        assert!(paths(&graph, &cost, &[4], &[3], 1).is_err());
+        assert!(to_destination(&graph, &cost, &[4], 1).is_err());
+    }
+
+    #[test]
+    fn a_cost_or_a_flow_that_is_negative_or_not_a_number_is_refused() {
+        let (graph, cost) = diamond(vec![true; 4]);
         assert!(load(&graph, &cost, &[0], &[3], &[f64::NAN], 1).is_err());
         assert!(load(&graph, &cost, &[0], &[3], &[-1.0], 1).is_err());
         let negative = [1.0, -4.0, 2.0, 7.0, 1.0];
         assert!(load(&graph, &negative, &[0], &[3], &[1.0], 1).is_err());
         let not_a_number = [1.0, f64::NAN, 2.0, 7.0, 1.0];
         assert!(to_destination(&graph, &not_a_number, &[3], 1).is_err());
-        assert!(costs(&graph, &cost, &[0], &[3], &[&cost[..2]], 1).is_err());
-        assert!(paths(&graph, &cost, &[0, 1], &[3], 1).is_err());
     }
 
     /// A small generator of numbers that look random (a linear congruential generator), so that
