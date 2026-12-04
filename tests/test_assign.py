@@ -288,6 +288,18 @@ def test_a_toll_is_the_cars_and_a_walker_does_not_pay_it():
     assert row[["cost", "time_min"]].tolist() == pytest.approx([1.0, 10.0], rel=1e-12)
 
 
+def test_a_cyclist_does_not_pay_the_toll_either():
+    # The same links for bikes, 0.1 per minute and 0.5 per euro: the direct link at 10 min costs 1.0.
+    classes = omn.Classes({"payer": {"coefficients": {"bike_ride_min": 0.1, "money_eur": 0.5}}})
+    row = omn.skim(tolled("bike"), classes, mode="bike").set_index(["origin", "destination"]).loc[("P", "Q")]
+    assert row[["cost", "time_min"]].tolist() == pytest.approx([1.0, 10.0], rel=1e-12)
+
+
+def test_a_walkers_skim_does_not_list_the_toll_it_does_not_pay():
+    classes = omn.Classes({"payer": {"coefficients": {"walk_min": 0.1, "money_eur": 0.5}}})
+    assert "toll_eur" not in omn.skim(tolled("walk"), classes, mode="walk").columns
+
+
 def test_the_cost_of_a_pair_holds_the_modes_constant():
     # A to B on the hand network: 2.2 min on its links at 1 per minute, plus the car's constant of 5: 7.2.
     network, _ = hand_case(HAND_DEMAND)

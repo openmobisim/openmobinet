@@ -115,6 +115,28 @@ def test_expected_costs_equal_a_brute_force_over_every_set_of_boarding_arcs(seed
         assert expected == pytest.approx(net.brute_force(destination)[origins], rel=1e-9)
 
 
+@pytest.mark.parametrize("seed", range(30))
+def test_all_pairs_asked_in_one_call_cost_the_brute_force_of_each_destination(seed):
+    net = random_lines(seed)
+    pairs = [(o, d) for d in range(net.n_stops) for o in range(net.n_stops) if o != d]
+    _, expected = net.strategies([o for o, _ in pairs], [d for _, d in pairs], [1.0] * len(pairs))
+    by_hand = {d: net.brute_force(d) for d in range(net.n_stops)}
+    assert expected == pytest.approx([by_hand[d][o] for o, d in pairs], rel=1e-9)
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_the_volumes_of_all_pairs_in_one_call_are_the_sum_of_each_destinations_own_call(seed):
+    """Travellers to different destinations do not meet: the volumes add up."""
+    net = random_lines(seed)
+    pairs = [(o, d, 10.0 * (o + 1) + d) for d in range(net.n_stops) for o in range(net.n_stops) if o != d]
+    together, _ = net.strategies([o for o, _, _ in pairs], [d for _, d, _ in pairs], [f for _, _, f in pairs])
+    apart = np.zeros(len(net.cost))
+    for destination in range(net.n_stops):
+        mine = [(o, f) for o, d, f in pairs if d == destination]
+        apart += net.strategies([o for o, _ in mine], [destination] * len(mine), [f for _, f in mine])[0]
+    assert together == pytest.approx(apart, rel=1e-9, abs=1e-9)
+
+
 def test_some_random_network_has_a_pair_without_a_way_and_some_a_stop_with_three_lines():
     """The brute force above meets both cases: a stop that cannot reach another, and a choice among three lines."""
     nets = [random_lines(seed) for seed in range(30)]
@@ -171,6 +193,18 @@ def test_a_line_that_is_not_attractive_carries_nobody():
     net = common_lines(25.0)
     volume, _ = net.strategies([0], [1], [60.0])
     assert [volume[net.riding[(0, 0)]], volume[net.riding[(1, 0)]]] == [60.0, 0.0]
+
+
+def test_a_line_that_costs_exactly_what_waiting_for_the_other_costs_is_not_taken_in():
+    # Stop 0, destination 1, and two lines every 10 min that both ride 10 min; boarding the second costs 5 (a
+    # fare). The first alone costs 0.5 * 10 + 10 = 15. The second's 5 + 10 = 15 is not below that, so nobody
+    # boards it. (The second line's node is final at 10, before the stop's cost of 15 is: its arc is tried.)
+    graph = _core.Graph(4, indices([0, 2, 0, 3]), indices([2, 1, 3, 1]), bytes([1] * 4))
+    volume, _ = _core.strategies(
+        graph, floats([0.0, 10.0, 5.0, 10.0]), floats([0.1, NONE, 0.1, NONE]), floats([0.5, 0.0, 0.0, 0.0]),
+        indices([0]), indices([1]), floats([60.0]), 1,
+    )  # fmt: skip
+    assert np.frombuffer(volume, "<f8").tolist() == [60.0, 60.0, 0.0, 0.0]
 
 
 def test_the_wait_is_the_waiting_constant_over_the_frequency():

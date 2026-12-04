@@ -12,6 +12,7 @@ leads from the first to the last, so a journey holds at least one ride.
 """
 
 import time
+import weakref
 
 import numpy as np
 import pandas as pd
@@ -29,28 +30,41 @@ DEFAULTS = {"wait_factor": 0.5, "threads": 0}
 STOP_WALK_MAX = 1500.0
 #: The kinds of arc of the layered graph, in the order they are made.
 WALK_ACCESS, WALK_TRANSFER, WALK_EGRESS, TO_FIRST_PLATFORM, TO_PLATFORM = 0, 1, 2, 3, 4
-BOARD_FIRST, BOARD_AGAIN, RIDE, ALIGHT, TO_TRANSFER, TO_EGRESS, STAY = 5, 6, 7, 8, 9, 10, 11
+BOARD_FIRST, BOARD_AGAIN, RIDE, ALIGHT, TO_TRANSFER, TO_EGRESS, STAY, ON_BOARD = 5, 6, 7, 8, 9, 10, 11, 12
 NO_FREQUENCY = np.inf
 
 
 class Transit:
-    """The transit lines of a network: `stops`, `lines` and `line_stops` (the tables' reference gives their
-    columns). Build one with `Transit.from_tables`. Each stop is joined to the nearest node of a walk link; the
-    gap between them is walked. A stop farther than `stop_walk_max` metres from every such node is not joined: the
-    lines' vehicles still pass it, in the time the table gives, and nobody boards or alights there. `warnings`
-    counts the stops not joined (`stops_far_from_network`, and `stops_without_walk_node` where the network has no
-    walk link or the stop no place); `stops` holds the others.
+    """The transit lines of a network, by frequency. Build one with `Transit.from_tables`. Its three tables:
+
+    - `stops`: `stop_id`, the stop's place in the network's own coordinates (`x_m`, `y_m` or `lon_deg`, `lat_deg`).
+    - `lines`: `line_id` (one direction of one sequence of stops), `headway_min` (the minutes between two
+      vehicles), and optionally `fare_eur` (paid at each boarding of the line).
+    - `line_stops`: `line_id`, `sequence` (whole numbers, the calls in rising order), `stop_id`, and
+      `time_to_next_min` (the riding minutes to the next call, the dwell there included; none on the last call).
+
+    Each stop is joined to the nearest node of a walk link that routes may pass through; the gap between them is
+    walked. A stop farther than `stop_walk_max` metres from every such node is not joined: the lines' vehicles
+    still pass it, in the time the table gives, and nobody boards or alights there. `warnings` counts the stops
+    not joined (`stops_far_from_network`, and `stops_without_walk_node` where the network has no walk link or the
+    stop no place); `stops` holds the others. A line that can be boarded at two of its calls at one stop is
+    counted too (`lines_boarded_twice_at_a_stop`): the wait there takes each call as a line of its own, which
+    makes the wait too short when both calls lead on to the traveller's destination.
+
+    The lines can be assigned on the network they were made for or on a changed copy of it (other times, closed
+    links) that still has the nodes the stops are joined to.
     """
 
     def __init__(self, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
-        if isinstance(stop_walk_max, bool) or not isinstance(stop_walk_max, (int, float)) or not stop_walk_max >= 0:
+        number = isinstance(stop_walk_max, (int, float, np.integer, np.floating)) and not isinstance(stop_walk_max, bool)
+        if not number or not stop_walk_max >= 0:
             raise ValueError(f"stop_walk_max must be a number of metres, zero or more, and is {stop_walk_max!r}")
         self.warnings = {}
         self.network = network
         self.stop_walk_max = float(stop_walk_max)
         self._stops = _read_stops(stops, network, self.stop_walk_max, self.warnings)
         self._lines = _read_lines(lines)
-        self._line_stops = _read_line_stops(line_stops, self._lines, self._stops)
+        self._line_stops = _read_line_stops(line_stops, self._lines, self._stops, self.warnings)
 
     @classmethod
     def from_tables(cls, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
@@ -125,14 +139,18 @@ def _read_lines(source):
     frame["line_id"] = tables.as_text(frame["line_id"])
     tables.unique(frame, "lines", "line_id")
     frame["headway_min"] = tables.as_number(frame, "lines", "headway_min")
-    if not (frame["headway_min"] > 0).all():
-        line = frame["line_id"][~(frame["headway_min"] > 0)].iloc[0]
-        raise ValueError(f"lines: the headway_min of line '{line}' is not above zero")
+    usable = (frame["headway_min"] > 0) & np.isfinite(frame["headway_min"])
+    if not usable.all():
+        line = frame["line_id"][~usable].iloc[0]
+        raise ValueError(f"lines: the headway_min of line '{line}' is not a number of minutes above zero")
     frame["fare_eur"] = tables.as_number(frame, "lines", "fare_eur").fillna(0.0) if "fare_eur" in frame.columns else 0.0
+    if not ((frame["fare_eur"] >= 0) & np.isfinite(frame["fare_eur"])).all():
+        line = frame["line_id"][~((frame["fare_eur"] >= 0) & np.isfinite(frame["fare_eur"]))].iloc[0]
+        raise ValueError(f"lines: the fare_eur of line '{line}' is not a number of euros, zero or more")
     return frame.reset_index(drop=True)
 
 
-def _read_line_stops(source, lines, stops):
+def _read_line_stops(source, lines, stops, counts):
     frame = tables.read_table(source, "line_stops", ["line_id", "stop_id"])
     tables.require(frame, "line_stops", ["line_id", "sequence", "stop_id"])
     for column in ("line_id", "stop_id"):
@@ -144,6 +162,18 @@ def _read_line_stops(source, lines, stops):
     unknown = frame["line_id"][~frame["line_id"].isin(lines["line_id"])]
     if len(unknown) > 0:
         raise ValueError(f"line_stops: '{unknown.iloc[0]}' is not a line_id of the lines table")
+    whole = frame["sequence"].notna() & (frame["sequence"] % 1 == 0)
+    if not whole.all():
+        raise ValueError(f"line_stops: a sequence of line '{frame['line_id'][~whole].iloc[0]}' is not a whole number")
+    frame["sequence"] = frame["sequence"].astype("int64")
+    twice = frame.duplicated(["line_id", "sequence"])
+    if twice.any():
+        row = frame[twice].iloc[0]
+        raise ValueError(f"line_stops: line '{row['line_id']}' has the sequence {row['sequence']} more than once")
+    negative = frame["time_to_next_min"] < 0
+    if negative.any():
+        row = frame[negative].iloc[0]
+        raise ValueError(f"line_stops: the time_to_next_min of line '{row['line_id']}' at stop '{row['stop_id']}' is below zero")
     frame = frame.sort_values(["line_id", "sequence"], kind="stable").reset_index(drop=True)
     # A call at a stop that is not joined to the network (or not in the stops table) is passed over: nobody boards
     # or alights there, and its riding time is added to that of the line's last call before it, so that the ride
@@ -152,7 +182,13 @@ def _read_line_stops(source, lines, stops):
     last_joined = joined.groupby(frame["line_id"], sort=False).cumsum()  # the line's joined calls so far
     whole = frame["time_to_next_min"].groupby([frame["line_id"], last_joined], sort=False).transform(lambda t: t.sum(skipna=False))
     frame["time_to_next_min"] = whole
-    return frame[joined].reset_index(drop=True)
+    frame = frame[joined].reset_index(drop=True)
+    # Where a line can be boarded at two of its calls at one stop (its last call is no boarding).
+    boarded = frame[frame.groupby("line_id", sort=False).cumcount(ascending=False) > 0]
+    lines_twice = boarded.loc[boarded.duplicated(["line_id", "stop_id"]), "line_id"].drop_duplicates()
+    about = "line(s) that can be boarded at two of their calls at one stop: the wait there takes each call as a line of its own"
+    tables.warn(counts, "lines_boarded_twice_at_a_stop", [f"line '{line}'" for line in lines_twice], about)
+    return frame
 
 
 class Layers:
@@ -162,6 +198,7 @@ class Layers:
 
     def __init__(self, network, transit):
         n = len(network._nodes)
+        self.walk_speed = network.walk_speed
         node_index = pd.Series(np.arange(n), index=network._nodes["node_id"].to_numpy())
         closed = ~network._nodes["through"].to_numpy()
         stops, lines, calls = transit._stops, transit._lines, transit._line_stops
@@ -195,6 +232,11 @@ class Layers:
         # Per stop: a platform for a first boarding, a platform for a later one, and a point of alighting.
         stop_index = pd.Series(np.arange(len(stops)), index=stops["stop_id"].to_numpy())
         stop_node = node_index.reindex(stops["node_id"].to_numpy()).to_numpy()
+        if np.isnan(stop_node).any():
+            stop = stops["stop_id"].to_numpy()[np.isnan(stop_node)][0]
+            node = stops["node_id"].to_numpy()[np.isnan(stop_node)][0]
+            raise ValueError(f"transit: stop '{stop}' is joined to node '{node}', which this network does not have; assign the lines on the network they were made for, or on a changed copy of it")
+        stop_node = stop_node.astype(int)
         gap_minutes = stops["gap_m"].to_numpy(dtype=float) / 1000.0 / network.walk_speed * 60.0
         first = 3 * n + 3 * np.arange(len(stops))
         again, alighted = first + 1, first + 2
@@ -206,32 +248,38 @@ class Layers:
             add(alighted[s], 2 * n + stop_node[s], TO_EGRESS, gap_minutes[s])
             add(alighted[s], again[s], STAY)
 
-        # Per line: a node at each of its stops; boarding arcs to it, riding arcs along it, alighting arcs from it.
+        # Per line, at each call: a node the vehicle arrives at and a node it leaves from. Alighting leaves the
+        # first and boarding enters the second, so that nobody boards and alights at one call (a journey without
+        # a ride); who stays on board passes from the first to the second.
         line_node = 3 * n + 3 * len(stops)
         headway = lines.set_index("line_id")["headway_min"]
         fare = lines.set_index("line_id")["fare_eur"]
         boards, alights, rides = [], [], []
         for line_id, its in calls.groupby("line_id", sort=False):
             its = its.reset_index(drop=True)
-            nodes = line_node + np.arange(len(its))
-            line_node += len(its)
+            arrives = line_node + 2 * np.arange(len(its))
+            leaves = arrives + 1
+            line_node += 2 * len(its)
             at = stop_index.reindex(its["stop_id"]).to_numpy()
             for position in range(len(its)):
                 last = position == len(its) - 1
                 board_first = board_again = ride = alight = -1
                 if not last:
-                    board_first = add(first[at[position]], nodes[position], BOARD_FIRST, fare[line_id], 1.0 / headway[line_id])
-                    board_again = add(again[at[position]], nodes[position], BOARD_AGAIN, fare[line_id], 1.0 / headway[line_id])
-                    ride = add(nodes[position], nodes[position + 1], RIDE, its["time_to_next_min"].iloc[position])
+                    board_first = add(first[at[position]], leaves[position], BOARD_FIRST, fare[line_id], 1.0 / headway[line_id])
+                    board_again = add(again[at[position]], leaves[position], BOARD_AGAIN, fare[line_id], 1.0 / headway[line_id])
+                    ride = add(leaves[position], arrives[position + 1], RIDE, its["time_to_next_min"].iloc[position])
                 if position > 0:
-                    alight = add(nodes[position], alighted[at[position]], ALIGHT)
+                    alight = add(arrives[position], alighted[at[position]], ALIGHT)
+                    if not last:
+                        add(arrives[position], leaves[position], ON_BOARD)
                 boards.append((board_first, board_again))
                 alights.append(alight)
                 rides.append(ride)
         self.calls = calls[["line_id", "sequence", "stop_id"]].reset_index(drop=True)
-        self.board_arcs, self.alight_arcs, self.ride_arcs = np.array(boards).reshape(-1, 2), np.array(alights), np.array(rides)
+        self.board_arcs = np.array(boards, dtype=int).reshape(-1, 2)
+        self.alight_arcs, self.ride_arcs = np.array(alights, dtype=int), np.array(rides, dtype=int)
         self.n_nodes = int(line_node)
-        self.kind, self.amount, self.frequency = np.array(kind), np.array(amount), np.array(frequency)
+        self.kind, self.amount, self.frequency = np.array(kind, dtype=int), np.array(amount), np.array(frequency)
         if np.isnan(self.amount[self.kind == RIDE]).any():
             raise ValueError("line_stops: a time_to_next_min is missing before a line's last stop")
         self.graph = _core.Graph(self.n_nodes, _indices(arc_from), _indices(arc_to), bytes([1]) * self.n_nodes)
@@ -240,6 +288,12 @@ class Layers:
         """A class's cost of every arc and the waiting constant of every node: each part of a journey times the
         class's coefficient for it."""
         c = classes[class_id]["coefficients"]
+        parts = ["transit_access_min", "transit_egress_min", "transit_first_wait_min", "transit_transfer_wait_min"]
+        parts += ["transit_transfer_walk_min", "transit_in_vehicle_min", "transit_transfers"]
+        parts += ["money_eur"] if (self.amount[np.isin(self.kind, (BOARD_FIRST, BOARD_AGAIN))] > 0).any() else []
+        for name in parts:
+            if c[name] < 0:
+                raise ValueError(f"classes: class '{class_id}' has the coefficient '{name}' of {c[name]:g}; a part of a transit journey costs zero or more")
         per_minute = {
             WALK_ACCESS: c["transit_access_min"],
             TO_FIRST_PLATFORM: c["transit_access_min"],
@@ -253,8 +307,9 @@ class Layers:
             BOARD_AGAIN: c["money_eur"],
             ALIGHT: 0.0,
             STAY: 0.0,
+            ON_BOARD: 0.0,
         }
-        cost = np.array([per_minute[k] for k in range(12)])[self.kind] * self.amount
+        cost = np.array([per_minute[k] for k in range(13)])[self.kind] * self.amount
         cost[self.kind == BOARD_AGAIN] += c["transit_transfers"]
         wait = np.zeros(self.n_nodes)
         wait[self.first_platforms] = wait_factor * c["transit_first_wait_min"]
@@ -263,11 +318,13 @@ class Layers:
 
 
 def layers_of(network, transit):
-    """The layered graph of `transit` on `network`, made at the first call and kept with the transit lines."""
-    kept = transit.__dict__.setdefault("_layers", {})
-    if id(network) not in kept:
-        kept[id(network)] = Layers(network, transit)
-    return kept[id(network)]
+    """The layered graph of `transit` on `network`, made at the first call and kept with the transit lines for as
+    long as that network lives; made again when the network's walking speed has changed."""
+    kept = transit.__dict__.setdefault("_layers", weakref.WeakKeyDictionary())
+    layers = kept.get(network)
+    if layers is None or layers.walk_speed != network.walk_speed:
+        layers = kept[network] = Layers(network, transit)
+    return layers
 
 
 def settings_of(given):

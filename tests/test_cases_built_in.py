@@ -426,19 +426,17 @@ def test_the_last_stop_of_every_line_has_no_riding_time(name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_lines_of_one_name_are_numbered_from_1_in_order_of_first_departure(name):
-    first = {}  # (short name, stops) -> the first departure in the window, where one route only has those stops
-    for (short_name, _, stops), runs in recounted(name).items():
-        first.setdefault((short_name, stops), []).append(min(run[0][1] for run in runs))
+    """Among equal first departures (both directions of every DOTNET line leave at the same second) the order is
+    that of the route's id, then of the stops' ids."""
+    expected = {}
+    for (short_name, route, stops), runs in recounted(name).items():
+        expected.setdefault(short_name, []).append((min(run[0][1] for run in runs), route, stops))
     numbered = {}
     for line, stops in stops_of_lines(name).items():
         short_name, number = line.rsplit(":", 1)
-        numbered.setdefault(short_name, []).append((int(number), stops))
-    for short_name, its in numbered.items():
-        its.sort()
-        assert [number for number, _ in its] == list(range(1, len(its) + 1))
-        departures = [first[(short_name, stops)] for _, stops in its]
-        if all(len(values) == 1 for values in departures):
-            assert departures == sorted(departures)
+        numbered.setdefault(short_name, {})[int(number)] = stops
+    made = {short_name: [its[number] for number in range(1, len(its) + 1)] for short_name, its in numbered.items()}
+    assert made == {short_name: [stops for _, _, stops in sorted(its)] for short_name, its in expected.items()}
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -474,12 +472,13 @@ def test_case_joins_the_stops_within_1500_m_of_a_walk_node(name):
     if "through" in ends.columns:
         ends = ends[ends["through"]]
     stops = transit_tables(name)["stops"]
-    near = sum(great_circles_m(lon, lat, ends["lon_deg"].to_numpy(), ends["lat_deg"].to_numpy()).min() <= 1500.0 for lon, lat in zip(stops["lon_deg"], stops["lat_deg"]))
+    lons, lats = ends["lon_deg"].to_numpy(), ends["lat_deg"].to_numpy()
+    near = [stop for stop, lon, lat in zip(stops["stop_id"], stops["lon_deg"], stops["lat_deg"]) if great_circles_m(lon, lat, lons, lats).min() <= 1500.0]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         case = omn.case(name)
-    print(f"{name}: {near} of {len(stops)} stops within 1 500 m of a walk node")
-    assert len(case.transit.stops) == near
+    print(f"{name}: {len(near)} of {len(stops)} stops within 1 500 m of a walk node")
+    assert case.transit.stops["stop_id"].tolist() == near
 
 
 def test_write_case_then_read_case_gives_the_lines_back(tmp_path):
@@ -489,6 +488,26 @@ def test_write_case_then_read_case_gives_the_lines_back(tmp_path):
     pd.testing.assert_frame_equal(again.line_stops, case.transit.line_stops)
     pd.testing.assert_frame_equal(again.lines, case.transit.lines)
     pd.testing.assert_frame_equal(again.stops, case.transit.stops)
+
+
+def test_the_limit_on_a_stops_distance_is_written_with_a_case_and_read_back(tmp_path):
+    case = omn.case("dotnet")
+    tables_of = (case.transit.lines, case.transit.line_stops, case.transit.stops.drop(columns=["node_id", "gap_m"]))
+    case.transit = omn.Transit.from_tables(*tables_of, case.network, stop_walk_max=300.0)
+    omn.write_case(case, tmp_path / "dotnet")
+    assert omn.read_case(tmp_path / "dotnet").transit.stop_walk_max == 300.0
+
+
+def test_the_limit_on_a_stops_distance_is_not_among_a_read_cases_run_settings(tmp_path):
+    omn.write_case(omn.case("dotnet"), tmp_path / "dotnet")
+    assert "stop_walk_max" not in omn.read_case(tmp_path / "dotnet").settings
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_file_of_a_case_has_the_sha_256_its_folder_lists(name):
+    listed = dict(reversed(line.split("  ")) for line in (CASES / name / "SHA256SUMS").read_text().splitlines())
+    files = sorted(path.name for path in (CASES / name).iterdir() if path.name not in ("SHA256SUMS", "__pycache__"))
+    assert {file: hashlib.sha256((CASES / name / file).read_bytes()).hexdigest() for file in files} == listed
 
 
 # Reading the built-in cases.

@@ -315,6 +315,210 @@ def test_no_walk_of_a_journey_passes_through_another_zones_centroid(where):
     assert np.isinf(cost(through_a_centroid(where))[0])
 
 
+# Nobody boards and alights at the same call. Nodes n0, n1, n2, n3 on a line; zone O on n1 and zone D on n2, 240 m
+# apart; line A every 10 min calls S0 (at n0), S1 (at n1) and S3 (at n3). From S1 the line leads only to n3, and
+# no walk link leads back from n3: there is no journey with a ride from O to D.
+def a_middle_call_at_the_origin():
+    network = network_of({"n0": -9000, "n1": 0, "n2": 240, "n3": 9000}, [("n0", "n1", False), ("n1", "n2", True), ("n2", "n3", False)], {"O": "n1", "D": "n2"})
+    transit = transit_of(network, {"S0": -9000, "S1": 0, "S3": 9000}, {"A": (10.0, 0.0, ["S0", "S1", "S3"], [9.0, 8.0])})
+    return run(network, transit, [("O", "D", "everyone", "transit", 100.0)])
+
+
+def test_a_wait_and_a_walk_without_a_ride_is_no_journey():
+    assert np.isinf(cost(a_middle_call_at_the_origin())[0])
+
+
+def test_nobody_boards_where_no_ride_leads_to_the_destination():
+    assert a_middle_call_at_the_origin().lines["boardings"].sum() == 0.0
+
+
+# Two classes in one run. One line every 10 min from S1 to S2 in 10 min; both classes wait 5 min at 1 per minute;
+# class a rides at 1 per minute (cost 15), class b at 2 (cost 25). 30 and 100 trips per hour.
+def two_classes():
+    network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
+    transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
+    time_only = {name: 1.0 for name in PRICED if name.endswith("_min")}
+    classes = omn.Classes({"a": {"coefficients": time_only}, "b": {"coefficients": {**time_only, "transit_in_vehicle_min": 2.0}}})
+    rows = [("O", "D", "a", "transit", 30.0), ("O", "D", "b", "transit", 100.0)]
+    demand = omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
+    return omn.assign_transit(network, transit, demand, classes)
+
+
+def test_each_class_pays_its_own_coefficients():
+    skims = two_classes().skims.set_index("class_id")["cost"]
+    assert [skims["a"], skims["b"]] == pytest.approx([15.0, 25.0], rel=1e-12)
+
+
+def test_the_lines_carry_the_travellers_of_all_classes():
+    assert two_classes().lines["boardings"].tolist() == [130.0, 0.0]
+
+
+def test_the_record_counts_as_assigned_only_the_trips_with_a_journey():
+    # 100 trips per hour from O to D have a journey; 50 from D to O have none: the line runs one way, and so does
+    # the walk link (were it two-way, a walk to S1, the ride and a walk back would be a journey).
+    network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", False)], {"O": "n1", "D": "n2"})
+    transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
+    result = run(network, transit, [("O", "D", "everyone", "transit", 100.0), ("D", "O", "everyone", "transit", 50.0)])
+    assert result.record["found"]["modes"]["transit"]["trips_assigned_per_h"] == 100.0
+
+
+# Which node a stop is joined to.
+def test_a_stop_is_not_joined_to_a_centroid():
+    # The stop is 10 m from the centroid c and 90 m from n1: it is joined to n1.
+    network = network_of({"c": 0, "n1": 100, "n2": 9000}, [("c", "n1", True), ("n1", "n2", True)], {"O": "c", "D": "n2"}, closed=("c",))
+    transit = transit_of(network, {"S1": 10, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
+    assert transit.stops.set_index("stop_id").loc["S1", "node_id"] == "n1"
+
+
+def test_of_two_nodes_equally_near_a_stop_the_first_in_the_table_is_taken():
+    network = network_of({"n2": 100, "n1": 0, "n3": 9000}, [("n1", "n2", True), ("n2", "n3", True)], {"O": "n1", "D": "n3"})
+    transit = transit_of(network, {"S1": 50, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
+    assert transit.stops.set_index("stop_id").loc["S1", "node_id"] == "n2"
+
+
+def test_the_gap_to_a_stop_is_walked_at_the_networks_walking_speed():
+    # S1 stands 96 m north of n1. At 2.4 km/h the gap takes 2.4 min: 2.4 + a wait of 5 + a ride of 10 = 17.4.
+    nodes = pd.DataFrame({"node_id": ["n1", "n2"], "x_m": [0.0, 9000.0], "y_m": 0.0})
+    links = pd.DataFrame({"link_id": ["a", "b"], "upstream": ["n1", "n2"], "downstream": ["n2", "n1"], "modes": "walk"})
+    zones = pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["n1", "n2"]})
+    network = omn.Network.from_tables(nodes, links, zones, walk_speed=2.4)
+    stop_table = pd.DataFrame({"stop_id": ["S1", "S2"], "x_m": [0.0, 9000.0], "y_m": [96.0, 0.0]})
+    lines = pd.DataFrame({"line_id": ["A"], "headway_min": [10.0]})
+    calls = pd.DataFrame({"line_id": "A", "sequence": [0, 1], "stop_id": ["S1", "S2"], "time_to_next_min": [10.0, np.nan]})
+    transit = omn.Transit.from_tables(lines, calls, stop_table, network)
+    assert cost(run(network, transit, [("O", "D", "everyone", "transit", 100.0)])) == pytest.approx([17.4], rel=1e-12)
+
+
+@pytest.mark.parametrize("north, joined", [(1500.0, True), (1501.0, False)])
+def test_a_stop_north_of_the_network_is_joined_up_to_1500_m(north, joined):
+    network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
+    stop_table = pd.DataFrame({"stop_id": ["S1", "S2"], "x_m": [0.0, 9000.0], "y_m": [north, 0.0]})
+    lines = pd.DataFrame({"line_id": ["A"], "headway_min": [10.0]})
+    calls = pd.DataFrame({"line_id": "A", "sequence": [0, 1], "stop_id": ["S1", "S2"], "time_to_next_min": [10.0, np.nan]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        transit = omn.Transit.from_tables(lines, calls, stop_table, network)
+    assert ("S1" in transit.stops["stop_id"].tolist()) == joined
+
+
+# The calls of a line.
+def test_the_time_before_a_lines_first_joined_call_is_not_ridden():
+    # Line A calls F0 (30 km away, not joined), S1 and S2, 3 min and 4 min. O to D: a wait of 5 min and 4 min: 9.
+    network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        transit = transit_of(network, {"F0": -30_000, "S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["F0", "S1", "S2"], [3.0, 4.0])})
+    assert cost(run(network, transit, [("O", "D", "everyone", "transit", 100.0)])) == pytest.approx([9.0], rel=1e-12)
+
+
+def test_a_lines_calls_are_taken_by_their_sequence_not_by_the_rows_order():
+    # The rows of the journey with one transfer, turned round: the cost is the same 84.5.
+    network, transit = one_transfer()
+    turned = omn.Transit.from_tables(transit.lines, transit.line_stops.iloc[::-1], transit.stops.drop(columns=["node_id", "gap_m"]), network)
+    assert cost(run(network, turned, JOURNEY, PRICED)) == pytest.approx([84.5], rel=1e-12)
+
+
+def test_the_sequence_of_a_call_is_a_whole_number_in_the_lines_table():
+    network, transit = one_transfer()
+    assert run(network, transit, JOURNEY, PRICED).lines["sequence"].tolist() == [0, 1, 0, 1]
+
+
+# A line that can be boarded twice at one stop. Line L calls A, B, A, C.
+def test_a_line_that_can_be_boarded_at_two_calls_at_one_stop_is_counted():
+    network = network_of({"a": 0, "b": 50_000, "c": 100_000}, [("a", "b", True), ("b", "c", True)], {"O": "a", "D": "c"})
+    with pytest.warns(omn.TableWarning, match="^lines_boarded_twice_at_a_stop: 1 "):
+        transit_of(network, {"A": 0, "B": 50_000, "C": 100_000}, {"L": (20.0, 0.0, ["A", "B", "A", "C"], [2.0, 2.0, 10.0])})
+
+
+def test_a_line_that_ends_where_it_starts_is_not_counted_as_boarded_twice():
+    network = network_of({"a": 0, "b": 50_000}, [("a", "b", True)], {"O": "a", "D": "b"})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", omn.TableWarning)
+        transit = transit_of(network, {"A": 0, "B": 50_000}, {"L": (20.0, 0.0, ["A", "B", "A"], [2.0, 2.0])})
+    assert transit.warnings == {}
+
+
+# One set of lines on several networks.
+def test_the_same_lines_on_changed_networks_cost_each_networks_own_walk():
+    # Zone O on n1; S2 on n2; line A every 10 min from S2 to S3 in 4 min. The walk from n1 to n2 is given 20, 15,
+    # ... minutes on one changed network after another: the walk + a wait of 5 + a ride of 4.
+    base = network_of({"n1": 0, "n2": 400, "n3": 9000}, [("n1", "n2", True), ("n2", "n3", True)], {"O": "n1", "D": "n3"})
+    transit = transit_of(base, {"S2": 400, "S3": 9000}, {"A": (10.0, 0.0, ["S2", "S3"], [4.0])})
+    minutes = [20.0, 15.0, 10.0, 5.0, 1.0, 30.0, 2.0, 8.0]
+
+    def one(walk):
+        return cost(run(base.with_column("walk_time_min", [walk] * 4), transit, [("O", "D", "everyone", "transit", 100.0)]))[0]
+
+    assert [one(walk) for walk in minutes] == pytest.approx([walk + 9.0 for walk in minutes], rel=1e-12)
+
+
+def test_a_changed_walking_speed_is_followed_by_the_next_assignment():
+    # 400 m on foot, a wait of 5 min, a ride of 4 min: 14 min at 4.8 km/h, then 19 min at 2.4 km/h.
+    network = network_of({"n1": 0, "n2": 400, "n3": 9000}, [("n1", "n2", True), ("n2", "n3", True)], {"O": "n1", "D": "n3"})
+    transit = transit_of(network, {"S2": 400, "S3": 9000}, {"A": (10.0, 0.0, ["S2", "S3"], [4.0])})
+    rows = [("O", "D", "everyone", "transit", 100.0)]
+    run(network, transit, rows)
+    network.walk_speed = 2.4
+    assert cost(run(network, transit, rows)) == pytest.approx([19.0], rel=1e-12)
+
+
+def test_lines_of_which_no_call_is_joined_give_no_journey():
+    network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        transit = transit_of(network, {"S1": 30_000, "S2": 40_000}, {"A": (10.0, 0.0, ["S1", "S2"], [5.0])})
+    assert np.isinf(cost(run(network, transit, [("O", "D", "everyone", "transit", 100.0)]))[0])
+
+
+# Wrong values are refused by the name of their table, column and line.
+def refused(match, **changed):
+    network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
+    stop_table = pd.DataFrame({"stop_id": ["S1", "S2"], "x_m": [0.0, 9000.0], "y_m": 0.0})
+    lines = pd.DataFrame({"line_id": ["A"], "headway_min": [changed.get("headway", 10.0)], "fare_eur": [changed.get("fare", 0.0)]})
+    calls = pd.DataFrame({"line_id": "A", "sequence": changed.get("sequence", [0, 1]), "stop_id": ["S1", "S2"], "time_to_next_min": [changed.get("time", 10.0), np.nan]})
+    with pytest.raises(ValueError, match=match):
+        omn.Transit.from_tables(lines, calls, stop_table, network)
+
+
+def test_a_riding_time_below_zero_is_refused_by_its_line():
+    refused("time_to_next_min of line 'A'", time=-4.0)
+
+
+def test_a_fare_below_zero_is_refused_by_its_line():
+    refused("fare_eur of line 'A'", fare=-1.0)
+
+
+def test_a_headway_without_end_is_refused_by_its_line():
+    refused("headway_min of line 'A'", headway=np.inf)
+
+
+def test_a_sequence_given_twice_is_refused_by_its_line():
+    refused("line 'A' has the sequence 0 more than once", sequence=[0, 0])
+
+
+def test_a_sequence_that_is_not_a_whole_number_is_refused():
+    refused("not a whole number", sequence=[0, 0.5])
+
+
+def test_a_coefficient_below_zero_is_refused_by_its_class_and_name():
+    network, transit = one_transfer()
+    with pytest.raises(ValueError, match="class 'everyone' has the coefficient 'transit_in_vehicle_min' of -1"):
+        run(network, transit, JOURNEY, {**PRICED, "transit_in_vehicle_min": -1.0})
+
+
+def test_lines_made_for_another_network_are_refused_by_stop_and_node():
+    network, transit = one_transfer()
+    other = network_of({"m1": 0, "m2": 9000}, [("m1", "m2", True)], {"O": "m1", "D": "m2"})
+    with pytest.raises(ValueError, match="stop 'S1' is joined to node 'n1', which this network does not have"):
+        run(other, transit, [("O", "D", "everyone", "transit", 100.0)])
+
+
+@pytest.mark.parametrize("limit", [2000, np.int64(2000), np.float32(2000.0), np.float64(2000.0)])
+def test_the_limit_may_be_any_kind_of_number(limit):
+    _, transit = past_a_far_stop(11_000, stop_walk_max=limit)
+    assert transit.stop_walk_max == 2000.0
+
+
 @pytest.mark.parametrize("threads", [2, 8])
 def test_a_transit_assignment_is_identical_at_any_number_of_threads(threads):
     network, transit = one_transfer()

@@ -17,7 +17,8 @@ TOLL_COLUMN = "toll_eur"
 
 def pays_toll_by_money(network, classes, class_id, mode):
     """Whether the class's `money_eur` prices the links' `toll_eur` for `mode`. A toll is priced once: by car only,
-    and not when the class gives its own coefficient `car.toll_eur`, which then prices the toll alone."""
+    and not when the class gives its own coefficient `car.toll_eur`, which then prices the toll alone (given as
+    0, it makes the toll free for the class)."""
     one = classes[class_id]["coefficients"]
     return mode == "car" and one["money_eur"] != 0.0 and TOLL_COLUMN in network._links.columns and f"car.{TOLL_COLUMN}" not in one
 

@@ -70,6 +70,22 @@ def test_no_coordinates_stop_the_work():
 # Reading.
 
 
+def test_a_blank_identifier_in_a_text_column_is_refused():
+    table = nodes().astype({"node_id": "str"})
+    table.loc[0, "node_id"] = " "
+    with pytest.raises(ValueError, match="nodes: the column 'node_id' has an empty identifier"):
+        network(the_nodes=table)
+
+
+def test_a_link_whose_modes_cell_is_missing_serves_no_mode():
+    # Two walk links in a row, a to b and b to c, in a text column; the second's cell is missing: c is not reached.
+    table = pd.DataFrame({"link_id": ["ab", "bc"], "upstream": ["a", "b"], "downstream": ["b", "c"], "modes": pd.Series(["walk", None], dtype="str")})
+    points = pd.DataFrame({"node_id": ["a", "b", "c"], "x_m": [0.0, 100.0, 200.0], "y_m": 0.0})
+    two = omn.Network.from_tables(points, table, pd.DataFrame({"zone_id": ["A", "C"], "node_id": ["a", "c"]}))
+    skims = omn.skim(two, mode="walk").set_index(["origin", "destination"])
+    assert np.isinf(skims.loc[("A", "C"), "cost"])
+
+
 def test_identifiers_become_text():
     numbered = pd.DataFrame({"node_id": [1, 2], "x_m": [0.0, 1.0], "y_m": [0.0, 0.0]})
     numbered_links = pd.DataFrame({"link_id": [7], "upstream": [1], "downstream": [2], "modes": ["walk"]})
