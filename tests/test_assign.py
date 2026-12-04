@@ -215,6 +215,21 @@ def test_a_row_naming_another_mode_only_is_not_assigned():
     assert links.loc["a3-b3", "flow"] == 100.0
 
 
+def test_the_shortest_route_from_a_zone_to_itself_is_an_empty_table():
+    network, _ = hand_case(HAND_DEMAND)
+    assert len(omn.shortest_route(network, "A", "A", mode="car")) == 0
+
+
+def test_a_link_column_called_cost_does_not_replace_a_pairs_cost_in_a_least_cost_skim():
+    # A to B costs 2.2 min on its links; a link column named `cost` (7 on every link) at a coefficient of 0.1 adds
+    # 0.7 on each of the route's three links: the pair's cost is 4.3, and the column's sum, 21, is in `link_cost`.
+    network, _ = hand_case(HAND_DEMAND)
+    network = network.with_column("cost", [7.0] * len(network.links))
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.cost": 0.1}}})
+    row = omn.skim(network, classes, mode="car").set_index(["origin", "destination"]).loc[("A", "B")]
+    assert row[["cost", "link_cost"]].tolist() == pytest.approx([4.3, 21.0], rel=1e-12)
+
+
 def test_given_link_times_replace_the_free_flow_times_in_a_skim():
     # With a3 -> b3 at 30 min instead of 2, A to B goes by a1: 0.1 + 10 + 0.1 = 10.2.
     network, _ = hand_case(HAND_DEMAND)
@@ -292,7 +307,7 @@ def three_modes(demand_rows):
             "modes": ["walk", "car", "bike", "car", "car"],
             "length_m": [3000.0, 1500.0, 3000.0, 1500.0, 3000.0],
             "car_time_min": [np.nan, 1.0, np.nan, 1.0, 5.0],
-            "capacity_veh_h": [np.nan, 100.0, np.nan, 0.0, np.nan],
+            "capacity_veh_h": [np.nan, 100.0, np.nan, np.nan, np.nan],
         }
     )
     zones = pd.DataFrame({"zone_id": ["P", "Q"], "node_id": ["p", "q"]})
@@ -368,8 +383,8 @@ def test_volume_over_capacity_is_the_car_equivalents_over_the_capacity():
     assert two_class_run().links.set_index("link_id").loc["car_first", "volume_capacity"] == pytest.approx(0.2, rel=1e-12)
 
 
-def test_a_link_without_a_capacity_above_zero_has_no_volume_over_capacity():
-    # car_second has a capacity of 0 and car_direct has none.
+def test_a_link_without_a_capacity_has_no_volume_over_capacity():
+    # car_second and car_direct have no capacity.
     links = two_class_run().links.set_index("link_id")
     assert links.loc[["car_second", "car_direct"], "volume_capacity"].isna().all()
 

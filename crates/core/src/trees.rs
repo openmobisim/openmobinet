@@ -26,9 +26,9 @@ const NO_ARC: u32 = u32::MAX;
 
 /// A node waiting in the heap with the cost it had when it was pushed.
 #[derive(Clone, Copy)]
-struct Label {
-    cost: f64,
-    node: u32,
+pub(crate) struct Label {
+    pub(crate) cost: f64,
+    pub(crate) node: u32,
 }
 
 impl Ord for Label {
@@ -54,7 +54,7 @@ impl Eq for Label {}
 
 /// Which way a tree grows.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Direction {
+pub(crate) enum Direction {
     /// From the root along the arcs: least costs from the root to every node.
     Forward,
     /// To the root against the arcs: least costs from every node to the root.
@@ -62,9 +62,9 @@ enum Direction {
 }
 
 /// One least-cost tree and the memory it is grown in, reused from root to root.
-struct Tree {
+pub(crate) struct Tree {
     /// The least cost between the root and each node; infinite where there is no route.
-    cost: Vec<f64>,
+    pub(crate) cost: Vec<f64>,
     /// Forward: the last arc of the route to each node. Backward: the first arc of its route.
     arc: Vec<u32>,
     /// The nodes reached, in the order their costs became final; the root first.
@@ -73,7 +73,7 @@ struct Tree {
 }
 
 impl Tree {
-    fn new(n_nodes: usize) -> Self {
+    pub(crate) fn new(n_nodes: usize) -> Self {
         Self {
             cost: vec![f64::INFINITY; n_nodes],
             arc: vec![NO_ARC; n_nodes],
@@ -83,7 +83,7 @@ impl Tree {
     }
 
     /// Grows the tree of `root` (Dijkstra 1959).
-    fn grow(&mut self, graph: &Graph, cost: &[f64], root: u32, direction: Direction) {
+    pub(crate) fn grow(&mut self, graph: &Graph, cost: &[f64], root: u32, direction: Direction) {
         self.cost.fill(f64::INFINITY);
         self.arc.fill(NO_ARC);
         self.order.clear();
@@ -136,7 +136,7 @@ impl Tree {
 }
 
 /// Refuses a cost array that is not one cost per arc, each zero or more (infinite allowed).
-fn check_costs(graph: &Graph, cost: &[f64]) -> Result<()> {
+pub(crate) fn check_costs(graph: &Graph, cost: &[f64]) -> Result<()> {
     if cost.len() != graph.n_arcs() {
         return Err(Error::new(format!(
             "cost has {} values for {} arcs",
@@ -166,7 +166,7 @@ fn check_nodes(graph: &Graph, name: &str, nodes: &[u32]) -> Result<()> {
 }
 
 /// Refuses a pair list whose arrays differ in length, or that names a node the graph lacks.
-fn check_pairs(graph: &Graph, od_origin: &[u32], od_destination: &[u32]) -> Result<()> {
+pub(crate) fn check_pairs(graph: &Graph, od_origin: &[u32], od_destination: &[u32]) -> Result<()> {
     if od_origin.len() != od_destination.len() {
         return Err(Error::new(format!(
             "od_origin has {} rows and od_destination has {}",

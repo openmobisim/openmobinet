@@ -67,6 +67,25 @@ class ModeGraph:
         values[self.link_rows] = arc_values
         return values
 
+    def pairs(self, origins, destinations, flows):
+        """A list of pairs made ready for `load_arcs`, so that a loop that loads them many times converts them
+        once: the node index of each pair's origin and destination, and its flow."""
+        return _indices(origins), _indices(destinations), _values(flows)
+
+    def load_arcs(self, arc_cost, pairs, threads=0):
+        """As `load`, on the mode's own links only: `arc_cost` holds one cost per link of the mode, in the order
+        of `link_rows`, and the flows come back in that order. For loops that load many times."""
+        cost = np.asarray(arc_cost, dtype=float)
+        if (cost < 0).any():
+            link = self.link_ids[np.flatnonzero(cost < 0)[0]]
+            raise ValueError(f"costs: the {self.mode} cost of link '{link}' is negative; a cost is zero or more")
+        flow, least = _core.load(self._core, _values(cost), *pairs, thread_count(threads))
+        return np.frombuffer(flow, "<f8"), np.frombuffer(least, "<f8")
+
+    def per_link(self, arc_values, fill=0.0):
+        """Values per link of the mode as values per link of the links table, `fill` on the other links."""
+        return self._per_link(arc_values, fill)
+
     def load(self, link_cost, origins, destinations, flows, threads=0):
         """Each pair's flow on its least-cost route: the flow on every link, and each pair's least cost (infinite
         when it has no route; then nothing is loaded)."""

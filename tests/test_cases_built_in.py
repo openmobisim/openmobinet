@@ -1,0 +1,389 @@
+"""The two built-in cases, DOTNET and Delft, against the published trips and network they are made from.
+
+The published trips are the fixtures `dotnet_trips.parquet` and `delft_trips.parquet` (openmobisim example cases,
+version 2, doi:10.5281/zenodo.24585967). Every expected value comes from them, from the SHA-256 of the published
+network computed from that record, or from geometry written here (a point in a polygon, a polygon's area). The
+case files are read with pandas, apart from the tests of `omn.case` itself.
+
+Run times are printed; they are asserted only when the environment variable OPENMOBINET_TIME_BUDGETS is 1 (the
+budgets hold on the machine they were set on).
+"""
+
+import functools
+import hashlib
+import math
+import os
+import time
+import warnings
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import openmobinet as omn
+
+FIXTURES = Path(__file__).parent / "fixtures"
+CASES = Path(omn.__file__).parent / "data" / "cases"
+NAMES = ("dotnet", "delft")
+EARTH_M = 6_371_008.8  # the mean radius of the Earth, metres
+#: The rows of each published trips.parquet.
+PUBLISHED_TRIPS = {"dotnet": 39_919, "delft": 37_649}
+#: SHA-256 of DOTNET's published nodes.parquet and links.parquet (`shasum -a 256` on the record's files).
+DOTNET_FILES = {
+    "nodes.parquet": "3aae52e0e3ad2062ed90d5fde0403d30c4254d5686245bc34c0ca0631acf7640",
+    "links.parquet": "0825320df52ce16ec06b25f2f2a843e6577a8d6a9f5ebea9f7df1b2c9011d63c",
+}
+#: SHA-256 of Delft's published nodes and links written as CSV text: pandas.read_parquet(file).to_csv(index=False,
+#: lineterminator="\n"), encoded as UTF-8, on the record's files.
+DELFT_ROWS = {
+    "nodes": "1294c2a49164d46f8e81fc2c50e3e47a640514184d49c009846d35c22ef1ae1b",
+    "links": "ebb7b5119b74570a250ee9ae38973378bd980b2721fbb6db9c27ab93614bff61",
+}
+NOT_FOR_CONNECTORS = ("motorway", "motorway_link", "trunk", "trunk_link")
+#: The published classes of travellers from outside the area and of goods vehicles: the only demand a zone on a
+#: network node may have (the classes bike_only, car_and_bike, car_only and no_vehicle live inside the area).
+FROM_OUTSIDE_AND_GOODS = {"from_outside_car", "from_outside_transit", "goods"}
+
+
+@functools.cache
+def table(name, file):
+    """A table of a built-in case's folder, read with pandas."""
+    return pd.read_parquet(CASES / name / f"{file}.parquet")
+
+
+@functools.cache
+def trips(name):
+    return pd.read_parquet(FIXTURES / f"{name}_trips.parquet")
+
+
+def outline(shape):
+    """A zone's outline as a list of (longitude, latitude) corners."""
+    return [tuple(float(v) for v in corner.split()) for corner in shape.split(";")]
+
+
+def is_inside(x, y, polygon):
+    """Whether (x, y) lies inside the polygon: a ray from it to the east crosses the polygon's edges an odd number of
+    times (the crossing number)."""
+    crossings = 0
+    for (x1, y1), (x2, y2) in zip(polygon, polygon[1:] + polygon[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            crossings += 1
+    return crossings % 2 == 1
+
+
+def great_circle_m(lon1, lat1, lon2, lat2):
+    """The distance in metres between two points given in degrees (haversine)."""
+    p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * EARTH_M * math.asin(min(1.0, math.sqrt(h)))
+
+
+def great_circles_m(lon, lat, lons, lats):
+    """The distances in metres from one point to each of many, all given in degrees (haversine)."""
+    p1, p2, dl = np.radians(lat), np.radians(lats), np.radians(np.asarray(lons) - lon)
+    h = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2
+    return 2 * EARTH_M * np.arcsin(np.minimum(1.0, np.sqrt(h)))
+
+
+def modes_of(name):
+    """Zone -> the network modes its demand may use; a transit trip reaches its stops on foot."""
+    demand, uses = table(name, "demand"), {}
+    for origin, destination, modes in zip(demand["origin"], demand["destination"], demand["modes"]):
+        network_modes = {"walk" if mode == "transit" else mode for mode in modes.split(";")}
+        uses.setdefault(origin, set()).update(network_modes)
+        uses.setdefault(destination, set()).update(network_modes)
+    return uses
+
+
+def links_of_mode(links, mode):
+    return links[links["modes"].str.split(";").apply(lambda modes: mode in modes)]
+
+
+# The zones and their points.
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_published_trip_end_is_a_row_of_zone_points(name):
+    t = trips(name)
+    ends = set(zip(t["origin_lon_deg"], t["origin_lat_deg"]))
+    ends |= set(zip(t["destination_lon_deg"], t["destination_lat_deg"]))
+    points = table(name, "zone_points")
+    assert ends <= set(zip(points["lon_deg"], points["lat_deg"]))
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_at_most_50_zones(name):
+    assert len(table(name, "zones")) <= 50
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_inside_point_lies_inside_its_own_zones_outline(name):
+    zones = table(name, "zones").set_index("zone_id")
+    points = table(name, "zone_points")
+    inside = points[points["zone_id"].map(zones["kind"]) == "inside"]
+    assert len(inside) > 0
+    outside_own = [
+        (lon, lat, zone)
+        for lon, lat, zone in zip(inside["lon_deg"], inside["lat_deg"], inside["zone_id"])
+        if not is_inside(lon, lat, outline(zones.loc[zone, "shape"]))
+    ]
+    assert outside_own == []
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_inside_zones_node_lies_inside_its_own_outline(name):
+    # Delft's inside zones each name a centroid; DOTNET's name the network node at their one point.
+    zones = table(name, "zones")
+    zones = zones[zones["kind"] == "inside"]
+    position = table(name, "nodes").set_index("node_id")
+    outside_own = [
+        zone
+        for zone, node, shape in zip(zones["zone_id"], zones["node_id"], zones["shape"])
+        if not is_inside(position.loc[node, "lon_deg"], position.loc[node, "lat_deg"], outline(shape))
+    ]
+    assert outside_own == []
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_outlines_fill_their_box_without_gap_or_overlap(name):
+    # Areas on a plane of metres east and north (the outlines' corners are in degrees): the sum of the outlines'
+    # areas equals the area of the box around all their corners within 1 m2.
+    shapes = [outline(shape) for shape in table(name, "zones")["shape"].dropna()]
+    corners = np.array([corner for shape in shapes for corner in shape])
+    lon0, lat0 = corners[:, 0].min(), corners[:, 1].min()
+    k = math.pi / 180 * EARTH_M
+    east = math.cos(math.radians(corners[:, 1].mean())) * k
+
+    def area_m2(shape):
+        x = (np.array([c[0] for c in shape]) - lon0) * east
+        y = (np.array([c[1] for c in shape]) - lat0) * k
+        return 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+
+    box_m2 = (corners[:, 0].max() - lon0) * east * (corners[:, 1].max() - lat0) * k
+    assert abs(sum(area_m2(shape) for shape in shapes) - box_m2) < 1.0
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_zones_node_is_reached_by_each_mode_its_demand_may_use(name):
+    zones, links = table(name, "zones"), table(name, "links")
+    reached = {mode: set(links_of_mode(links, mode)["downstream"]) for mode in ("car", "bike", "walk")}
+    uses = modes_of(name)
+    missed = [
+        (zone, mode)
+        for zone, node in zip(zones["zone_id"], zones["node_id"])
+        for mode in sorted(uses.get(zone, ()))
+        if node not in reached[mode]
+    ]
+    assert missed == []
+
+
+# The demand, recounted from the published trips.
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_published_trips_counted_through_zone_points_give_the_demand_row_for_row(name):
+    points = table(name, "zone_points")
+    zone_at = {(lon, lat): zone for lon, lat, zone in zip(points["lon_deg"], points["lat_deg"], points["zone_id"])}
+    t = trips(name)
+    counted = Counter(
+        (zone_at[(olon, olat)], zone_at[(dlon, dlat)], class_id, modes)
+        for olon, olat, dlon, dlat, class_id, modes in zip(
+            t["origin_lon_deg"], t["origin_lat_deg"], t["destination_lon_deg"], t["destination_lat_deg"],
+            t["class_id"], t["modes"],
+        )
+    )  # fmt: skip
+    expected = [(*key, float(count)) for key, count in sorted(counted.items())]
+    demand = table(name, "demand")
+    columns = ("origin", "destination", "class_id", "modes", "trips_per_h")
+    assert list(zip(*(demand[column] for column in columns))) == expected
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_demand_sums_to_the_published_trips(name):
+    assert table(name, "demand")["trips_per_h"].sum() == len(trips(name)) == PUBLISHED_TRIPS[name]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_demand_of_each_class_is_its_published_count(name):
+    published = trips(name)["class_id"].value_counts().sort_index().astype(float)
+    demand = table(name, "demand").groupby("class_id")["trips_per_h"].sum().sort_index()
+    pd.testing.assert_series_equal(demand, published, check_names=False)
+
+
+# The network: the published rows, the centroids and the connectors.
+
+
+def test_dotnet_has_no_centroid_and_no_connector():
+    nodes, links, zones = table("dotnet", "nodes"), table("dotnet", "links"), table("dotnet", "zones")
+    assert "through" not in nodes.columns or nodes["through"].all()
+    assert not (links["road_class"] == "connector").any()
+    assert zones["node_id"].isin(nodes["node_id"]).all()
+
+
+@pytest.mark.parametrize("file", sorted(DOTNET_FILES))
+def test_dotnet_network_is_the_published_file(file):
+    assert hashlib.sha256((CASES / "dotnet" / file).read_bytes()).hexdigest() == DOTNET_FILES[file]
+
+
+@pytest.mark.parametrize("file", sorted(DELFT_ROWS))
+def test_delft_rows_other_than_centroids_and_connectors_are_the_published_rows(file):
+    rows = table("delft", file)
+    if file == "nodes":
+        rows = rows[rows["through"]].drop(columns="through")
+    else:
+        rows = rows[rows["road_class"] != "connector"]
+    text = rows.to_csv(index=False, lineterminator="\n")
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == DELFT_ROWS[file]
+
+
+def delft_centroids():
+    """The node of each Delft zone of several trip-end points, the zones that have a centroid."""
+    zones = table("delft", "zones")
+    return dict(zip(zones["zone_id"][zones["points"] > 1], zones["node_id"][zones["points"] > 1]))
+
+
+def test_every_delft_centroid_has_through_false():
+    nodes = table("delft", "nodes").set_index("node_id")
+    centroids = delft_centroids()
+    assert len(centroids) > 0
+    assert not nodes.loc[list(centroids.values()), "through"].any()
+
+
+def test_every_delft_centroid_has_no_link_but_its_connectors():
+    links = table("delft", "links")
+    foreign = []
+    for zone, centroid in delft_centroids().items():
+        touching = links[(links["upstream"] == centroid) | (links["downstream"] == centroid)]
+        own = touching["link_id"].str.startswith(f"connector_{zone}_") & (touching["road_class"] == "connector")
+        foreign += list(touching["link_id"][~own])
+        assert len(touching) > 0
+    assert foreign == []
+
+
+def test_no_delft_connector_is_longer_than_250_m():
+    links, nodes = table("delft", "links"), table("delft", "nodes").set_index("node_id")
+    connectors = links[links["road_class"] == "connector"]
+    assert len(connectors) > 0
+    straight = [
+        great_circle_m(*nodes.loc[up, ["lon_deg", "lat_deg"]], *nodes.loc[down, ["lon_deg", "lat_deg"]])
+        for up, down in zip(connectors["upstream"], connectors["downstream"])
+    ]
+    assert max(straight) <= 250.0
+    assert connectors["length_m"].max() <= 250.0
+
+
+def test_no_delft_connector_ends_on_a_motorway_or_trunk_node():
+    # A motorway or trunk node: an end of a link of a motorway, a trunk road or one of their ramps.
+    links = table("delft", "links")
+    roads = links[links["road_class"].isin(NOT_FOR_CONNECTORS)]
+    fast = set(roads["upstream"]) | set(roads["downstream"])
+    connectors = links[links["road_class"] == "connector"]
+    ends = set(connectors["upstream"]) | set(connectors["downstream"])
+    assert ends & fast == set()
+
+
+# A centroid never stands on a network node; a zone on a network node is for demand from outside or goods only.
+
+
+def zones_on_network_nodes(name):
+    """The zones whose node is a network node (`through` true), not a centroid."""
+    zones, through = table(name, "zones"), table(name, "nodes").set_index("node_id")["through"]
+    return zones[zones["node_id"].map(through).eq(True)]
+
+
+def test_no_delft_connector_has_length_0():
+    links = table("delft", "links")
+    connectors = links[links["road_class"] == "connector"]
+    assert len(connectors) > 0
+    assert (connectors["length_m"] > 0).all()
+
+
+def test_no_delft_centroid_is_within_1_m_of_a_network_node():
+    nodes = table("delft", "nodes")
+    centroids, network = nodes[~nodes["through"]], nodes[nodes["through"]]
+    assert len(centroids) > 0
+    near = [
+        (centroid, float(least))
+        for centroid, lon, lat in zip(centroids["node_id"], centroids["lon_deg"], centroids["lat_deg"])
+        if (least := great_circles_m(lon, lat, network["lon_deg"], network["lat_deg"]).min()) < 1.0
+    ]
+    assert near == []
+
+
+def test_every_delft_inside_zone_has_a_centroid():
+    # A centroid: a node through which no route passes (`through` false).
+    zones, through = table("delft", "zones"), table("delft", "nodes").set_index("node_id")["through"]
+    inside = zones[zones["kind"] == "inside"]
+    assert len(inside) > 0
+    assert list(inside["zone_id"][~inside["node_id"].map(through).eq(False)]) == []
+
+
+def test_every_delft_zone_on_a_network_node_is_an_outside_zone():
+    on_node = zones_on_network_nodes("delft")
+    assert len(on_node) > 0
+    assert set(on_node["kind"]) == {"outside"}
+
+
+def test_the_demand_of_delfts_zones_on_network_nodes_is_from_outside_or_goods_only():
+    on_node = set(zones_on_network_nodes("delft")["zone_id"])
+    demand = table("delft", "demand")
+    theirs = demand[demand["origin"].isin(on_node) | demand["destination"].isin(on_node)]
+    assert len(theirs) > 0
+    assert set(theirs["class_id"]) <= FROM_OUTSIDE_AND_GOODS
+
+
+# Reading the built-in cases.
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_case_gives_the_zone_points_of_its_folder(name):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)  # Delft's trips inside one zone, counted
+        case = omn.case(name)
+    pd.testing.assert_frame_equal(case.zone_points, table(name, "zone_points"))
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_case_has_a_class_for_every_published_class(name):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        case = omn.case(name)
+    assert sorted(case.classes.ids) == sorted(trips(name)["class_id"].unique())
+
+
+def test_write_case_then_read_case_gives_the_zone_points_back(tmp_path):
+    case = omn.case("dotnet")
+    omn.write_case(case, tmp_path / "dotnet")
+    pd.testing.assert_frame_equal(omn.read_case(tmp_path / "dotnet").zone_points, case.zone_points)
+
+
+def test_an_unknown_case_is_refused():
+    with pytest.raises(ValueError, match="dotnet"):
+        omn.case("nowhere")
+
+
+def budget(what, seconds, most):
+    print(f"{what}: {seconds:.3f} s (budget {most} s)")
+    if os.environ.get("OPENMOBINET_TIME_BUDGETS") == "1":
+        assert seconds < most
+
+
+def test_delft_loads_within_its_time_budget():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        started = time.perf_counter()
+        omn.case("delft")
+        seconds = time.perf_counter() - started
+    budget("omn.case('delft')", seconds, 1.0)
+
+
+def test_all_or_nothing_car_on_delft_within_its_time_budget():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        case = omn.case("delft")
+        started = time.perf_counter()
+        omn.assign(case.network, case.demand, case.classes, mode="car", congestion=False)
+        seconds = time.perf_counter() - started
+    budget("all-or-nothing car on Delft", seconds, 5.0)

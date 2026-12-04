@@ -43,14 +43,66 @@ def free_flow_min(network, mode):
 def link_time(free_flow, flow, capacity, alpha, beta):
     """The time of car links under flow, in minutes: t = t0 * (1 + alpha * (x / c) ** beta) (Bureau of Public
     Roads 1964), x the flow in car equivalents per hour and c the capacity in vehicles per hour. A link without a
-    capacity (missing, or not above zero) has no congestion: its time is its free-flow time. Flow may exceed
-    capacity.
+    capacity (a missing value) has no congestion: its time is its free-flow time. Flow may exceed capacity. With
+    beta = 0 the delay does not depend on the flow: t = t0 * (1 + alpha) even on an empty link. (A capacity is
+    above zero: a network refuses a capacity of zero or less when it is read.)
     """
     flow, capacity = np.asarray(flow, dtype=float), np.asarray(capacity, dtype=float)
-    has_capacity = capacity > 0
-    with np.errstate(invalid="ignore", divide="ignore"):
+    with np.errstate(invalid="ignore"):
         delay = alpha * (flow / capacity) ** beta
-    return free_flow * (1.0 + np.where(has_capacity, delay, 0.0))
+    return free_flow * (1.0 + np.where(np.isnan(capacity), 0.0, delay))
+
+
+def delay_parameters(links, link_ids, alpha, beta):
+    """The capacity and the delay function's alpha and beta of each of `links` (rows of the links table; `link_ids`
+    their ids): a link's own `bpr_alpha` and `bpr_beta` where given, else the run's `alpha` and `beta`. A link's
+    own parameter below zero is refused by the link's name."""
+
+    def column(name, default):
+        if name not in links.columns:
+            return np.full(len(links), float(default))
+        values = links[name].to_numpy(dtype=float, na_value=np.nan)
+        return np.where(np.isnan(values), default, values)
+
+    own = {"bpr_alpha": column("bpr_alpha", alpha), "bpr_beta": column("bpr_beta", beta)}
+    for name, values in own.items():
+        if (values < 0).any():
+            link = np.asarray(link_ids)[np.flatnonzero(values < 0)[0]]
+            raise ValueError(f"links: the {name} of link '{link}' is below zero; it is zero or more")
+    return column("capacity_veh_h", np.nan), own["bpr_alpha"], own["bpr_beta"]
+
+
+def marginal_time(free_flow, flow, capacity, alpha, beta):
+    """The time one more vehicle adds to the total time of a car link, in minutes: t(x) + x * t'(x), which for
+    the delay function above is t0 * (1 + alpha * (beta + 1) * (x / c) ** beta). A system optimum is the
+    equilibrium of travellers who each pay this instead of their own time.
+    """
+    return link_time(free_flow, flow, capacity, np.asarray(alpha, dtype=float) * (np.asarray(beta, dtype=float) + 1.0), beta)
+
+
+def link_time_slope(free_flow, flow, capacity, alpha, beta):
+    """How fast the time of a car link rises with its flow, in minutes per vehicle per hour: the derivative of the
+    delay function, t0 * alpha * beta * (x / c) ** (beta - 1) / c. Zero on a link without a capacity."""
+    flow, capacity = np.asarray(flow, dtype=float), np.asarray(capacity, dtype=float)
+    alpha, beta = np.asarray(alpha, dtype=float), np.asarray(beta, dtype=float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        slope = free_flow * alpha * beta * (flow / capacity) ** (beta - 1.0) / capacity
+    return np.where(np.isnan(capacity) | (beta == 0.0), 0.0, np.nan_to_num(slope, nan=0.0, posinf=0.0))
+
+
+def marginal_time_slope(free_flow, flow, capacity, alpha, beta):
+    """How fast the time one more vehicle adds to all (`marginal_time`) rises with the flow: the slope of the
+    delay function with alpha * (beta + 1) for alpha."""
+    return link_time_slope(free_flow, flow, capacity, np.asarray(alpha, dtype=float) * (np.asarray(beta, dtype=float) + 1.0), beta)
+
+
+def time_integral(free_flow, flow, capacity, alpha, beta):
+    """The integral of a car link's time from zero flow to `flow`, in vehicle minutes per hour:
+    t0 * x * (1 + alpha / (beta + 1) * (x / c) ** beta). Its sum over the links is the objective that the user
+    equilibrium minimises (Beckmann, McGuire and Winsten 1956).
+    """
+    flow = np.asarray(flow, dtype=float)
+    return flow * link_time(free_flow, flow, capacity, np.asarray(alpha, dtype=float) / (np.asarray(beta, dtype=float) + 1.0), beta)
 
 
 def fixed_cost(network, classes, class_id, mode):
@@ -77,6 +129,14 @@ def fixed_cost(network, classes, class_id, mode):
     return cost
 
 
+def other_cost(network, classes, class_id, mode, needed):
+    """`fixed_cost`, but for a class that has no trip by the mode (`needed` false) zero everywhere: a column its
+    coefficients or its barred links name may then be missing from the links without stopping the run."""
+    if needed:
+        return fixed_cost(network, classes, class_id, mode)
+    return np.zeros(len(network._links))
+
+
 def class_cost(network, classes, class_id, mode, time_min):
     """The cost of every link for a class and mode at the link times `time_min` (minutes, table order): the
     class's time coefficient times the time, plus `fixed_cost`. Infinite on a link the class is barred from or
@@ -90,6 +150,12 @@ def class_cost(network, classes, class_id, mode, time_min):
 def mode_constant(classes, class_id, mode):
     """The class's constant of `mode`, its coefficient `is_<mode>`: part of the cost of every route by the mode."""
     return classes[class_id]["coefficients"][f"is_{mode}"]
+
+
+def skim_column(column, taken):
+    """The name a link column takes in a skims table: its own, or `link_<column>` when the table already has a
+    column of that name (a link column called `cost`, for example)."""
+    return f"link_{column}" if column in taken else column
 
 
 def attribute_columns(network, classes, class_id, mode):

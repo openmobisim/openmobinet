@@ -231,7 +231,9 @@ class Network:
         Kinds: a zone without a node; a zone whose node no link of a mode reaches; a zone that cannot reach some
         other zones by a mode (one row per zone and mode, with the count; no route passes through a node with
         `through = false` unless it starts or ends there); a dead end (a node of a mode with no link of the mode
-        leaving or arriving); a link with a missing value; a connector longer than `max_connector_m` metres.
+        leaving or arriving); a link with a missing value; a connector longer than `max_connector_m` metres; a
+        centroid on a node (a connector of length 0 leaving a centroid: the centroid stands on the node it joins,
+        one row per such connector).
         An empty table: no problem found. It never raises.
         """
         problems = self._zones_without_node()
@@ -241,6 +243,7 @@ class Network:
             problems += self._dead_ends(mode)
         problems += self._missing_values()
         problems += self._long_connectors(max_connector_m)
+        problems += self._centroids_on_nodes()
         return pd.DataFrame(problems, columns=["kind", "id", "mode", "what"])
 
     def _zone_nodes(self):
@@ -324,6 +327,14 @@ class Network:
         return [
             ("long connector", link_id, modes, f"{length:.0f} m long, more than {max_connector_m:g} m")
             for link_id, modes, length in zip(long["link_id"], long["modes"], long["length_m"])
+        ]
+
+    def _centroids_on_nodes(self):
+        connectors = self._links[self._is_connector()]
+        on = connectors[(connectors["length_m"] == 0) & connectors["upstream"].isin(self.centroids["node_id"])]
+        return [
+            ("centroid on a node", link_id, modes, f"its centroid '{up}' stands on the node '{down}' it joins (0 m)")
+            for link_id, modes, up, down in zip(on["link_id"], on["modes"], on["upstream"], on["downstream"])
         ]
 
     # Centroids and connectors for zones that name no node.
@@ -472,6 +483,13 @@ def _read_links(source, nodes, points, counts):
         if column in frame.columns:
             frame[column] = tables.as_number(frame, "links", column)
     frame = frame.reset_index(drop=True)
+    if "capacity_veh_h" in frame.columns and (frame["capacity_veh_h"] <= 0).any():
+        link = frame["link_id"][frame["capacity_veh_h"] <= 0].iloc[0]
+        value = frame["capacity_veh_h"][frame["capacity_veh_h"] <= 0].iloc[0]
+        raise ValueError(
+            f"links: the capacity_veh_h of link '{link}' is {value:g}; a capacity is above zero "
+            "(a closed link is taken out with network.close; an empty cell means no congestion)"
+        )
     tables.warn_unread(counts, frame, "links", LINK_COLUMNS)
     unknown = frame["link_id"][~_ends_known(frame, nodes)]
     about = "link(s) with an end that is not in the nodes table, left out"
