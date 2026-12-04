@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use openmobinet_core::{graph, trees};
+use openmobinet_core::{graph, routes, trees};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -200,6 +200,41 @@ fn to_destination<'py>(
     Ok(value_bytes(py, &matrix))
 }
 
+/// What `shortest_routes` returns: the number of routes of each pair, each route's cost, each
+/// route's number of arcs, and all routes' arcs one after the other.
+type RouteBytes<'py> =
+    (Bound<'py, PyBytes>, Bound<'py, PyBytes>, Bound<'py, PyBytes>, Bound<'py, PyBytes>);
+
+/// `shortest_routes(graph, cost, od_origin, od_destination, k, threads) -> (routes_per_pair,
+/// route_cost, arcs_per_route, arcs)`: the `k` cheapest loopless routes of each pair, cheapest
+/// first. A pair with fewer routes has those it has.
+#[pyfunction]
+fn shortest_routes<'py>(
+    py: Python<'py>,
+    graph: &Graph,
+    cost: &[u8],
+    od_origin: &[u8],
+    od_destination: &[u8],
+    k: usize,
+    threads: usize,
+) -> PyResult<RouteBytes<'py>> {
+    let graph = Arc::clone(&graph.inner);
+    let cost = values("cost", cost)?;
+    let od_origin = indices("od_origin", od_origin)?;
+    let od_destination = indices("od_destination", od_destination)?;
+    let found = py
+        .detach(move || {
+            routes::shortest_routes(&graph, &cost, &od_origin, &od_destination, k, threads)
+        })
+        .map_err(|error| refuse(&error))?;
+    Ok((
+        index_bytes(py, &found.routes_per_pair),
+        value_bytes(py, &found.cost),
+        index_bytes(py, &found.arcs_per_route),
+        index_bytes(py, &found.arcs),
+    ))
+}
+
 /// The compiled part of openmobinet.
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -209,5 +244,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(costs, m)?)?;
     m.add_function(wrap_pyfunction!(paths, m)?)?;
     m.add_function(wrap_pyfunction!(to_destination, m)?)?;
+    m.add_function(wrap_pyfunction!(shortest_routes, m)?)?;
     Ok(())
 }

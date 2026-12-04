@@ -5,6 +5,7 @@ from openmobinet.assign import assign
 from openmobinet.cases import Case, case, read_case, write_case
 from openmobinet.classes import Classes
 from openmobinet.demand import Demand
+from openmobinet.logit import routes
 from openmobinet.network import Network
 from openmobinet.result import Result
 from openmobinet.skim import shortest_route, skim
@@ -26,6 +27,7 @@ __all__ = [
     "convert",
     "plot",
     "read_case",
+    "routes",
     "shortest_route",
     "skim",
     "write_case",

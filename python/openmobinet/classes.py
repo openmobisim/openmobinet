@@ -5,6 +5,7 @@ utility is minus cost). The coefficients are named as openmobisim names them, ti
 """
 
 import copy
+import math
 import tomllib
 
 import pandas as pd
@@ -129,9 +130,12 @@ def _read_class(class_id, given):
             raise ValueError(f"classes: class '{class_id}' has the coefficient '{name}'; a coefficient is {known}")
         coefficients[name] = _number(value, class_id, name)
     barred = given.get("barred")
+    car_equivalent = _number(given.get("car_equivalent", 1.0), class_id, "car_equivalent")
+    if car_equivalent < 0:
+        raise ValueError(f"classes: class '{class_id}': car_equivalent is {car_equivalent:g}; it is zero or more")
     return {
         "coefficients": coefficients,
-        "car_equivalent": _number(given.get("car_equivalent", 1.0), class_id, "car_equivalent"),
+        "car_equivalent": car_equivalent,
         "barred": None if barred is None or barred == "" else str(barred),
     }
 
@@ -146,6 +150,9 @@ def _number(value, class_id, name):
     if isinstance(value, bool):
         raise ValueError(f"classes: class '{class_id}': '{name}' is {value}, not a number")
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         raise ValueError(f"classes: class '{class_id}': '{name}' is {value!r}, not a number") from None
+    if not math.isfinite(number):
+        raise ValueError(f"classes: class '{class_id}': '{name}' is {value!r}, not a finite number")
+    return number

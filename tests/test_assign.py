@@ -215,6 +215,21 @@ def test_a_row_naming_another_mode_only_is_not_assigned():
     assert links.loc["a3-b3", "flow"] == 100.0
 
 
+def test_the_shortest_route_from_a_zone_to_itself_is_an_empty_table():
+    network, _ = hand_case(HAND_DEMAND)
+    assert len(omn.shortest_route(network, "A", "A", mode="car")) == 0
+
+
+def test_a_link_column_called_cost_does_not_replace_a_pairs_cost_in_a_least_cost_skim():
+    # A to B costs 2.2 min on its links; a link column named `cost` (7 on every link) at a coefficient of 0.1 adds
+    # 0.7 on each of the route's three links: the pair's cost is 4.3, and the column's sum, 21, is in `link_cost`.
+    network, _ = hand_case(HAND_DEMAND)
+    network = network.with_column("cost", [7.0] * len(network.links))
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.cost": 0.1}}})
+    row = omn.skim(network, classes, mode="car").set_index(["origin", "destination"]).loc[("A", "B")]
+    assert row[["cost", "link_cost"]].tolist() == pytest.approx([4.3, 21.0], rel=1e-12)
+
+
 def test_given_link_times_replace_the_free_flow_times_in_a_skim():
     # With a3 -> b3 at 30 min instead of 2, A to B goes by a1: 0.1 + 10 + 0.1 = 10.2.
     network, _ = hand_case(HAND_DEMAND)
