@@ -17,7 +17,7 @@ import weakref
 import numpy as np
 import pandas as pd
 
-from openmobinet import _core, costs, tables
+from openmobinet import _core, costs, tables, transit_routes
 from openmobinet.assign import demand_rows
 from openmobinet.classes import Classes
 from openmobinet.graph import _indices, _values, mode_graph, thread_count
@@ -25,7 +25,9 @@ from openmobinet.network import DEGREES, EARTH_RADIUS_M, distance_m
 from openmobinet.result import Result
 
 #: The settings of a transit assignment and their defaults.
-DEFAULTS = {"wait_factor": 0.5, "threads": 0}
+DEFAULTS = {"routes": "strategies", "wait_factor": 0.5, "max_routes": 6, "nest_scale": 0.5, "threads": 0}
+#: The ways to assign transit.
+ROUTES = ("strategies", "logit")
 #: A stop farther than this from every node of a walk link is not joined to the network, metres.
 STOP_WALK_MAX = 1500.0
 #: The kinds of arc of the layered graph, in the order they are made.
@@ -304,7 +306,8 @@ class Layers:
         self.kind, self.amount, self.frequency = np.array(kind, dtype=int), np.array(amount), np.array(frequency)
         if np.isnan(self.amount[self.kind == RIDE]).any():
             raise ValueError("line_stops: a time_to_next_min is missing before a line's last stop")
-        self.graph = _core.Graph(self.n_nodes, _indices(arc_from), _indices(arc_to), bytes([1]) * self.n_nodes)
+        self.arc_from, self.arc_to = np.array(arc_from, dtype=int), np.array(arc_to, dtype=int)
+        self.graph = _core.Graph(self.n_nodes, _indices(self.arc_from), _indices(self.arc_to), bytes([1]) * self.n_nodes)
 
     def per_call(self, volume):
         """From the volume of every arc: the boardings, the alightings and the riders on to the next call, per
@@ -318,12 +321,7 @@ class Layers:
         """A class's cost of every arc and the waiting constant of every node: each part of a journey times the
         class's coefficient for it."""
         c = classes[class_id]["coefficients"]
-        parts = ["transit_access_min", "transit_egress_min", "transit_first_wait_min", "transit_transfer_wait_min"]
-        parts += ["transit_transfer_walk_min", "transit_in_vehicle_min", "transit_transfers"]
-        parts += ["money_eur"] if (self.amount[np.isin(self.kind, (BOARD_FIRST, BOARD_AGAIN))] > 0).any() else []
-        for name in parts:
-            if c[name] < 0:
-                raise ValueError(f"classes: class '{class_id}' has the coefficient '{name}' of {c[name]:g}; a part of a transit journey costs zero or more")
+        transit_routes.refuse_negative(classes, class_id, bool((self.amount[np.isin(self.kind, (BOARD_FIRST, BOARD_AGAIN))] > 0).any()))
         per_minute = {
             WALK_ACCESS: c["transit_access_min"],
             TO_FIRST_PLATFORM: c["transit_access_min"],
@@ -358,48 +356,72 @@ def layers_of(network, transit):
 
 
 def settings_of(given):
-    """The settings of a transit assignment: `wait_factor` (the wait at a stop is this times the combined headway
-    of the lines waited for: 0.5 for vehicles that come at regular intervals) and `threads` (0: one per core)."""
+    """The settings of a transit assignment: `routes` (`"strategies"`: optimal strategies; `"logit"`: the logit
+    among each pair's `max_routes` cheapest routes, with the scale `nest_scale`), `wait_factor` (the wait for
+    vehicles that come every h minutes is this times h: 0.5 for regular intervals) and `threads` (0: one per core).
+    The record keeps the settings the run read."""
     unknown = set(given) - set(DEFAULTS)
     if unknown:
         raise ValueError(f"settings: {sorted(unknown)} are not settings of a transit assignment; they are {', '.join(DEFAULTS)}")
     run = {**DEFAULTS, **given}
+    if run["routes"] not in ROUTES:
+        raise ValueError(f"settings: routes is {run['routes']!r}; for transit it is one of {', '.join(ROUTES)}")
     run["wait_factor"] = float(run["wait_factor"])
     if not run["wait_factor"] >= 0 or not np.isfinite(run["wait_factor"]):
         raise ValueError(f"settings: wait_factor is {run['wait_factor']}; it is zero or more")
+    run["nest_scale"] = float(run["nest_scale"])
+    if not (run["nest_scale"] > 0 and np.isfinite(run["nest_scale"])):
+        raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is above zero")
+    if isinstance(run["max_routes"], bool) or run["max_routes"] != int(run["max_routes"]) or run["max_routes"] < 1:
+        raise ValueError(f"settings: max_routes is {run['max_routes']!r}; it is a whole number of 1 or more")
+    run["max_routes"] = int(run["max_routes"])
     run["threads"] = thread_count(run["threads"])
     return run
 
 
+def settings_used(run):
+    """The settings the run read: under optimal strategies not `max_routes` and `nest_scale`."""
+    names = ["routes", "wait_factor", "threads"] + (["max_routes", "nest_scale"] if run["routes"] == "logit" else [])
+    return {name: run[name] for name in names}
+
+
 def assign_transit(network, transit, demand, classes=None, **settings):
-    """Assign the demand rows naming `transit` to the lines by optimal strategies.
+    """Assign the demand rows naming `transit` to the lines: by optimal strategies (`routes = "strategies"`, the
+    default) or by the logit among each pair's cheapest routes (`routes = "logit"`).
 
     Returns a `Result` with the tables `lines` (per line and stop: `boardings`, `alightings` and the `flow` of
-    riders per hour on to the next stop), `skims` (per pair with demand and class: the expected `cost` of its
-    strategy, the mode's constant included), `iterations` (one row) and the record. A pair that no journey with at
-    least one ride joins has an infinite cost, is not assigned, and is counted (`trips_without_route`).
+    riders per hour on to the next stop), `skims` (per pair with demand and class: the `cost` of transit, the
+    mode's constant included: the expected cost of the strategy, or the logsum of the routes), `routes` (under the
+    logit: each route's rides, cost, path size, probability and flow), `iterations` (one row) and the record. A
+    pair that no journey with at least one ride joins has an infinite cost, is not assigned, and is counted
+    (`trips_without_route`).
     """
     started = time.perf_counter()
     classes = Classes() if classes is None else classes
     run = settings_of(settings)
     counts = dict(transit.warnings)
-    layers = layers_of(network, transit)
     rows, lost, intrazonal_trips = demand_rows(demand, classes, "transit", mode_graph(network, "walk"), counts)
-    volume = np.zeros(len(layers.kind))
-    expected = np.full(len(rows), np.inf)
-    for class_id in classes.ids:
-        mine = np.flatnonzero((rows["class_id"] == class_id).to_numpy())
-        if len(mine) == 0:
-            continue
-        cost, wait = layers.costs_of(classes, class_id, run["wait_factor"])
-        origins = rows["origin_node"].to_numpy()[mine]
-        destinations = 2 * layers.n_network_nodes + rows["destination_node"].to_numpy()[mine]
-        class_volume, class_expected = _core.strategies(
-            layers.graph, _values(cost), _values(layers.frequency), _values(wait),
-            _indices(origins), _indices(destinations), _values(rows["trips_per_h"].to_numpy()[mine]), run["threads"],
-        )  # fmt: skip
-        volume += np.frombuffer(class_volume, "<f8")
-        expected[mine] = np.frombuffer(class_expected, "<f8") + classes[class_id]["coefficients"]["is_transit"]
+    routes = None
+    if run["routes"] == "logit":
+        layers, volume, expected, found = transit_routes.load(network, transit, rows, classes, run)
+        routes = transit_routes.routes_table(layers, found)
+    else:
+        layers = layers_of(network, transit)
+        volume = np.zeros(len(layers.kind))
+        expected = np.full(len(rows), np.inf)
+        for class_id in classes.ids:
+            mine = np.flatnonzero((rows["class_id"] == class_id).to_numpy())
+            if len(mine) == 0:
+                continue
+            cost, wait = layers.costs_of(classes, class_id, run["wait_factor"])
+            origins = rows["origin_node"].to_numpy()[mine]
+            destinations = 2 * layers.n_network_nodes + rows["destination_node"].to_numpy()[mine]
+            class_volume, class_expected = _core.strategies(
+                layers.graph, _values(cost), _values(layers.frequency), _values(wait),
+                _indices(origins), _indices(destinations), _values(rows["trips_per_h"].to_numpy()[mine]), run["threads"],
+            )  # fmt: skip
+            volume += np.frombuffer(class_volume, "<f8")
+            expected[mine] = np.frombuffer(class_expected, "<f8") + classes[class_id]["coefficients"]["is_transit"]
     routed = np.isfinite(expected)
     without_route = [f"{o} to {d}" for o, d in zip(rows["origin"][~routed], rows["destination"][~routed])]
     without_route += [f"{o} to {d}" for o, d in zip(lost["origin"], lost["destination"])]
@@ -428,7 +450,7 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         "version": _core.version(),
         "model": "assign_transit",
         "mode": "transit",
-        "settings": dict(run),
+        "settings": settings_used(run),
         "parameters": network.parameters,
         "classes": classes.to_dict(),
         "network": {"nodes": len(network._nodes), "links": len(network._links), "zones": len(network._zones)},
@@ -438,4 +460,4 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         "found": {"iterations": 1, "modes": {"transit": of_mode}},
         "seconds": time.perf_counter() - started,
     }
-    return Result(record, lines=lines, skims=skims, iterations=iterations)
+    return Result(record, lines=lines, skims=skims, iterations=iterations, routes=routes)

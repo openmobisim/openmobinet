@@ -566,6 +566,17 @@ def test_transit_on_a_case_within_its_time_budget(name, most):
     budget(f"transit by optimal strategies on {name}", seconds, most)
 
 
+@pytest.mark.parametrize("name, most", [("dotnet", 2.0), ("delft", 10.0)])
+def test_transit_by_routes_on_a_case_within_its_time_budget(name, most):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        case = omn.case(name)
+        started = time.perf_counter()
+        omn.assign_transit(case.network, case.transit, case.demand, case.classes, routes="logit")
+        seconds = time.perf_counter() - started
+    budget(f"transit by the logit among routes on {name}", seconds, most)
+
+
 def test_all_or_nothing_car_on_delft_within_its_time_budget():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)

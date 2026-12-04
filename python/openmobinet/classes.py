@@ -30,7 +30,11 @@ COEFFICIENTS = (
     "is_transit",
     "bike_ln_path_size",
     "walk_ln_path_size",
+    "transit_ln_path_size",
 )
+#: The coefficients that are not 0 in a class that does not give them: transit routes that share their ride
+#: count as nearly one route (-1: the path-size logit) unless the class says otherwise.
+NOT_ZERO = {"transit_ln_path_size": -1.0}
 #: The coefficients that are 1 in a class giving no coefficient at all (time-only: cost is minutes); others are 0.
 TIME_ONLY = (
     "car_drive_min",
@@ -121,7 +125,7 @@ def _read_class(class_id, given):
         if key not in CLASS_KEYS:
             raise ValueError(f"classes: class '{class_id}' has the key '{key}'; the keys are {', '.join(CLASS_KEYS)}")
     named = given.get("coefficients") or {}
-    coefficients = dict.fromkeys(COEFFICIENTS, 0.0)
+    coefficients = {**dict.fromkeys(COEFFICIENTS, 0.0), **NOT_ZERO}
     if not named:
         coefficients.update(dict.fromkeys(TIME_ONLY, 1.0))
     for name, value in named.items():
