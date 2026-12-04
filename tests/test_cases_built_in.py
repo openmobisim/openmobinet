@@ -9,12 +9,15 @@ Run times are printed; they are asserted only when the environment variable OPEN
 budgets hold on the machine they were set on).
 """
 
+import csv
 import functools
 import hashlib
+import io
 import math
 import os
 import time
 import warnings
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -334,6 +337,160 @@ def test_the_demand_of_delfts_zones_on_network_nodes_is_from_outside_or_goods_on
     assert set(theirs["class_id"]) <= FROM_OUTSIDE_AND_GOODS
 
 
+# The transit lines, recounted from the published timetable. The recount below reads the timetable itself and
+# shares nothing with the script that made the cases. A line is one route with one sequence of stops; its departures
+# are those from its first stop from 07:30 up to, not including, 09:30 (27 000 to 34 200 s).
+
+WINDOW_S = (27_000, 34_200)
+KIND_OF_ROUTE_TYPE = {"0": "tram", "1": "metro", "2": "rail", "3": "bus"}
+
+
+def clock(text):
+    hours, minutes, seconds = (int(part) for part in text.split(":"))
+    return 3600 * hours + 60 * minutes + seconds
+
+
+@functools.cache
+def timetable(name):
+    """The published timetable's tables by name, each a list of rows."""
+    with zipfile.ZipFile(FIXTURES / f"{name}_gtfs.zip") as feed:
+        return {n[:-4]: list(csv.DictReader(io.TextIOWrapper(feed.open(n), "utf-8-sig"))) for n in feed.namelist()}
+
+
+@functools.cache
+def recounted(name):
+    """(route's short name, the stops in order) -> the runs of that route over those stops that leave their first
+    stop in the window, each run its calls in order as (arrival, departure) in seconds."""
+    feed = timetable(name)
+    short_name = {row["route_id"]: row["route_short_name"] or row["route_id"] for row in feed["routes"]}
+    route = {row["trip_id"]: row["route_id"] for row in feed["trips"]}
+    calls = {}
+    for row in feed["stop_times"]:
+        calls.setdefault(row["trip_id"], {})[int(row["stop_sequence"])] = (row["stop_id"], clock(row["arrival_time"]), clock(row["departure_time"]))
+    runs = {}
+    for trip, by_sequence in calls.items():
+        in_order = [by_sequence[sequence] for sequence in sorted(by_sequence)]
+        if WINDOW_S[0] <= in_order[0][2] < WINDOW_S[1]:
+            key = (short_name[route[trip]], route[trip], tuple(stop for stop, _, _ in in_order))
+            runs.setdefault(key, []).append([(arrival, departure) for _, arrival, departure in in_order])
+    return runs
+
+
+@functools.cache
+def transit_tables(name):
+    """The case's three transit tables as its folder holds them (every stop, also those far from the network)."""
+    return {file: table(name, file) for file in ("lines", "line_stops", "stops")}
+
+
+def stops_of_lines(name):
+    """line_id -> the line's stops in order, from the case's line_stops table."""
+    calls = transit_tables(name)["line_stops"].sort_values(["line_id", "sequence"])
+    return {line: tuple(its["stop_id"]) for line, its in calls.groupby("line_id")}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_lines_are_the_routes_and_stop_sequences_with_a_departure_in_the_window(name):
+    made = sorted((line.rsplit(":", 1)[0], stops) for line, stops in stops_of_lines(name).items())
+    assert made == sorted((short_name, stops) for short_name, _, stops in recounted(name))
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_lines_headway_is_the_windows_120_minutes_over_its_departures(name):
+    lines = transit_tables(name)["lines"].set_index("line_id")["headway_min"]
+    made = sorted((line.rsplit(":", 1)[0], stops, lines[line]) for line, stops in stops_of_lines(name).items())
+    expected = sorted((short_name, stops, 120.0 / len(runs)) for (short_name, _, stops), runs in recounted(name).items())
+    assert [row[:2] for row in made] == [row[:2] for row in expected]
+    assert [row[2] for row in made] == pytest.approx([row[2] for row in expected], rel=1e-12)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_lines_riding_times_are_the_means_over_its_departures(name):
+    """From the departure at a stop to the departure at the next; on the last segment to the arrival. Minutes."""
+    calls = transit_tables(name)["line_stops"].sort_values(["line_id", "sequence"])
+    times = {line: its["time_to_next_min"].tolist()[:-1] for line, its in calls.groupby("line_id")}
+    made = sorted((line.rsplit(":", 1)[0], stops, times[line]) for line, stops in stops_of_lines(name).items())
+    expected = []
+    for (short_name, _, stops), runs in recounted(name).items():
+        last = len(stops) - 1
+        seconds = [[run[i + 1][0 if i + 1 == last else 1] - run[i][1] for run in runs] for i in range(last)]
+        expected.append((short_name, stops, [sum(values) / len(values) / 60.0 for values in seconds]))
+    expected.sort()
+    assert [value for row in made for value in row[2]] == pytest.approx([value for row in expected for value in row[2]], rel=1e-12)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_last_stop_of_every_line_has_no_riding_time(name):
+    calls = transit_tables(name)["line_stops"].sort_values(["line_id", "sequence"])
+    assert calls.groupby("line_id")["time_to_next_min"].last(skipna=False).isna().all()
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_lines_of_one_name_are_numbered_from_1_in_order_of_first_departure(name):
+    first = {}  # (short name, stops) -> the first departure in the window, where one route only has those stops
+    for (short_name, _, stops), runs in recounted(name).items():
+        first.setdefault((short_name, stops), []).append(min(run[0][1] for run in runs))
+    numbered = {}
+    for line, stops in stops_of_lines(name).items():
+        short_name, number = line.rsplit(":", 1)
+        numbered.setdefault(short_name, []).append((int(number), stops))
+    for short_name, its in numbered.items():
+        its.sort()
+        assert [number for number, _ in its] == list(range(1, len(its) + 1))
+        departures = [first[(short_name, stops)] for _, stops in its]
+        if all(len(values) == 1 for values in departures):
+            assert departures == sorted(departures)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_lines_kind_follows_its_routes_type(name):
+    feed = timetable(name)
+    kind = {row["route_short_name"] or row["route_id"]: KIND_OF_ROUTE_TYPE.get(row["route_type"], "other") for row in feed["routes"]}
+    lines = transit_tables(name)["lines"]
+    assert lines["kind"].tolist() == [kind[line.rsplit(":", 1)[0]] for line in lines["line_id"]]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_stops_are_those_the_lines_call_at_where_the_timetable_puts_them(name):
+    stops = transit_tables(name)["stops"].set_index("stop_id")[["lon_deg", "lat_deg"]]
+    used = {stop for line in stops_of_lines(name).values() for stop in line}
+    published = {row["stop_id"]: (float(row["stop_lon"]), float(row["stop_lat"])) for row in timetable(name)["stops"]}
+    assert {stop: tuple(place) for stop, place in zip(stops.index, stops.to_numpy().tolist())} == {stop: published[stop] for stop in used}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_timetable_names_one_service_day(name):
+    feed = timetable(name)
+    days = {row["date"] for row in feed.get("calendar_dates", [])} | {row[key] for row in feed.get("calendar", []) for key in ("start_date", "end_date")}
+    assert len(days) == 1
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_case_joins_the_stops_within_1500_m_of_a_walk_node(name):
+    """Counted here from the stops' and the walk nodes' places, by the great circle: a stop is joined when a node at
+    an end of a walk link, other than a centroid, is within 1 500 m."""
+    nodes, links = table(name, "nodes"), table(name, "links")
+    walk = links_of_mode(links, "walk")
+    ends = nodes[nodes["node_id"].isin(set(walk["upstream"]) | set(walk["downstream"]))]
+    if "through" in ends.columns:
+        ends = ends[ends["through"]]
+    stops = transit_tables(name)["stops"]
+    near = sum(great_circles_m(lon, lat, ends["lon_deg"].to_numpy(), ends["lat_deg"].to_numpy()).min() <= 1500.0 for lon, lat in zip(stops["lon_deg"], stops["lat_deg"]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        case = omn.case(name)
+    print(f"{name}: {near} of {len(stops)} stops within 1 500 m of a walk node")
+    assert len(case.transit.stops) == near
+
+
+def test_write_case_then_read_case_gives_the_lines_back(tmp_path):
+    case = omn.case("dotnet")
+    omn.write_case(case, tmp_path / "dotnet")
+    again = omn.read_case(tmp_path / "dotnet").transit
+    pd.testing.assert_frame_equal(again.line_stops, case.transit.line_stops)
+    pd.testing.assert_frame_equal(again.lines, case.transit.lines)
+    pd.testing.assert_frame_equal(again.stops, case.transit.stops)
+
+
 # Reading the built-in cases.
 
 
@@ -377,6 +534,17 @@ def test_delft_loads_within_its_time_budget():
         omn.case("delft")
         seconds = time.perf_counter() - started
     budget("omn.case('delft')", seconds, 1.0)
+
+
+@pytest.mark.parametrize("name, most", [("dotnet", 2.0), ("delft", 10.0)])
+def test_transit_on_a_case_within_its_time_budget(name, most):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        case = omn.case(name)
+        started = time.perf_counter()
+        omn.assign_transit(case.network, case.transit, case.demand, case.classes)
+        seconds = time.perf_counter() - started
+    budget(f"transit by optimal strategies on {name}", seconds, most)
 
 
 def test_all_or_nothing_car_on_delft_within_its_time_budget():

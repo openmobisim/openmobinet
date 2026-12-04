@@ -3,9 +3,9 @@
 Usage: python from_openmobisim.py IN_FOLDER OUT_FOLDER
 
 IN_FOLDER is one case of "openmobisim example cases", version 2 (Zenodo, doi:10.5281/zenodo.24585967), unzipped:
-it holds `nodes.parquet`, `links.parquet`, `trips.parquet`, `run.toml` and `LICENCE.md`. OUT_FOLDER receives the
-case: `nodes.parquet`, `links.parquet`, `zones.parquet`, `zone_points.parquet`, `demand.parquet`, `case.toml`,
-`LICENCE.md` and `SHA256SUMS`. Needs numpy, pandas, pyarrow, scipy and openmobinet. It prints what it made.
+it holds `nodes.parquet`, `links.parquet`, `trips.parquet`, `gtfs.zip`, `run.toml` and `LICENCE.md`. OUT_FOLDER
+receives the case: `nodes.parquet`, `links.parquet`, `zones.parquet`, `zone_points.parquet`, `demand.parquet`,
+`stops.parquet`, `lines.parquet`, `line_stops.parquet`, `case.toml`, `LICENCE.md` and `SHA256SUMS`. Needs numpy, pandas, pyarrow, scipy and openmobinet. It prints what it made.
 
 How the published trips become zones and a demand table:
 1. The trip-end points are the distinct (longitude, latitude) of the trips' origins and destinations.
@@ -27,7 +27,20 @@ How the published trips become zones and a demand table:
 8. The demand counts the trips (one trip each, all departing within one hour) per origin zone, destination zone,
    class and set of modes.
 9. `case.toml` takes the speeds and the classes' coefficients from `run.toml`, and its sources from `LICENCE.md`.
+
+How the published timetable (`gtfs.zip`, one service day) becomes transit lines by frequency:
+10. A line is one route with one sequence of stops. Its departures are those from its first stop inside the
+    window of `run.toml` (`window_start_s` up to, not including, `window_end_s`); a sequence without one is left
+    out. `headway_min` is the window's minutes divided by the departures. `time_to_next_min` is the mean over
+    those departures of the time from the departure at a stop to the departure at the next, and on the last
+    segment to the arrival. `line_id` is the route's short name (else its id), a colon and the sequence's number
+    among those of that name, in order of first departure. `kind` follows the route's type. `stops.parquet`
+    holds the stops the lines call at, in the feed's order.
 """
+
+import csv
+import io
+import zipfile
 
 import hashlib
 import re
@@ -61,6 +74,7 @@ STREET_WITHIN_M = 250.0  # a centroid has a street node within this, metres (the
 FROM_STREET_M = 100.0  # else it stands this far from the nearest street node, towards its zone's centre, metres
 OFF_NODES_M = 1.0  # a centroid nearer than this to any node stops the script, metres
 HOUR_S = (27_000, 30_600)  # every departure is in [07:30, 08:30), seconds after midnight
+KIND = {"0": "tram", "1": "metro", "2": "rail", "3": "bus"}  # a line's kind by its route's type; else "other"
 SOURCE = "openmobisim example cases, version 2 (Zenodo, doi:10.5281/zenodo.24585967)"
 METHOD = (
     "The trip-end points of the published trips are grouped into at most 50 zones: a point where only travellers "
@@ -327,10 +341,14 @@ def write_network(in_folder, out_folder, new_nodes, new_links):
     write(append_rows(links, new_links), out_folder / "links.parquet")
 
 
-def write_tables(out_folder, zones, zone_points, demand):
-    """zones.parquet, zone_points.parquet and demand.parquet, with their columns' types fixed."""
+def write_tables(out_folder, zones, zone_points, demand, stops, lines, line_stops):
+    """The case's tables other than nodes and links as Parquet files, with their columns' types fixed."""
     text, real, whole = pa.string(), pa.float64(), pa.int64()
     columns = {
+        "stops": ([("stop_id", text), ("name", text), ("lon_deg", real), ("lat_deg", real)], stops),
+        "lines": ([("line_id", text), ("name", text), ("kind", text), ("headway_min", real)], lines),
+        "line_stops": ([("line_id", text), ("sequence", whole), ("stop_id", text), ("time_to_next_min", real)],
+                       line_stops),
         "zones": ([("zone_id", text), ("node_id", text), ("lon_deg", real), ("lat_deg", real), ("kind", text),
                    ("shape", text), ("points", whole), ("trip_ends", whole)], zones),
         "zone_points": ([("lon_deg", real), ("lat_deg", real), ("zone_id", text), ("trip_ends", whole)], zone_points),
@@ -340,6 +358,96 @@ def write_tables(out_folder, zones, zone_points, demand):
     for name, (fields, frame) in columns.items():
         arrays = [pa.array([None if pd.isna(v) else v for v in frame[c]], type=t) for c, t in fields]
         write(pa.Table.from_arrays(arrays, schema=pa.schema(fields)), out_folder / f"{name}.parquet")
+
+
+# Step 10: the transit lines, from the timetable.
+
+
+def clock_s(text):
+    """Seconds after midnight of a timetable's time, `hh:mm:ss` (the hours may pass 24)."""
+    hours, minutes, seconds = text.split(":")
+    return int(hours) * 3600 + int(minutes) * 60 + int(seconds)
+
+
+def read_timetable(path):
+    """The feed's tables by name (`routes`, `trips`, `stop_times`, ...), each a list of rows, a row a dict."""
+    with zipfile.ZipFile(path) as feed:
+        names = [name for name in feed.namelist() if name.endswith(".txt")]
+        return {name[:-4]: list(csv.DictReader(io.TextIOWrapper(feed.open(name), "utf-8-sig"))) for name in names}
+
+
+def service_dates(feed):
+    """The dates the feed's services run on: those added in `calendar_dates`, and every `calendar` period's first
+    and last day."""
+    dates = {row["date"] for row in feed.get("calendar_dates", []) if row["exception_type"] == "1"}
+    for row in feed.get("calendar", []):
+        dates.update((row["start_date"], row["end_date"]))
+    return dates
+
+
+def make_lines(feed, window_start_s, window_end_s):
+    """`stops`, `lines`, `line_stops` (DataFrames) and the number of stop sequences left out for want of a
+    departure in the window."""
+    dates = service_dates(feed)
+    if len(dates) != 1:
+        sys.exit(f"the timetable names {len(dates)} service dates ({', '.join(sorted(dates))}); one is expected")
+    route_of_trip = {row["trip_id"]: row["route_id"] for row in feed["trips"]}
+    route = {row["route_id"]: row for row in feed["routes"]}
+    calls = {}  # trip -> its calls: (sequence, stop, arrival, departure)
+    for row in feed["stop_times"]:
+        call = (int(row["stop_sequence"]), row["stop_id"], clock_s(row["arrival_time"]), clock_s(row["departure_time"]))
+        calls.setdefault(row["trip_id"], []).append(call)
+    patterns = {}  # (route, the stops in order) -> its trips' calls, for the trips departing in the window
+    for trip, rows in calls.items():
+        rows.sort()
+        runs = patterns.setdefault((route_of_trip[trip], tuple(call[1] for call in rows)), [])
+        if window_start_s <= rows[0][3] < window_end_s:
+            runs.append(rows)
+    kept = {key: runs for key, runs in patterns.items() if runs}
+
+    def label(key):
+        return route[key[0]]["route_short_name"] or key[0]
+
+    ordered = sorted(kept, key=lambda key: (label(key), min(rows[0][3] for rows in kept[key]), key))
+    lines, line_stops, number = [], [], {}
+    for key in ordered:
+        runs, stops = kept[key], key[1]
+        number[label(key)] = number.get(label(key), 0) + 1
+        line_id = f"{label(key)}:{number[label(key)]}"
+        one = route[key[0]]
+        lines.append(
+            {
+                "line_id": line_id,
+                "name": one.get("route_long_name") or label(key),
+                "kind": KIND.get(one["route_type"], "other"),
+                "headway_min": (window_end_s - window_start_s) / 60.0 / len(runs),
+            }
+        )
+        last = len(stops) - 1
+        for i, stop in enumerate(stops):
+            # To the next stop's departure; on the last segment to its arrival.
+            seconds = [rows[i + 1][2 if i + 1 == last else 3] - rows[i][3] for rows in runs] if i < last else []
+            minutes = sum(seconds) / len(seconds) / 60.0 if seconds else None
+            line_stops.append({"line_id": line_id, "sequence": i, "stop_id": stop, "time_to_next_min": minutes})
+    used = {row["stop_id"] for row in line_stops}
+    stops = [
+        {"stop_id": r["stop_id"], "name": r.get("stop_name"), "lon_deg": float(r["stop_lon"]), "lat_deg": float(r["stop_lat"])}
+        for r in feed["stops"]
+        if r["stop_id"] in used
+    ]
+    return pd.DataFrame(stops), pd.DataFrame(lines), pd.DataFrame(line_stops), len(patterns) - len(kept)
+
+
+def report_lines(lines, line_stops, stops, left_out, transit):
+    headway = lines["headway_min"]
+    print(f"lines: {len(lines)} ({left_out} stop sequences without a departure in the window left out), "
+          f"{len(line_stops)} calls at {len(stops)} stops")  # fmt: skip
+    print(f"  by kind: {lines['kind'].value_counts().sort_index().to_dict()}")
+    print(f"  headway, min: least {headway.min():.1f}, median {headway.median():.1f}, largest {headway.max():.1f}; "
+          f"{int((headway == headway.max()).sum())} line(s) at the largest")  # fmt: skip
+    gap = transit.stops["gap_m"]
+    print(f"  stops joined to a walk node: {len(gap)}; within 100 m: {int((gap <= 100).sum())}, "
+          f"beyond 1 000 m: {int((gap > 1000).sum())}, the farthest {gap.max() / 1000:.1f} km")  # fmt: skip
 
 
 # Step 9: case.toml, the licence and the checksums.
@@ -360,7 +468,7 @@ def licence_sentences(text):
         elif paragraph and not line.strip():
             break
     said = {}
-    for name in ("nodes.parquet", "links.parquet", "trips.parquet", "run.toml"):
+    for name in ("nodes.parquet", "links.parquet", "trips.parquet", "gtfs.zip", "run.toml"):
         naming = [b for b in bullets if f"`{name}`" in b]
         # "The network (`nodes.parquet`, `links.parquet`): ..." becomes "The network: ...".
         said[name] = re.sub(r"\s*\(`[^)]*`\)", "", naming[0]) if naming else " ".join(paragraph)
@@ -385,6 +493,9 @@ def case_toml(name, run, licence, added):
         "demand": f"{said['trips.parquet']} The published trips, all departing within one hour, counted per origin "
         "zone, destination zone, class and set of modes.",
         "classes": f"{said['run.toml']} The coefficients and speeds of the published run.toml.",
+        "transit": f"{said['gtfs.zip']} One line per route and sequence of stops of the published timetable, its "
+        f"headway the {(run['window_end_s'] - run['window_start_s']) // 60} minutes of the run's window divided by "
+        "its departures from its first stop in them; a sequence without one is left out.",
     }
     document = {
         "format": 1,
@@ -497,12 +608,15 @@ def main(in_folder, out_folder):
     zones = place_zones(groups, modes_of_zones(demand), nodes, links, origin)
     new_nodes, new_links, zones = connect(zones, nodes, links)
     write_network(in_folder, out_folder, new_nodes, new_links)
-    write_tables(out_folder, zones, zone_points, demand)
+    feed = read_timetable(in_folder / run["transit"]["gtfs_file"])
+    stops, lines, line_stops, left_out = make_lines(feed, run["window_start_s"], run["window_end_s"])
+    write_tables(out_folder, zones, zone_points, demand, stops, lines, line_stops)
     toml = case_toml(name, run, licence, added=len(new_links) > 0)
     (out_folder / "case.toml").write_text(toml, encoding="utf-8", newline="\n")
     shutil.copyfile(in_folder / "LICENCE.md", out_folder / "LICENCE.md")
     write_checksums(out_folder)
     report(name, zones, zone_points, demand, new_links, in_folder, nodes, links)
+    report_lines(lines, line_stops, stops, left_out, omn.read_case(out_folder).transit)
     print(f"written to {out_folder.name}/ in {time.perf_counter() - started:.1f} s")
 
 
