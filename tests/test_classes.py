@@ -39,8 +39,8 @@ TIMES = [
 ]
 
 
-def test_the_names_are_openmobisims_sixteen_then_the_bike_and_walk_path_sizes():
-    assert list(COEFFICIENTS) == [*OPENMOBISIM_SIXTEEN, "bike_ln_path_size", "walk_ln_path_size"]
+def test_the_names_are_openmobisims_sixteen_then_the_bike_walk_and_transit_path_sizes():
+    assert list(COEFFICIENTS) == [*OPENMOBISIM_SIXTEEN, "bike_ln_path_size", "walk_ln_path_size", "transit_ln_path_size"]
 
 
 def test_the_default_is_one_class_everyone():
@@ -58,6 +58,11 @@ def test_a_coefficient_not_given_is_zero():
     coefficients = omn.Classes({"rich": {"coefficients": {"money_eur": 0.2}}})["rich"]["coefficients"]
     assert coefficients["money_eur"] == 0.2
     assert all(coefficients[name] == 0.0 for name in COEFFICIENTS if name != "money_eur")
+
+
+def test_a_class_can_switch_the_path_size_of_transit_routes_on():
+    coefficients = omn.Classes({"one": {"coefficients": {"transit_ln_path_size": -1.0}}})["one"]["coefficients"]
+    assert coefficients["transit_ln_path_size"] == -1.0
 
 
 def test_a_link_column_can_be_a_coefficient():

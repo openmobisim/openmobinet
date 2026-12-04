@@ -17,7 +17,7 @@ import weakref
 import numpy as np
 import pandas as pd
 
-from openmobinet import _core, costs, tables
+from openmobinet import _core, costs, tables, transit_routes
 from openmobinet.assign import demand_rows
 from openmobinet.classes import Classes
 from openmobinet.graph import _indices, _values, mode_graph, thread_count
@@ -25,9 +25,11 @@ from openmobinet.network import DEGREES, EARTH_RADIUS_M, distance_m
 from openmobinet.result import Result
 
 #: The settings of a transit assignment and their defaults.
-DEFAULTS = {"wait_factor": 0.5, "threads": 0}
+DEFAULTS = {"routes": "strategies", "wait_factor": 0.5, "max_routes": 6, "nest_scale": 0.5, "threads": 0}
+#: The ways to assign transit.
+ROUTES = ("strategies", "logit")
 #: A stop farther than this from every node of a walk link is not joined to the network, metres.
-STOP_WALK_MAX = 1500.0
+STOP_GAP_MAX = 1500.0
 #: The kinds of arc of the layered graph, in the order they are made.
 WALK_ACCESS, WALK_TRANSFER, WALK_EGRESS, TO_FIRST_PLATFORM, TO_PLATFORM = 0, 1, 2, 3, 4
 BOARD_FIRST, BOARD_AGAIN, RIDE, ALIGHT, TO_TRANSFER, TO_EGRESS, STAY, ON_BOARD = 5, 6, 7, 8, 9, 10, 11, 12
@@ -44,7 +46,7 @@ class Transit:
       `time_to_next_min` (the riding minutes to the next call, the dwell there included; none on the last call).
 
     Each stop is joined to the nearest node of a walk link that routes may pass through; the gap between them is
-    walked. A stop farther than `stop_walk_max` metres from every such node is not joined: the lines' vehicles
+    walked. A stop farther than `stop_gap_max` metres from every such node is not joined: the lines' vehicles
     still pass it, in the time the table gives, and nobody boards or alights there. `warnings` counts the stops
     not joined (`stops_far_from_network`, and `stops_without_walk_node` where the network has no walk link or the
     stop no place); `stops` holds the others.
@@ -61,21 +63,21 @@ class Transit:
     links) that still has the nodes the stops are joined to.
     """
 
-    def __init__(self, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
-        number = isinstance(stop_walk_max, (int, float, np.integer, np.floating)) and not isinstance(stop_walk_max, bool)
-        if not number or not stop_walk_max >= 0:
-            raise ValueError(f"stop_walk_max must be a number of metres, zero or more, and is {stop_walk_max!r}")
+    def __init__(self, lines, line_stops, stops, network, stop_gap_max=STOP_GAP_MAX):
+        number = isinstance(stop_gap_max, (int, float, np.integer, np.floating)) and not isinstance(stop_gap_max, bool)
+        if not number or not stop_gap_max >= 0:
+            raise ValueError(f"stop_gap_max must be a number of metres, zero or more, and is {stop_gap_max!r}")
         self.warnings = {}
         self.network = network
-        self.stop_walk_max = float(stop_walk_max)
-        self._stops = _read_stops(stops, network, self.stop_walk_max, self.warnings)
+        self.stop_gap_max = float(stop_gap_max)
+        self._stops = _read_stops(stops, network, self.stop_gap_max, self.warnings)
         self._lines = _read_lines(lines)
         self._line_stops = _read_line_stops(line_stops, self._lines, self._stops, self.warnings)
 
     @classmethod
-    def from_tables(cls, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
+    def from_tables(cls, lines, line_stops, stops, network, stop_gap_max=STOP_GAP_MAX):
         """The transit lines of `network` from the three tables: DataFrames or paths of Parquet or CSV files."""
-        return cls(lines, line_stops, stops, network, stop_walk_max)
+        return cls(lines, line_stops, stops, network, stop_gap_max)
 
     def __repr__(self):
         return f"Transit({len(self._lines)} lines, {len(self._stops)} stops)"
@@ -96,7 +98,7 @@ class Transit:
         return self._line_stops.copy()
 
 
-def _read_stops(source, network, stop_walk_max, counts):
+def _read_stops(source, network, stop_gap_max, counts):
     frame = tables.read_table(source, "stops", ["stop_id"])
     tables.require(frame, "stops", ["stop_id", *network._points])
     frame["stop_id"] = tables.as_text(frame["stop_id"])
@@ -115,7 +117,7 @@ def _read_stops(source, network, stop_walk_max, counts):
     # difference in latitude.)
     by_y = np.argsort(ys, kind="stable")
     sorted_ys = ys[by_y]
-    reach = (np.degrees(stop_walk_max / EARTH_RADIUS_M) if degrees else stop_walk_max) * (1 + 1e-9)
+    reach = (np.degrees(stop_gap_max / EARTH_RADIUS_M) if degrees else stop_gap_max) * (1 + 1e-9)
     node_id, gap, far, lost = [], [], [], []
     for stop, x, y in zip(frame["stop_id"], frame[network._points[0]], frame[network._points[1]]):
         nearest = None
@@ -125,7 +127,7 @@ def _read_stops(source, network, stop_walk_max, counts):
             low, high = np.searchsorted(sorted_ys, y - reach, "left"), np.searchsorted(sorted_ys, y + reach, "right")
             near = np.sort(by_y[low:high])  # in the nodes' order: of several nearest nodes the first is taken
             distances = distance_m(x, y, xs[near], ys[near], degrees)
-            if len(near) > 0 and distances.min() <= stop_walk_max:
+            if len(near) > 0 and distances.min() <= stop_gap_max:
                 nearest = int(np.argmin(distances))
             else:
                 far.append(stop)
@@ -134,7 +136,7 @@ def _read_stops(source, network, stop_walk_max, counts):
     frame["node_id"], frame["gap_m"] = node_id, gap
     about = "stop(s) that no node of a walk link can be joined to, left out"
     tables.warn(counts, "stops_without_walk_node", [f"stop '{stop}'" for stop in lost], about)
-    about = f"stop(s) farther than stop_walk_max ({stop_walk_max:g} m) from every node of a walk link: nobody boards or alights there"
+    about = f"stop(s) farther than stop_gap_max ({stop_gap_max:g} m) from every node of a walk link: nobody boards or alights there"
     tables.warn(counts, "stops_far_from_network", [f"stop '{stop}'" for stop in far], about)
     return frame[frame["node_id"].notna()].reset_index(drop=True)
 
@@ -304,7 +306,8 @@ class Layers:
         self.kind, self.amount, self.frequency = np.array(kind, dtype=int), np.array(amount), np.array(frequency)
         if np.isnan(self.amount[self.kind == RIDE]).any():
             raise ValueError("line_stops: a time_to_next_min is missing before a line's last stop")
-        self.graph = _core.Graph(self.n_nodes, _indices(arc_from), _indices(arc_to), bytes([1]) * self.n_nodes)
+        self.arc_from, self.arc_to = np.array(arc_from, dtype=int), np.array(arc_to, dtype=int)
+        self.graph = _core.Graph(self.n_nodes, _indices(self.arc_from), _indices(self.arc_to), bytes([1]) * self.n_nodes)
 
     def per_call(self, volume):
         """From the volume of every arc: the boardings, the alightings and the riders on to the next call, per
@@ -318,12 +321,7 @@ class Layers:
         """A class's cost of every arc and the waiting constant of every node: each part of a journey times the
         class's coefficient for it."""
         c = classes[class_id]["coefficients"]
-        parts = ["transit_access_min", "transit_egress_min", "transit_first_wait_min", "transit_transfer_wait_min"]
-        parts += ["transit_transfer_walk_min", "transit_in_vehicle_min", "transit_transfers"]
-        parts += ["money_eur"] if (self.amount[np.isin(self.kind, (BOARD_FIRST, BOARD_AGAIN))] > 0).any() else []
-        for name in parts:
-            if c[name] < 0:
-                raise ValueError(f"classes: class '{class_id}' has the coefficient '{name}' of {c[name]:g}; a part of a transit journey costs zero or more")
+        transit_routes.refuse_negative(classes, class_id, bool((self.amount[np.isin(self.kind, (BOARD_FIRST, BOARD_AGAIN))] > 0).any()))
         per_minute = {
             WALK_ACCESS: c["transit_access_min"],
             TO_FIRST_PLATFORM: c["transit_access_min"],
@@ -358,48 +356,75 @@ def layers_of(network, transit):
 
 
 def settings_of(given):
-    """The settings of a transit assignment: `wait_factor` (the wait at a stop is this times the combined headway
-    of the lines waited for: 0.5 for vehicles that come at regular intervals) and `threads` (0: one per core)."""
+    """The settings of a transit assignment: `routes` (`"strategies"`: optimal strategies; `"logit"`: the logit
+    among each pair's `max_routes` cheapest routes, with the scale `nest_scale`), `wait_factor` (the wait for
+    vehicles that come every h minutes is this times h: 0.5 for regular intervals) and `threads` (0: one per core).
+    The record keeps the settings the run read."""
     unknown = set(given) - set(DEFAULTS)
     if unknown:
         raise ValueError(f"settings: {sorted(unknown)} are not settings of a transit assignment; they are {', '.join(DEFAULTS)}")
     run = {**DEFAULTS, **given}
-    run["wait_factor"] = float(run["wait_factor"])
-    if not run["wait_factor"] >= 0 or not np.isfinite(run["wait_factor"]):
+    if run["routes"] not in ROUTES:
+        raise ValueError(f"settings: routes is {run['routes']!r}; for transit it is one of {', '.join(ROUTES)}")
+    for name in ("wait_factor", "nest_scale", "max_routes"):
+        number = isinstance(run[name], (int, float, np.integer, np.floating)) and not isinstance(run[name], (bool, np.bool_))
+        if not number or not np.isfinite(run[name]):
+            raise ValueError(f"settings: {name} is {run[name]!r}; it is a number")
+    run["wait_factor"], run["nest_scale"] = float(run["wait_factor"]), float(run["nest_scale"])
+    if run["wait_factor"] < 0:
         raise ValueError(f"settings: wait_factor is {run['wait_factor']}; it is zero or more")
+    if not run["nest_scale"] > 0:
+        raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is above zero")
+    if run["max_routes"] != int(run["max_routes"]) or run["max_routes"] < 1:
+        raise ValueError(f"settings: max_routes is {run['max_routes']!r}; it is a whole number of 1 or more")
+    run["max_routes"] = int(run["max_routes"])
     run["threads"] = thread_count(run["threads"])
     return run
 
 
+def settings_used(run):
+    """The settings the run read: under optimal strategies not `max_routes` and `nest_scale`."""
+    names = ["routes", "wait_factor", "threads"] + (["max_routes", "nest_scale"] if run["routes"] == "logit" else [])
+    return {name: run[name] for name in names}
+
+
 def assign_transit(network, transit, demand, classes=None, **settings):
-    """Assign the demand rows naming `transit` to the lines by optimal strategies.
+    """Assign the demand rows naming `transit` to the lines: by optimal strategies (`routes = "strategies"`, the
+    default) or by the logit among each pair's cheapest routes (`routes = "logit"`).
 
     Returns a `Result` with the tables `lines` (per line and stop: `boardings`, `alightings` and the `flow` of
-    riders per hour on to the next stop), `skims` (per pair with demand and class: the expected `cost` of its
-    strategy, the mode's constant included), `iterations` (one row) and the record. A pair that no journey with at
-    least one ride joins has an infinite cost, is not assigned, and is counted (`trips_without_route`).
+    riders per hour on to the next stop), `skims` (per pair with demand and class: the `cost` of transit, the
+    mode's constant included: the expected cost of the strategy, or the logsum of the routes), `routes` (under the
+    logit: each route's rides, cost, path size, probability and flow), `iterations` (one row) and the record. A
+    pair that no journey with at least one ride joins has an infinite cost, is not assigned, and is counted
+    (`trips_without_route`).
     """
     started = time.perf_counter()
     classes = Classes() if classes is None else classes
     run = settings_of(settings)
     counts = dict(transit.warnings)
-    layers = layers_of(network, transit)
     rows, lost, intrazonal_trips = demand_rows(demand, classes, "transit", mode_graph(network, "walk"), counts)
-    volume = np.zeros(len(layers.kind))
-    expected = np.full(len(rows), np.inf)
-    for class_id in classes.ids:
-        mine = np.flatnonzero((rows["class_id"] == class_id).to_numpy())
-        if len(mine) == 0:
-            continue
-        cost, wait = layers.costs_of(classes, class_id, run["wait_factor"])
-        origins = rows["origin_node"].to_numpy()[mine]
-        destinations = 2 * layers.n_network_nodes + rows["destination_node"].to_numpy()[mine]
-        class_volume, class_expected = _core.strategies(
-            layers.graph, _values(cost), _values(layers.frequency), _values(wait),
-            _indices(origins), _indices(destinations), _values(rows["trips_per_h"].to_numpy()[mine]), run["threads"],
-        )  # fmt: skip
-        volume += np.frombuffer(class_volume, "<f8")
-        expected[mine] = np.frombuffer(class_expected, "<f8") + classes[class_id]["coefficients"]["is_transit"]
+    routes = None
+    if run["routes"] == "logit":
+        layers, volume, expected, found = transit_routes.load(network, transit, rows, classes, run)
+        routes = transit_routes.routes_table(layers, found)
+    else:
+        layers = layers_of(network, transit)
+        volume = np.zeros(len(layers.kind))
+        expected = np.full(len(rows), np.inf)
+        for class_id in classes.ids:
+            mine = np.flatnonzero((rows["class_id"] == class_id).to_numpy())
+            if len(mine) == 0:
+                continue
+            cost, wait = layers.costs_of(classes, class_id, run["wait_factor"])
+            origins = rows["origin_node"].to_numpy()[mine]
+            destinations = 2 * layers.n_network_nodes + rows["destination_node"].to_numpy()[mine]
+            class_volume, class_expected = _core.strategies(
+                layers.graph, _values(cost), _values(layers.frequency), _values(wait),
+                _indices(origins), _indices(destinations), _values(rows["trips_per_h"].to_numpy()[mine]), run["threads"],
+            )  # fmt: skip
+            volume += np.frombuffer(class_volume, "<f8")
+            expected[mine] = np.frombuffer(class_expected, "<f8") + classes[class_id]["coefficients"]["is_transit"]
     routed = np.isfinite(expected)
     without_route = [f"{o} to {d}" for o, d in zip(rows["origin"][~routed], rows["destination"][~routed])]
     without_route += [f"{o} to {d}" for o, d in zip(lost["origin"], lost["destination"])]
@@ -428,7 +453,7 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         "version": _core.version(),
         "model": "assign_transit",
         "mode": "transit",
-        "settings": dict(run),
+        "settings": settings_used(run),
         "parameters": network.parameters,
         "classes": classes.to_dict(),
         "network": {"nodes": len(network._nodes), "links": len(network._links), "zones": len(network._zones)},
@@ -438,4 +463,4 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         "found": {"iterations": 1, "modes": {"transit": of_mode}},
         "seconds": time.perf_counter() - started,
     }
-    return Result(record, lines=lines, skims=skims, iterations=iterations)
+    return Result(record, lines=lines, skims=skims, iterations=iterations, routes=routes)

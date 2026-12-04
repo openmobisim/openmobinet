@@ -215,9 +215,9 @@ def test_a_stop_beyond_the_limit_is_counted_in_a_warning():
     assert transit.warnings == {"stops_far_from_network": 1}
 
 
-def test_the_limit_is_the_parameter_stop_walk_max():
+def test_the_limit_is_the_parameter_stop_gap_max():
     # 2 000 m beyond n2: not joined at the default of 1 500 m, joined at 2 000 m.
-    _, transit = past_a_far_stop(11_000, stop_walk_max=2000.0)
+    _, transit = past_a_far_stop(11_000, stop_gap_max=2000.0)
     assert transit.stops["stop_id"].tolist() == ["S1", "SX", "S2"]
 
 
@@ -242,15 +242,15 @@ def test_nobody_alights_at_a_stop_that_is_not_joined(limit, expected):
     calls = pd.DataFrame({"line_id": "A", "sequence": [0, 1, 2], "stop_id": ["S1", "SX", "S2"], "time_to_next_min": [4.0, 6.0, np.nan]})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        transit = omn.Transit.from_tables(lines, calls, stop_table, network, stop_walk_max=limit)
+        transit = omn.Transit.from_tables(lines, calls, stop_table, network, stop_gap_max=limit)
         result = run(network, transit, [("O", "X", "everyone", "transit", 100.0)])
     assert cost(result) == pytest.approx([expected], rel=1e-12)
 
 
 @pytest.mark.parametrize("limit", [-1.0, float("nan"), "far", True])
 def test_a_limit_that_is_not_a_distance_is_refused(limit):
-    with pytest.raises(ValueError, match="stop_walk_max"):
-        past_a_far_stop(30_000, stop_walk_max=limit)
+    with pytest.raises(ValueError, match="stop_gap_max"):
+        past_a_far_stop(30_000, stop_gap_max=limit)
 
 
 def test_a_stop_is_joined_to_the_nearest_node_of_a_walk_link_and_the_gap_is_walked():
@@ -614,8 +614,8 @@ def test_lines_made_for_another_network_are_refused_by_stop_and_node():
 
 @pytest.mark.parametrize("limit", [2000, np.int64(2000), np.float32(2000.0), np.float64(2000.0)])
 def test_the_limit_may_be_any_kind_of_number(limit):
-    _, transit = past_a_far_stop(11_000, stop_walk_max=limit)
-    assert transit.stop_walk_max == 2000.0
+    _, transit = past_a_far_stop(11_000, stop_gap_max=limit)
+    assert transit.stop_gap_max == 2000.0
 
 
 @pytest.mark.parametrize("threads", [2, 8])

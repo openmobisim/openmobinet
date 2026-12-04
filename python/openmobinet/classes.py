@@ -30,6 +30,7 @@ COEFFICIENTS = (
     "is_transit",
     "bike_ln_path_size",
     "walk_ln_path_size",
+    "transit_ln_path_size",
 )
 #: The coefficients that are 1 in a class giving no coefficient at all (time-only: cost is minutes); others are 0.
 TIME_ONLY = (
