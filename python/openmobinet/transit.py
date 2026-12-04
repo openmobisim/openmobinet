@@ -29,7 +29,7 @@ DEFAULTS = {"routes": "strategies", "wait_factor": 0.5, "max_routes": 6, "nest_s
 #: The ways to assign transit.
 ROUTES = ("strategies", "logit")
 #: A stop farther than this from every node of a walk link is not joined to the network, metres.
-STOP_WALK_MAX = 1500.0
+STOP_GAP_MAX = 1500.0
 #: The kinds of arc of the layered graph, in the order they are made.
 WALK_ACCESS, WALK_TRANSFER, WALK_EGRESS, TO_FIRST_PLATFORM, TO_PLATFORM = 0, 1, 2, 3, 4
 BOARD_FIRST, BOARD_AGAIN, RIDE, ALIGHT, TO_TRANSFER, TO_EGRESS, STAY, ON_BOARD = 5, 6, 7, 8, 9, 10, 11, 12
@@ -46,7 +46,7 @@ class Transit:
       `time_to_next_min` (the riding minutes to the next call, the dwell there included; none on the last call).
 
     Each stop is joined to the nearest node of a walk link that routes may pass through; the gap between them is
-    walked. A stop farther than `stop_walk_max` metres from every such node is not joined: the lines' vehicles
+    walked. A stop farther than `stop_gap_max` metres from every such node is not joined: the lines' vehicles
     still pass it, in the time the table gives, and nobody boards or alights there. `warnings` counts the stops
     not joined (`stops_far_from_network`, and `stops_without_walk_node` where the network has no walk link or the
     stop no place); `stops` holds the others.
@@ -63,21 +63,21 @@ class Transit:
     links) that still has the nodes the stops are joined to.
     """
 
-    def __init__(self, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
-        number = isinstance(stop_walk_max, (int, float, np.integer, np.floating)) and not isinstance(stop_walk_max, bool)
-        if not number or not stop_walk_max >= 0:
-            raise ValueError(f"stop_walk_max must be a number of metres, zero or more, and is {stop_walk_max!r}")
+    def __init__(self, lines, line_stops, stops, network, stop_gap_max=STOP_GAP_MAX):
+        number = isinstance(stop_gap_max, (int, float, np.integer, np.floating)) and not isinstance(stop_gap_max, bool)
+        if not number or not stop_gap_max >= 0:
+            raise ValueError(f"stop_gap_max must be a number of metres, zero or more, and is {stop_gap_max!r}")
         self.warnings = {}
         self.network = network
-        self.stop_walk_max = float(stop_walk_max)
-        self._stops = _read_stops(stops, network, self.stop_walk_max, self.warnings)
+        self.stop_gap_max = float(stop_gap_max)
+        self._stops = _read_stops(stops, network, self.stop_gap_max, self.warnings)
         self._lines = _read_lines(lines)
         self._line_stops = _read_line_stops(line_stops, self._lines, self._stops, self.warnings)
 
     @classmethod
-    def from_tables(cls, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
+    def from_tables(cls, lines, line_stops, stops, network, stop_gap_max=STOP_GAP_MAX):
         """The transit lines of `network` from the three tables: DataFrames or paths of Parquet or CSV files."""
-        return cls(lines, line_stops, stops, network, stop_walk_max)
+        return cls(lines, line_stops, stops, network, stop_gap_max)
 
     def __repr__(self):
         return f"Transit({len(self._lines)} lines, {len(self._stops)} stops)"
@@ -98,7 +98,7 @@ class Transit:
         return self._line_stops.copy()
 
 
-def _read_stops(source, network, stop_walk_max, counts):
+def _read_stops(source, network, stop_gap_max, counts):
     frame = tables.read_table(source, "stops", ["stop_id"])
     tables.require(frame, "stops", ["stop_id", *network._points])
     frame["stop_id"] = tables.as_text(frame["stop_id"])
@@ -117,7 +117,7 @@ def _read_stops(source, network, stop_walk_max, counts):
     # difference in latitude.)
     by_y = np.argsort(ys, kind="stable")
     sorted_ys = ys[by_y]
-    reach = (np.degrees(stop_walk_max / EARTH_RADIUS_M) if degrees else stop_walk_max) * (1 + 1e-9)
+    reach = (np.degrees(stop_gap_max / EARTH_RADIUS_M) if degrees else stop_gap_max) * (1 + 1e-9)
     node_id, gap, far, lost = [], [], [], []
     for stop, x, y in zip(frame["stop_id"], frame[network._points[0]], frame[network._points[1]]):
         nearest = None
@@ -127,7 +127,7 @@ def _read_stops(source, network, stop_walk_max, counts):
             low, high = np.searchsorted(sorted_ys, y - reach, "left"), np.searchsorted(sorted_ys, y + reach, "right")
             near = np.sort(by_y[low:high])  # in the nodes' order: of several nearest nodes the first is taken
             distances = distance_m(x, y, xs[near], ys[near], degrees)
-            if len(near) > 0 and distances.min() <= stop_walk_max:
+            if len(near) > 0 and distances.min() <= stop_gap_max:
                 nearest = int(np.argmin(distances))
             else:
                 far.append(stop)
@@ -136,7 +136,7 @@ def _read_stops(source, network, stop_walk_max, counts):
     frame["node_id"], frame["gap_m"] = node_id, gap
     about = "stop(s) that no node of a walk link can be joined to, left out"
     tables.warn(counts, "stops_without_walk_node", [f"stop '{stop}'" for stop in lost], about)
-    about = f"stop(s) farther than stop_walk_max ({stop_walk_max:g} m) from every node of a walk link: nobody boards or alights there"
+    about = f"stop(s) farther than stop_gap_max ({stop_gap_max:g} m) from every node of a walk link: nobody boards or alights there"
     tables.warn(counts, "stops_far_from_network", [f"stop '{stop}'" for stop in far], about)
     return frame[frame["node_id"].notna()].reset_index(drop=True)
 
@@ -366,13 +366,16 @@ def settings_of(given):
     run = {**DEFAULTS, **given}
     if run["routes"] not in ROUTES:
         raise ValueError(f"settings: routes is {run['routes']!r}; for transit it is one of {', '.join(ROUTES)}")
-    run["wait_factor"] = float(run["wait_factor"])
-    if not run["wait_factor"] >= 0 or not np.isfinite(run["wait_factor"]):
+    for name in ("wait_factor", "nest_scale", "max_routes"):
+        number = isinstance(run[name], (int, float, np.integer, np.floating)) and not isinstance(run[name], (bool, np.bool_))
+        if not number or not np.isfinite(run[name]):
+            raise ValueError(f"settings: {name} is {run[name]!r}; it is a number")
+    run["wait_factor"], run["nest_scale"] = float(run["wait_factor"]), float(run["nest_scale"])
+    if run["wait_factor"] < 0:
         raise ValueError(f"settings: wait_factor is {run['wait_factor']}; it is zero or more")
-    run["nest_scale"] = float(run["nest_scale"])
-    if not (run["nest_scale"] > 0 and np.isfinite(run["nest_scale"])):
+    if not run["nest_scale"] > 0:
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is above zero")
-    if isinstance(run["max_routes"], bool) or run["max_routes"] != int(run["max_routes"]) or run["max_routes"] < 1:
+    if run["max_routes"] != int(run["max_routes"]) or run["max_routes"] < 1:
         raise ValueError(f"settings: max_routes is {run['max_routes']!r}; it is a whole number of 1 or more")
     run["max_routes"] = int(run["max_routes"])
     run["threads"] = thread_count(run["threads"])

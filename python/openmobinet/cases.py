@@ -27,7 +27,7 @@ from openmobinet.network import Network
 FORMAT = 1
 NETWORK_PARAMETERS = ("bike_speed", "walk_speed")
 #: The parameters of `case.toml` that the case's transit lines take.
-TRANSIT_PARAMETERS = ("stop_walk_max",)
+TRANSIT_PARAMETERS = ("stop_gap_max",)
 #: The three tables of a case's transit lines, as `Transit.from_tables` takes them.
 TRANSIT_TABLES = ("lines", "line_stops", "stops")
 #: The folder of the built-in cases, one folder per case.
@@ -122,7 +122,7 @@ def write_case(case, folder):
         case.transit.line_stops.to_parquet(folder / "line_stops.parquet", index=False)
         # A stop's node and the gap to it are found again when the case is read.
         case.transit.stops.drop(columns=["node_id", "gap_m"]).to_parquet(folder / "stops.parquet", index=False)
-    limits = {} if case.transit is None else {"stop_walk_max": case.transit.stop_walk_max}
+    limits = {} if case.transit is None else {"stop_gap_max": case.transit.stop_gap_max}
     document = {
         "format": FORMAT,
         "name": case.name,

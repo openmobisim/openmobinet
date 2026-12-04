@@ -1,12 +1,13 @@
 """Transit routes and the logit among them: the second way to assign transit (`routes = "logit"`).
 
-A route is a sequence of boardings and alightings: which line is boarded at which stop and left at which. Every
-walk of a route is taken at its least time: from the zone to the first stop, from a stop to the next line's stop,
+A route is a sequence of boardings and alightings: which line is boarded at which stop and left at which. It is
+never at one stop twice: riding past a stop and coming back to it is no route. Every walk of a route is taken at
+its least time: from the zone to the first stop, from a stop to the next line's stop,
 from the last stop to the zone. Each line is waited for on its own, for `wait_factor` times its headway. The cost of
 a route is the sum of its parts, each at the class's coefficient for it, as under optimal strategies.
 
 The routes are found on a graph of stops in which every walk is one arc (`StopGraph`): the `max_routes` cheapest
-loopless routes of a pair then differ in their boardings or alightings, never in the streets walked. The choice
+routes of a pair then differ in their boardings or alightings, never in the streets walked. The choice
 among them is the logit of the other modes,
 
     P_r proportional to exp(-c_r / mu - b * ln PS_r)
@@ -17,7 +18,9 @@ earlier) count as nearly one route. The cost of transit for a pair is the logsum
 exponentials, plus the mode's constant.
 """
 
+import hashlib
 import weakref
+from collections import OrderedDict
 
 import numpy as np
 import pandas as pd
@@ -28,6 +31,10 @@ from openmobinet.logit import RouteSet
 
 #: The kinds of arc of the graph of stops.
 ACCESS, EGRESS, TRANSFER, BOARD_FIRST, BOARD_AGAIN, CHANGE, RIDE, ALIGHT, ON_BOARD = range(9)
+#: For how many different costs of the arcs the routes found are kept (a class has its own costs).
+KEPT_COSTS = 16
+#: The search for a pair's routes stops when it has asked for this many times `max_routes` paths.
+SEARCH_LIMIT = 64
 #: The coefficients a transit journey is paid by; `money_eur` only where a line has a fare.
 PARTS = (
     "transit_access_min",
@@ -62,17 +69,15 @@ class StopGraph:
         node of departure -> next node of arrival        the riding minutes
         node of arrival -> point of alighting            nothing
         node of arrival -> node of departure             nothing (staying on board)
-        node of arrival -> another line's node of        a change at the stop: the other line's fare and the
-            departure at the same stop                   wait for it, and the transfer
+        node of arrival -> node of departure of another  a change at the stop: the fare and the wait of the
+            call at the same stop                        call boarded, and the transfer
 
-    A walk never passes through a centroid, as on the walk network. A route holds at least one ride. Nobody
-    leaves a line and boards the same line again at the same stop: staying on board is that journey, cheaper.
+    A walk never leads into or out of a centroid that is not the zone's own, as on the layered graph of the
+    strategies. A route holds at least one ride, and it is never at one stop twice (`routes`).
     """
 
     def __init__(self, network, transit):
-        walk = mode_graph(network, "walk")
-        minutes = costs.free_flow_min(network, "walk")
-        stops, lines, calls = transit._stops, transit._lines, transit._line_stops
+        stops = transit._stops
         self.walk_speed = network.walk_speed
         node_index = pd.Series(np.arange(len(network._nodes)), index=network._nodes["node_id"].to_numpy())
         stop_node = node_index.reindex(stops["node_id"].to_numpy()).to_numpy()
@@ -80,92 +85,116 @@ class StopGraph:
             stop = stops["stop_id"].to_numpy()[np.isnan(stop_node)][0]
             node = stops["node_id"].to_numpy()[np.isnan(stop_node)][0]
             raise ValueError(f"transit: stop '{stop}' is joined to node '{node}', which this network does not have; assign the lines on the network they were made for, or on a changed copy of it")
-        stop_node = stop_node.astype(int)
-        gap = stops["gap_m"].to_numpy(dtype=float) / 1000.0 / network.walk_speed * 60.0
+        self.stop_node = stop_node.astype(int)
+        zone_node = mode_graph(network, "walk").zone_node
         #: The nodes zones stand on, in rising order: zone node i has the start i and the end `n_zone_nodes` + i.
-        self.zone_nodes = np.unique(np.fromiter(walk.zone_node.values(), dtype=int, count=len(walk.zone_node)))
-        n_zones, n_stops = len(self.zone_nodes), len(stops)
-        self.n_zone_nodes = n_zones
-        first = 2 * n_zones + 3 * np.arange(n_stops)
-        again, alighted = first + 1, first + 2
+        self.zone_nodes = np.unique(np.fromiter(zone_node.values(), dtype=int, count=len(zone_node)))
+        self.n_zone_nodes, self.n_stops = len(self.zone_nodes), len(stops)
+        # The three nodes of stop s, then the two nodes of every call (`_line_arcs`).
+        self.first = 2 * self.n_zone_nodes + 3 * np.arange(self.n_stops)
+        self.again, self.alighted = self.first + 1, self.first + 2
+        walks = self._walk_arcs(network, stops)
+        rides = self._line_arcs(transit, first_arc=len(walks[0]))
+        self.arc_from, self.arc_to, self.kind = (np.concatenate([w, r]).astype(int) for w, r in zip(walks[:3], rides[:3]))
+        self.amount = np.concatenate([walks[3], rides[3]])
+        self.headway = np.concatenate([np.zeros(len(walks[0])), rides[4]])  # of the line boarded, on boarding arcs
+        if np.isnan(self.amount[self.kind == RIDE]).any():
+            raise ValueError("line_stops: a time_to_next_min is missing before a line's last stop")
+        self.riding_minutes = np.where(self.kind == RIDE, self.amount, 0.0)
+        self.graph = _core.Graph(self.n_nodes, _indices(self.arc_from), _indices(self.arc_to), bytes([1]) * self.n_nodes)
+        self._kept = OrderedDict()  # (the arcs' costs, k) -> {pair of zone nodes: its routes}, the last few
 
-        # The least walks, in minutes, between the zones' nodes and the stops' nodes and among the stops' nodes.
-        at_nodes = np.unique(stop_node)
-        column = np.searchsorted(at_nodes, stop_node)
-        if n_stops > 0 and n_zones > 0:
-            to_stop = walk.costs(minutes, self.zone_nodes, at_nodes)[0][:, column] + gap
-            from_stop = walk.costs(minutes, at_nodes, self.zone_nodes)[0][column, :] + gap[:, None]
+    def _walk_arcs(self, network, stops):
+        """The arcs that are walks, as arrays (from, to, kind, minutes): from each zone's start to each stop's
+        first platform, from each stop's point of alighting to each zone's end and to each other stop's later
+        platform, wherever the walk network joins them."""
+        walk = mode_graph(network, "walk")
+        minutes = costs.free_flow_min(network, "walk")
+        gap = stops["gap_m"].to_numpy(dtype=float) / 1000.0 / network.walk_speed * 60.0
+        n_zones, n_stops, stop_node = self.n_zone_nodes, self.n_stops, self.stop_node
+        to_stop, from_stop = np.full((n_zones, n_stops), np.inf), np.full((n_stops, n_zones), np.inf)
+        between = np.full((n_stops, n_stops), np.inf)
+        if n_stops > 0:
+            at_nodes = np.unique(stop_node)
+            column = np.searchsorted(at_nodes, stop_node)
             between = walk.costs(minutes, at_nodes, at_nodes)[0][np.ix_(column, column)] + gap[:, None] + gap
-            np.fill_diagonal(between, np.inf)  # at the same stop nothing is walked: the arc of staying
-        else:
-            to_stop, from_stop, between = np.empty((n_zones, n_stops)), np.empty((n_stops, n_zones)), np.empty((n_stops, n_stops))
+            np.fill_diagonal(between, np.inf)  # a stop to itself is no walk
+            if n_zones > 0:
+                to_stop = walk.costs(minutes, self.zone_nodes, at_nodes)[0][:, column] + gap
+                from_stop = walk.costs(minutes, at_nodes, self.zone_nodes)[0][column, :] + gap[:, None]
+        # A stop that stands on a centroid is walked to and from only at that node itself.
+        on_centroid = ~network._nodes["through"].to_numpy()[stop_node]
+        elsewhere = self.zone_nodes[:, None] != stop_node[None, :]
+        to_stop[elsewhere & on_centroid[None, :]] = np.inf
+        from_stop[elsewhere.T & on_centroid[:, None]] = np.inf
+        between[(stop_node[:, None] != stop_node[None, :]) & (on_centroid[:, None] | on_centroid[None, :])] = np.inf
         zone, stop = np.nonzero(np.isfinite(to_stop))
-        parts = [(zone, first[stop], np.full(len(zone), ACCESS), to_stop[zone, stop])]
+        parts = [(zone, self.first[stop], np.full(len(zone), ACCESS), to_stop[zone, stop])]
         stop, zone = np.nonzero(np.isfinite(from_stop))
-        parts.append((alighted[stop], n_zones + zone, np.full(len(zone), EGRESS), from_stop[stop, zone]))
+        parts.append((self.alighted[stop], n_zones + zone, np.full(len(zone), EGRESS), from_stop[stop, zone]))
         stop, other = np.nonzero(np.isfinite(between))
-        parts.append((alighted[stop], again[other], np.full(len(stop), TRANSFER), between[stop, other]))
+        parts.append((self.alighted[stop], self.again[other], np.full(len(stop), TRANSFER), between[stop, other]))
+        return tuple(np.concatenate([part[i] for part in parts]) for i in range(4))
 
-        # The lines: per call a node of arrival and a node of departure, as in the layered graph of the strategies.
-        arc_from, arc_to, kind, amount, headway_of = [], [], [], [], []
-        n_walks = sum(len(part[0]) for part in parts)
+    def _line_arcs(self, transit, first_arc):
+        """The arcs of the lines, as arrays (from, to, kind, minutes or fare, headway), numbered from
+        `first_arc`. Also set here: the nodes' number, and for the lines table and the routes' text which arcs
+        board, leave and ride which call (`board_arcs`, `alight_arcs`, `ride_arcs`: rows of arc and call) and
+        which stop a route is at after each arc (`stop_reached`, -1 where the arc reaches no new stop)."""
+        stops, lines, calls = transit._stops, transit._lines, transit._line_stops
+        arc_from, arc_to, kind, amount, headway_of, reached = [], [], [], [], [], []
 
-        def add(a, b, arc_kind, quantity=0.0, headway=0.0):
+        def add(a, b, arc_kind, quantity=0.0, headway=0.0, stop=-1):
             arc_from.append(int(a))
             arc_to.append(int(b))
             kind.append(arc_kind)
             amount.append(float(quantity))
             headway_of.append(float(headway))
-            return n_walks + len(kind) - 1
+            reached.append(int(stop))
+            return first_arc + len(kind) - 1
 
-        stop_index = pd.Series(np.arange(n_stops), index=stops["stop_id"].to_numpy())
+        stop_index = pd.Series(np.arange(self.n_stops), index=stops["stop_id"].to_numpy())
         headway = lines.set_index("line_id")["headway_min"]
         fare = lines.set_index("line_id")["fare_eur"]
-        line_node = 2 * n_zones + 3 * n_stops
-        boards, alights, rides, row = [], [], [], 0  # each (arc, the row of its call)
-        arriving = [[] for _ in range(n_stops)]  # per stop: (node of arrival, line, row) of the calls one can leave
-        leaving = [[] for _ in range(n_stops)]  # per stop: (node of departure, line, row) of the calls one can board
+        node = 2 * self.n_zone_nodes + 3 * self.n_stops
+        boards, alights, rides, row = [], [], [], 0
+        arriving = [[] for _ in range(self.n_stops)]  # per stop: (node of arrival, row) of the calls one can leave
+        leaving = [[] for _ in range(self.n_stops)]  # per stop: (node of departure, line, row) of those one can board
         for line_id, its in calls.groupby("line_id", sort=False):
             count = len(its)
-            arrives = line_node + 2 * np.arange(count)
+            arrives = node + 2 * np.arange(count)
             leaves = arrives + 1
-            line_node += 2 * count
+            node += 2 * count
             at = stop_index.reindex(its["stop_id"]).to_numpy()
             ride_minutes = its["time_to_next_min"].to_numpy(dtype=float)
             for position in range(count):
+                stop, call = at[position], row + position
                 if position < count - 1:
-                    boards.append((add(first[at[position]], leaves[position], BOARD_FIRST, fare[line_id], headway[line_id]), row + position))
-                    boards.append((add(again[at[position]], leaves[position], BOARD_AGAIN, fare[line_id], headway[line_id]), row + position))
-                    rides.append((add(leaves[position], arrives[position + 1], RIDE, ride_minutes[position]), row + position))
-                    leaving[at[position]].append((leaves[position], line_id, row + position))
+                    boards.append((add(self.first[stop], leaves[position], BOARD_FIRST, fare[line_id], headway[line_id], stop), call))
+                    boards.append((add(self.again[stop], leaves[position], BOARD_AGAIN, fare[line_id], headway[line_id], stop), call))
+                    rides.append((add(leaves[position], arrives[position + 1], RIDE, ride_minutes[position], stop=at[position + 1]), call))
+                    leaving[stop].append((leaves[position], line_id, call))
                 if position > 0:
-                    alights.append((add(arrives[position], alighted[at[position]], ALIGHT), row + position))
-                    arriving[at[position]].append((arrives[position], line_id, row + position))
+                    alights.append((add(arrives[position], self.alighted[stop], ALIGHT), call))
+                    arriving[stop].append((arrives[position], call))
                     if position < count - 1:
                         add(arrives[position], leaves[position], ON_BOARD)
             row += count
-        # A change at one stop, from a line to another line: one arc, counted as an alighting and as a boarding.
-        for stop in range(n_stops):
-            for from_node, from_line, from_row in arriving[stop]:
-                for to_node, to_line, to_row in leaving[stop]:
-                    if to_line != from_line:
+        # A change at one stop, from one call to another call (of another line, or of the same line where it is
+        # at the stop twice): one arc, counted as an alighting and as a boarding. The stop is not reached anew.
+        for stop in range(self.n_stops):
+            for from_node, from_call in arriving[stop]:
+                for to_node, to_line, to_call in leaving[stop]:
+                    if to_call != from_call:  # staying on board is no change
                         arc = add(from_node, to_node, CHANGE, fare[to_line], headway[to_line])
-                        alights.append((arc, from_row))
-                        boards.append((arc, to_row))
+                        alights.append((arc, from_call))
+                        boards.append((arc, to_call))
+        self.n_nodes = int(node)
         self.calls = calls[["line_id", "sequence", "stop_id"]].reset_index(drop=True)
         self.board_arcs, self.alight_arcs = np.array(boards, dtype=int).reshape(-1, 2), np.array(alights, dtype=int).reshape(-1, 2)
         self.ride_arcs = np.array(rides, dtype=int).reshape(-1, 2)
-        self.n_nodes = int(line_node)
-        self.arc_from = np.concatenate([*(part[0] for part in parts), np.array(arc_from, dtype=int)]).astype(int)
-        self.arc_to = np.concatenate([*(part[1] for part in parts), np.array(arc_to, dtype=int)]).astype(int)
-        self.kind = np.concatenate([*(part[2] for part in parts), np.array(kind, dtype=int)]).astype(int)
-        self.amount = np.concatenate([*(part[3] for part in parts), np.array(amount, dtype=float)])
-        self.headway = np.concatenate([np.zeros(n_walks), np.array(headway_of, dtype=float)])
-        if np.isnan(self.amount[self.kind == RIDE]).any():
-            raise ValueError("line_stops: a time_to_next_min is missing before a line's last stop")
-        self.riding_minutes = np.where(self.kind == RIDE, self.amount, 0.0)
-        self.graph = _core.Graph(self.n_nodes, _indices(self.arc_from), _indices(self.arc_to), bytes([1]) * self.n_nodes)
-        self._kept = {}  # (the arcs' costs, k) -> {pair of zone nodes: its routes}
+        self.stop_reached = np.concatenate([np.full(first_arc, -1), np.array(reached, dtype=int)]).astype(int)
+        return np.array(arc_from, dtype=int), np.array(arc_to, dtype=int), np.array(kind, dtype=int), np.array(amount), np.array(headway_of)
 
     def costs_of(self, classes, class_id, wait_factor):
         """A class's cost of every arc: each part of a journey times the class's coefficient for it. A boarding
@@ -182,21 +211,48 @@ class StopGraph:
         cost[later] += c["transit_transfers"] + wait_factor * c["transit_transfer_wait_min"] * self.headway[later]
         return cost
 
+    def at_a_stop_twice(self, routes):
+        """For each route (a list of arcs), whether it is at one stop twice: boards there, or calls there on
+        board, a second time. A change at a stop reaches no stop anew."""
+        twice = np.zeros(len(routes), dtype=bool)
+        for number, arcs in enumerate(routes):
+            reached = self.stop_reached[arcs]
+            reached = reached[reached >= 0]
+            twice[number] = len(np.unique(reached)) < len(reached)
+        return twice
+
     def routes(self, cost, origin_nodes, destination_nodes, k, threads=0):
-        """The `k` cheapest loopless routes of each pair of zone nodes at the arcs' costs `cost`, as a `RouteSet`
-        whose lengths are riding minutes. Found once per cost and `k`, and kept."""
-        kept = self._kept.setdefault((cost.tobytes(), int(k)), {})
+        """The `k` cheapest routes of each pair of zone nodes at the arcs' costs `cost`, as a `RouteSet` whose
+        lengths are riding minutes; a pair with fewer routes has those it has.
+
+        A route is never at one stop twice: riding past a stop and coming back to it is no route. The kernel
+        gives the cheapest loopless paths of the graph, in which a stop is several nodes, so paths that are at a
+        stop twice are among them. They are asked for in growing numbers (k, 2 k, 4 k, ...) and those paths are
+        left out, until a pair has its k routes or no path is left (at 64 k the search stops with what it has).
+        The routes found are kept, for the last few costs and `k`.
+        """
+        key = (hashlib.blake2b(cost.tobytes(), digest_size=16).digest(), int(k))
+        kept = self._kept.setdefault(key, {})
+        self._kept.move_to_end(key)
+        while len(self._kept) > KEPT_COSTS:
+            self._kept.popitem(last=False)
         pairs = list(zip(np.asarray(origin_nodes, dtype=int).tolist(), np.asarray(destination_nodes, dtype=int).tolist()))
-        missing = sorted({pair for pair in pairs if pair not in kept})
-        if missing:
+        missing, asked = sorted({pair for pair in pairs if pair not in kept}), int(k)
+        while missing:
             starts = np.searchsorted(self.zone_nodes, [o for o, _ in missing])
             ends = self.n_zone_nodes + np.searchsorted(self.zone_nodes, [d for _, d in missing])
-            per_pair, _, per_route, arcs = _core.shortest_routes(self.graph, _values(cost), _indices(starts), _indices(ends), int(k), thread_count(threads))
+            per_pair, _, per_route, arcs = _core.shortest_routes(self.graph, _values(cost), _indices(starts), _indices(ends), asked, thread_count(threads))
             per_pair, per_route = np.frombuffer(per_pair, "<u4").astype(int), np.frombuffer(per_route, "<u4").astype(int)
             found = np.split(np.frombuffer(arcs, "<u4").astype(int), np.cumsum(per_route)[:-1]) if len(per_route) else []
-            last = np.cumsum(per_pair)
+            last, again = np.cumsum(per_pair), []
             for pair, start, end in zip(missing, last - per_pair, last):
-                kept[pair] = found[start:end]
+                paths = found[start:end]
+                good = [path for path, twice in zip(paths, self.at_a_stop_twice(paths)) if not twice]
+                if len(good) >= k or len(paths) < asked or asked >= SEARCH_LIMIT * k:
+                    kept[pair] = good[:k]
+                else:
+                    again.append(pair)
+            missing, asked = again, 2 * asked
         return RouteSet(len(self.kind), [kept[pair] for pair in pairs], self.riding_minutes)
 
     def per_call(self, volume):
@@ -209,7 +265,7 @@ class StopGraph:
 
     def legs_of(self, routes):
         """Each route of a `RouteSet` as text: each ride as `line:stop boarded>stop left`, the rides joined by
-        `;`."""
+        `;` (the ids as they are written in the tables)."""
         boarded, left = np.full(len(self.kind), -1), np.full(len(self.kind), -1)
         boarded[self.board_arcs[:, 0]], left[self.alight_arcs[:, 0]] = self.board_arcs[:, 1], self.alight_arcs[:, 1]
         line, stop = self.calls["line_id"].to_numpy(), self.calls["stop_id"].to_numpy()
@@ -289,5 +345,7 @@ def routes_table(graph, found):
                 }
             )
         )
-    columns = ["origin", "destination", "class_id", "mode", "route", "legs", "in_vehicle_min", "cost", "path_size", "probability", "flow"]
-    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
+    kinds = {"origin": "str", "destination": "str", "class_id": "str", "mode": "str", "route": "int64", "legs": "str"}
+    kinds.update(dict.fromkeys(["in_vehicle_min", "cost", "path_size", "probability", "flow"], "float64"))
+    empty = pd.DataFrame({name: pd.Series(dtype=kind) for name, kind in kinds.items()})
+    return pd.concat(parts, ignore_index=True).astype(kinds) if parts else empty

@@ -56,8 +56,8 @@ class Classes:
     """The classes of travellers, each with its coefficients, its car equivalent and its barred links.
 
     `Classes()` is one class, `everyone`, time-only. `Classes({"<class_id>": {...}, ...})` takes per class
-    `coefficients` (a dict of the names of `COEFFICIENTS` or `<mode>.<link column>`; a name not given is 0; none
-    given at all: time-only), `car_equivalent` (default 1: a vehicle of the class counts as this many cars) and
+    `coefficients` (a dict of the names of `COEFFICIENTS` or `<mode>.<link column>`; a name not given is 0, but
+    for `transit_ln_path_size`, which is -1; none given at all: time-only), `car_equivalent` (default 1: a vehicle of the class counts as this many cars) and
     `barred` (the name of a true/false link column: the links the class may not use).
     """
 
@@ -90,7 +90,8 @@ class Classes:
         return class_id in self._classes
 
     def __getitem__(self, class_id):
-        """One class as a dict: `coefficients` (every name, 0 when not given), `car_equivalent`, `barred`."""
+        """One class as a dict: `coefficients` (every name, with its default when not given), `car_equivalent`,
+        `barred`."""
         return copy.deepcopy(self._classes[class_id])
 
     @property

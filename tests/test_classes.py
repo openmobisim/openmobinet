@@ -54,7 +54,7 @@ def test_a_class_without_coefficients_is_time_only():
     assert all(coefficients[name] == 0.0 for name in set(COEFFICIENTS) - set(TIMES) - {"transit_ln_path_size"})
 
 
-def test_a_coefficient_not_given_is_zero():
+def test_a_coefficient_not_given_is_zero_but_for_the_path_size_of_transit_routes():
     coefficients = omn.Classes({"rich": {"coefficients": {"money_eur": 0.2}}})["rich"]["coefficients"]
     assert coefficients["money_eur"] == 0.2
     assert all(coefficients[name] == 0.0 for name in COEFFICIENTS if name not in ("money_eur", "transit_ln_path_size"))

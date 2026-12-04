@@ -493,14 +493,14 @@ def test_write_case_then_read_case_gives_the_lines_back(tmp_path):
 def test_the_limit_on_a_stops_distance_is_written_with_a_case_and_read_back(tmp_path):
     case = omn.case("dotnet")
     tables_of = (case.transit.lines, case.transit.line_stops, case.transit.stops.drop(columns=["node_id", "gap_m"]))
-    case.transit = omn.Transit.from_tables(*tables_of, case.network, stop_walk_max=300.0)
+    case.transit = omn.Transit.from_tables(*tables_of, case.network, stop_gap_max=300.0)
     omn.write_case(case, tmp_path / "dotnet")
-    assert omn.read_case(tmp_path / "dotnet").transit.stop_walk_max == 300.0
+    assert omn.read_case(tmp_path / "dotnet").transit.stop_gap_max == 300.0
 
 
 def test_the_limit_on_a_stops_distance_is_not_among_a_read_cases_run_settings(tmp_path):
     omn.write_case(omn.case("dotnet"), tmp_path / "dotnet")
-    assert "stop_walk_max" not in omn.read_case(tmp_path / "dotnet").settings
+    assert "stop_gap_max" not in omn.read_case(tmp_path / "dotnet").settings
 
 
 @pytest.mark.parametrize("name", NAMES)

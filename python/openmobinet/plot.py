@@ -232,6 +232,8 @@ def routes(network, routes, ax=None):
     one colour per route."""
     import matplotlib as mpl
 
+    if "links" not in routes.columns:
+        raise ValueError("plot: this routes table has no column 'links' (a transit route is rides, not links of the network): it cannot be drawn here")
     ax = _network(network, ax=ax, connectors=False)
     row_of = pd.Series(np.arange(len(network._links)), index=network._links["link_id"].to_numpy())
     for i, (_, route) in enumerate(routes.iterrows()):
