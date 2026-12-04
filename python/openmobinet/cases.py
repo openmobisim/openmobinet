@@ -3,8 +3,9 @@
 A case folder holds `nodes.parquet`, `links.parquet`, `zones.parquet`, `demand.parquet` and `case.toml`. The file
 `case.toml` holds `format = 1`, `name`, `[parameters]` (the network's `bike_speed` and `walk_speed`, and any run
 setting the case fixes), one `[classes."<class_id>"]` table per class with its `coefficients`, and `[source]`, a
-sentence per table saying where it comes from. A folder may also hold `zone_points.parquet` (the zone of each point
-where trips of the case's source start or end; read by no model) and other files, such as its licence.
+sentence per table saying where it comes from. A folder may also hold the transit lines (`stops.parquet`,
+`lines.parquet` and `line_stops.parquet`, the three together), `zone_points.parquet` (the zone of each point where
+trips of the case's source start or end; read by no model) and other files, such as its licence.
 
 The package holds two built-in cases, `dotnet` and `delft`, read by `case(name)`.
 """
@@ -25,6 +26,10 @@ from openmobinet.network import Network
 
 FORMAT = 1
 NETWORK_PARAMETERS = ("bike_speed", "walk_speed")
+#: The parameters of `case.toml` that the case's transit lines take.
+TRANSIT_PARAMETERS = ("stop_walk_max",)
+#: The three tables of a case's transit lines, as `Transit.from_tables` takes them.
+TRANSIT_TABLES = ("lines", "line_stops", "stops")
 #: The folder of the built-in cases, one folder per case.
 BUILT_IN = Path(__file__).parent / "data" / "cases"
 
@@ -33,7 +38,7 @@ class Case:
     """A network with its demand and classes.
 
     `name` is the case's name; `network` a `Network`; `demand` a `Demand` on that network; `classes` a `Classes`
-    (default: one time-only class, `everyone`); `transit` the transit lines (none yet); `settings` a dict of the
+    (default: one time-only class, `everyone`); `transit` the transit lines (a `Transit`, or None); `settings` a dict of the
     run settings the case fixes; `source` a dict with a sentence per table saying where it comes from;
     `zone_points` a table (`lon_deg`, `lat_deg`, `zone_id`, `trip_ends`) of the points where the trips of the
     case's source start or end, each with its zone, or None. `warnings` adds up the network's and the demand's,
@@ -63,7 +68,7 @@ class Case:
 
 
 def case(name):
-    """A built-in case: `dotnet` (a synthetic city) or `delft` (the city of Delft, without its transit lines yet).
+    """A built-in case: `dotnet` (a synthetic city) or `delft` (the city of Delft), each with its transit lines.
 
     Each is made from the openmobisim example case of the same name (Zenodo, doi:10.5281/zenodo.24585967), its
     trip-end points grouped into at most 50 zones; its sources and licences are in `case.source` and in the file
@@ -76,8 +81,8 @@ def case(name):
 
 
 def read_case(folder):
-    """The case stored in `folder`: its four Parquet tables and `case.toml`, and `zone_points.parquet` when there
-    is one. Other files of the folder are not read."""
+    """The case stored in `folder`: its four Parquet tables and `case.toml`, its transit lines when the folder
+    holds their three tables, and `zone_points.parquet` when there is one. Other files of the folder are not read."""
     folder = Path(folder)
     with open(folder / "case.toml", "rb") as file:
         document = tomllib.load(file)
@@ -92,12 +97,18 @@ def read_case(folder):
     classes = Classes(document["classes"]) if "classes" in document else Classes()
     name = document.get("name", folder.name)
     points = pd.read_parquet(folder / "zone_points.parquet") if (folder / "zone_points.parquet").is_file() else None
-    return Case(name, network, demand, classes, None, settings, document.get("source", {}), points)
+    from openmobinet.transit import Transit  # here, not above: the results' module, which transit needs, reads this one
+
+    transit = None
+    if all((folder / f"{table}.parquet").is_file() for table in TRANSIT_TABLES):
+        limits = {name: settings.pop(name) for name in TRANSIT_PARAMETERS if name in settings}
+        transit = Transit.from_tables(*(folder / f"{table}.parquet" for table in TRANSIT_TABLES), network, **limits)
+    return Case(name, network, demand, classes, transit, settings, document.get("source", {}), points)
 
 
 def write_case(case, folder):
     """Write `case` into `folder` (made when missing): its four tables as Parquet files and `case.toml`, and its
-    `zone_points` when it has them."""
+    `zone_points` and its transit lines when it has them (of the lines, the stops joined to the network)."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     case.network.nodes.to_parquet(folder / "nodes.parquet", index=False)
@@ -106,10 +117,16 @@ def write_case(case, folder):
     case.demand.table.to_parquet(folder / "demand.parquet", index=False)
     if case.zone_points is not None:
         case.zone_points.to_parquet(folder / "zone_points.parquet", index=False)
+    if case.transit is not None:
+        case.transit.lines.to_parquet(folder / "lines.parquet", index=False)
+        case.transit.line_stops.to_parquet(folder / "line_stops.parquet", index=False)
+        # A stop's node and the gap to it are found again when the case is read.
+        case.transit.stops.drop(columns=["node_id", "gap_m"]).to_parquet(folder / "stops.parquet", index=False)
+    limits = {} if case.transit is None else {"stop_walk_max": case.transit.stop_walk_max}
     document = {
         "format": FORMAT,
         "name": case.name,
-        "parameters": {**case.network.parameters, **case.settings},
+        "parameters": {**case.network.parameters, **limits, **case.settings},
         "classes": case.classes.to_dict(),
         "source": case.source,
     }

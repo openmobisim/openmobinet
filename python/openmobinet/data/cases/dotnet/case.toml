@@ -85,3 +85,4 @@ zones = "The trip-end points of the published trips are grouped into at most 50 
 zone_points = "The trip-end points of the published trips, each with its zone and its trip ends."
 demand = "DOTNET is a synthetic city: its network, timetable (`gtfs.zip`), trips and settings were made for this record. CC BY 4.0. The published trips, all departing within one hour, counted per origin zone, destination zone, class and set of modes."
 classes = "DOTNET is a synthetic city: its network, timetable (`gtfs.zip`), trips and settings were made for this record. CC BY 4.0. The coefficients and speeds of the published run.toml."
+transit = "DOTNET is a synthetic city: its network, timetable (`gtfs.zip`), trips and settings were made for this record. CC BY 4.0. One line per route and sequence of stops of the published timetable, its headway the 120 minutes of the run's window divided by its departures from its first stop in them; a sequence without one is left out."

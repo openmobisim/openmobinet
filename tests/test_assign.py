@@ -238,7 +238,7 @@ def test_given_link_times_replace_the_free_flow_times_in_a_skim():
     assert skims.loc[("B", "A"), "cost"] == pytest.approx(3.2, rel=1e-12)
 
 
-def tolled():
+def tolled(mode="car"):
     """Two routes from p to q. Route 1: one link, 10 min, 4 000 m, toll 3 euros. Route 2: two links by r, 6 + 6 min,
     2 500 + 2 500 m, no toll."""
     nodes = pd.DataFrame({"node_id": ["p", "q", "r"], "x_m": [0.0, 4000.0, 2000.0], "y_m": [0.0, 0.0, 1500.0]})
@@ -247,8 +247,8 @@ def tolled():
             "link_id": ["direct", "first", "second"],
             "upstream": ["p", "p", "r"],
             "downstream": ["q", "r", "q"],
-            "modes": "car",
-            "car_time_min": [10.0, 6.0, 6.0],
+            "modes": mode,
+            f"{mode}_time_min": [10.0, 6.0, 6.0],
             "length_m": [4000.0, 2500.0, 2500.0],
             "toll_eur": [3.0, 0.0, 0.0],
         }
@@ -269,6 +269,35 @@ def test_a_time_only_class_takes_the_tolled_link_when_it_is_the_fastest():
     # Time-only: the direct link, 10 min against 12, 4 000 m.
     row = omn.skim(tolled(), mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
     assert row[["cost", "time_min", "length_m"]].tolist() == pytest.approx([10.0, 10.0, 4000.0], rel=1e-12)
+
+
+def test_a_classs_own_coefficient_on_the_toll_replaces_its_money_coefficient():
+    # 0.1 per minute, 0.5 per euro of money, and the class's own 0.02 per euro of toll. The toll of 3 euros is priced
+    # once, by the class's own coefficient: route 1 costs 1.0 + 0.06 = 1.06, below route 2's 1.2. Priced by both it
+    # would cost 2.56 and route 2 would be taken.
+    classes = omn.Classes({"payer": {"coefficients": {"car_drive_min": 0.1, "money_eur": 0.5, "car.toll_eur": 0.02}}})
+    row = omn.skim(tolled(), classes, mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
+    assert row[["cost", "time_min", "toll_eur"]].tolist() == pytest.approx([1.06, 10.0, 3.0], rel=1e-12)
+
+
+def test_a_toll_is_the_cars_and_a_walker_does_not_pay_it():
+    # The same links for walkers, 0.1 per minute and 0.5 per euro: the toll is not theirs, so the direct link at
+    # 10 min costs 1.0, below 1.2. Were the toll priced, 2.5 would send them round.
+    classes = omn.Classes({"payer": {"coefficients": {"walk_min": 0.1, "money_eur": 0.5}}})
+    row = omn.skim(tolled("walk"), classes, mode="walk").set_index(["origin", "destination"]).loc[("P", "Q")]
+    assert row[["cost", "time_min"]].tolist() == pytest.approx([1.0, 10.0], rel=1e-12)
+
+
+def test_a_cyclist_does_not_pay_the_toll_either():
+    # The same links for bikes, 0.1 per minute and 0.5 per euro: the direct link at 10 min costs 1.0.
+    classes = omn.Classes({"payer": {"coefficients": {"bike_ride_min": 0.1, "money_eur": 0.5}}})
+    row = omn.skim(tolled("bike"), classes, mode="bike").set_index(["origin", "destination"]).loc[("P", "Q")]
+    assert row[["cost", "time_min"]].tolist() == pytest.approx([1.0, 10.0], rel=1e-12)
+
+
+def test_a_walkers_skim_does_not_list_the_toll_it_does_not_pay():
+    classes = omn.Classes({"payer": {"coefficients": {"walk_min": 0.1, "money_eur": 0.5}}})
+    assert "toll_eur" not in omn.skim(tolled("walk"), classes, mode="walk").columns
 
 
 def test_the_cost_of_a_pair_holds_the_modes_constant():

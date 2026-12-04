@@ -14,3 +14,10 @@ Research Centre; CC BY 4.0, © European Union, 1995–2026) and Rijkswaterstaat'
 Each row: `trip_id`, the origin's and destination's longitude and latitude (`origin_lon_deg`, `origin_lat_deg`,
 `destination_lon_deg`, `destination_lat_deg`, degrees), `departure_s` (seconds after midnight), `class_id` and
 `modes` (the modes the traveller may use, separated by `;`). The tests recount the built-in cases' demand from them.
+
+# The published timetables of the two built-in cases
+
+Source: the same record, each case's `gtfs.zip`, copied unchanged: `dotnet_gtfs.zip` (synthetic, made for that
+record; CC BY 4.0) and `delft_gtfs.zip` (the Dutch national GTFS feed, published by OVapi from the NDOV data of the
+Dutch transit agencies, which do not endorse this use; CC0 1.0), each for one service day. The tests recount the
+built-in cases' lines from them: the departures of each route and sequence of stops between 07:30 and 09:30.
