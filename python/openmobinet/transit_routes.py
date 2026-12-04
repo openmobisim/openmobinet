@@ -1,8 +1,8 @@
 """Transit routes and the logit among them: the second way to assign transit (`routes = "logit"`).
 
 A route is a sequence of boardings and alightings: which line is boarded at which stop and left at which. It is
-never at one stop twice: riding past a stop and coming back to it by another ride is no route (staying on board
-while a line runs a loop of its own is one ride). Every walk of a route is taken at
+never at one stop twice: riding past a stop and coming back to it by another ride is no route. Staying on board
+while a line runs a loop of its own is one ride, and the stops inside the loop are then not counted. Every walk of a route is taken at
 its least time: from the zone to the first stop, from a stop to the next line's stop,
 from the last stop to the zone. Each line is waited for on its own, for `wait_factor` times its headway. The cost of
 a route is the sum of its parts, each at the class's coefficient for it, as under optimal strategies.
@@ -72,8 +72,8 @@ class StopGraph:
         node of departure -> next node of arrival        the riding minutes
         node of arrival -> point of alighting            nothing
         node of arrival -> node of departure             nothing (staying on board)
-        node of arrival -> node of departure of the      staying on board round a loop: where the line is back
-            line's next call at the same stop            at the stop, the riding minutes of the loop
+        node of arrival -> node of departure of a        staying on board round a loop: where the line is back
+            later call of the line at the same stop      at the stop, the riding minutes of the loop
         node of arrival -> node of departure of another  a change at the stop: the fare and the wait of the
             call at the same stop                        call boarded, and the transfer
 
@@ -186,10 +186,11 @@ class StopGraph:
                         add(arrives[position], leaves[position], ON_BOARD)
                         # Where the line is back at this stop at a later call that goes on: staying on board
                         # round the loop, one arc that reaches no stop anew (the rider never left the vehicle).
-                        back = next((later for later in range(position + 1, count - 1) if at[later] == stop), None)
-                        if back is not None:
-                            loop = add(arrives[position], leaves[back], RIDE, ride_minutes[position:back].sum())
-                            rides.extend((loop, row + segment) for segment in range(position, back))
+                        # It starts where the vehicle arrives: who boards here boards the later call instead.
+                        for back in range(position + 1, count - 1):
+                            if at[back] == stop:
+                                loop = add(arrives[position], leaves[back], RIDE, ride_minutes[position:back].sum())
+                                rides.extend((loop, row + segment) for segment in range(position, back))
             row += count
         # A change at one stop, from one call to another call (of another line, or of the same line where it is
         # at the stop twice): one arc, counted as an alighting and as a boarding. The stop is not reached anew.

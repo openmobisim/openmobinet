@@ -21,9 +21,13 @@
 //! reaches, and a route reaches no group twice. That rule cannot be put on Yen's deviations, so
 //! the routes are found by growing ways from the origin, cheapest bound first (cost so far + the
 //! backward tree's cost on to the destination), never by an arc whose group the way has reached:
-//! the ways that arrive come out cheapest first.
+//! the ways that arrive come out cheapest first. Of the ways that stand at one node having
+//! reached the same groups, only the k cheapest grow on: what such ways can still do is the same,
+//! so the others cannot be part of the k cheapest routes. (For that the graph must be such that
+//! the nodes a way has passed matter only through the groups it has reached, as in a graph of
+//! stops; a node is still never passed twice.)
 
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use crate::graph::Graph;
 use crate::trees::{BLOCK, Direction, Label, Tree, check_costs, check_pairs};
@@ -224,8 +228,11 @@ fn k_routes(
 /// An arc that reaches no group.
 pub const NO_GROUP: u32 = u32::MAX;
 
+/// No way before (the origin's way), or no arc (the arc the origin's way came by).
+const NONE: u32 = u32::MAX;
+
 /// A way from the origin that may still grow: the node it stands at, its cost so far, the arc it
-/// came by and the way it grew from (its index among the ways; the origin's way has none).
+/// came by and the way it grew from (its index among the ways; `NONE` for the origin's way).
 struct Way {
     node: u32,
     cost: f64,
@@ -262,6 +269,10 @@ impl Eq for Waiting {}
 
 /// The at most `k` cheapest routes from `origin` to `destination` that pass no node twice and
 /// reach no group twice, cheapest first, with their costs.
+///
+/// The list of ways only grows while the pair is searched. It stays small because at most `k`
+/// ways grow on from one node with one set of groups reached: the ways come off the heap cheapest
+/// first there (they share the cost to go), so the first `k` are the cheapest.
 fn k_distinct(
     graph: &Graph,
     cost: &[f64],
@@ -271,12 +282,13 @@ fn k_distinct(
     destination: u32,
     k: usize,
 ) -> Vec<(f64, Vec<u32>)> {
-    let mut found: Vec<Candidate> = Vec::new();
+    let mut found: Vec<(f64, Vec<u32>)> = Vec::new();
     if origin == destination || k == 0 || to_go[origin as usize].is_infinite() {
-        return Vec::new();
+        return found;
     }
-    let mut ways = vec![Way { node: origin, cost: 0.0, arc: NO_GROUP, before: NO_GROUP }];
+    let mut ways = vec![Way { node: origin, cost: 0.0, arc: NONE, before: NONE }];
     let mut waiting = BinaryHeap::from([Waiting { bound: to_go[origin as usize], way: 0 }]);
+    let mut grown: HashMap<(u32, Vec<u32>), usize> = HashMap::new();
     let (mut nodes, mut groups, mut arcs) = (Vec::new(), Vec::new(), Vec::new());
     while let Some(next) = waiting.pop() {
         // The way's nodes, groups and arcs, read back to the origin.
@@ -284,10 +296,10 @@ fn k_distinct(
         groups.clear();
         arcs.clear();
         let mut at = next.way;
-        while at != NO_GROUP {
+        while at != NONE {
             let way = &ways[at as usize];
             nodes.push(way.node);
-            if way.before != NO_GROUP {
+            if way.before != NONE {
                 arcs.push(way.arc);
                 if arc_group[way.arc as usize] != NO_GROUP {
                     groups.push(arc_group[way.arc as usize]);
@@ -298,12 +310,18 @@ fn k_distinct(
         let (node, so_far) = (ways[next.way as usize].node, ways[next.way as usize].cost);
         if node == destination {
             arcs.reverse();
-            found.push(Candidate { cost: route_cost(cost, &arcs), arcs: arcs.clone(), shared: 0 });
+            found.push((route_cost(cost, &arcs), arcs.clone()));
             if found.len() == k {
                 break;
             }
             continue;
         }
+        groups.sort_unstable();
+        let already = grown.entry((node, groups.clone())).or_insert(0);
+        if *already == k {
+            continue; // k cheaper ways stand here having reached the same groups
+        }
+        *already += 1;
         for &arc in graph.out_arcs(node) {
             let onto = graph.to(arc);
             let closed = onto != destination && !graph.through(onto);
@@ -312,7 +330,7 @@ fn k_distinct(
                 || closed
                 || to_go[onto as usize].is_infinite()
                 || nodes.contains(&onto)
-                || (group != NO_GROUP && groups.contains(&group))
+                || (group != NO_GROUP && groups.binary_search(&group).is_ok())
             {
                 continue;
             }
@@ -324,8 +342,9 @@ fn k_distinct(
             waiting.push(Waiting { bound: cost_there + to_go[onto as usize], way: index });
         }
     }
-    found.sort_by(|a, b| b.cmp(a)); // cheapest first, ties by the smaller sequence of arcs
-    found.into_iter().map(|route| (route.cost, route.arcs)).collect()
+    // Cheapest first, ties by the smaller sequence of arcs.
+    found.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    found
 }
 
 /// The `k` cheapest loopless routes of each pair, cheapest first, ties by the smaller sequence of
@@ -586,6 +605,59 @@ mod tests {
         let cost = [1.0, 1.0, 1.0, 10.0, 10.0];
         let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 5], &[0], &[3], 3, 1).unwrap();
         assert_eq!(routes.cost, [11.0, 12.0]);
+    }
+
+    #[test]
+    fn the_cheapest_distinct_route_comes_first_when_fewer_are_asked_for() {
+        let (graph, cost) = diamond(vec![true; 4]);
+        let group = [7, NO_GROUP, NO_GROUP, NO_GROUP, 7];
+        let routes = distinct_routes(&graph, &cost, &group, &[0], &[3], 1, 1).unwrap();
+        assert_eq!(routes.cost, [5.0]);
+    }
+
+    #[test]
+    fn every_group_a_way_has_reached_is_remembered() {
+        // A line of nodes 0 to 4; the arcs reach the groups 7, 8, 9, 7. The one way reaches 7 twice,
+        // with two other groups in between: there is no route.
+        let graph = Graph::new(5, vec![0, 1, 2, 3], vec![1, 2, 3, 4], vec![true; 5]).unwrap();
+        let routes = distinct_routes(&graph, &[1.0; 4], &[7, 8, 9, 7], &[0], &[4], 3, 1).unwrap();
+        assert_eq!(routes.routes_per_pair, [0]);
+    }
+
+    #[test]
+    fn no_distinct_route_takes_an_arc_of_infinite_cost() {
+        let (graph, mut cost) = diamond(vec![true; 4]);
+        cost[2] = f64::INFINITY; // 1->2: the routes left are arcs 1, 4 (5) and arcs 0, 3 (8)
+        let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 5], &[0], &[3], 3, 1).unwrap();
+        assert_eq!(routes.cost, [5.0, 8.0]);
+    }
+
+    #[test]
+    fn distinct_routes_of_equal_cost_come_by_the_smaller_sequence_of_arcs() {
+        // Two arcs from 0 to 1 and one on to 2, all costing 1: the routes are arcs 0, 2 and 1, 2.
+        let graph = Graph::new(3, vec![0, 0, 1], vec![1, 1, 2], vec![true; 3]).unwrap();
+        let routes = distinct_routes(&graph, &[1.0; 3], &[NO_GROUP; 3], &[0], &[2], 2, 1).unwrap();
+        assert_eq!(routes.arcs, [0, 2, 1, 2]);
+    }
+
+    #[test]
+    fn a_long_corridor_of_groups_is_searched_without_growing_every_way() {
+        // Nodes 0 to 30 in a row, four arcs from each to the next (costs 1, 2, 3, 4), each reaching
+        // the next node's group: 4^30 ways lead from 0 to 30. The three cheapest: all at 1 (30),
+        // and one arc at 2 (31), by the first such arc first.
+        let (mut from, mut to, mut cost, mut group) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for node in 0..30_u32 {
+            for extra in 0..4_u32 {
+                from.push(node);
+                to.push(node + 1);
+                cost.push(1.0 + f64::from(extra));
+                group.push(node + 1);
+            }
+        }
+        let graph = Graph::new(31, from, to, vec![true; 31]).unwrap();
+        let routes = distinct_routes(&graph, &cost, &group, &[0], &[30], 3, 1).unwrap();
+        assert_eq!(routes.cost, [30.0, 31.0, 31.0]);
     }
 
     #[test]

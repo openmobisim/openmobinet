@@ -276,6 +276,34 @@ def test_the_riders_round_a_loop_are_counted_on_each_of_its_segments():
     assert lines["flow"].tolist() == [100.0, 100.0, 100.0, 100.0, 0.0]
 
 
+def test_staying_on_board_round_two_loops_at_one_stop_is_one_ride():
+    # Line L calls P, S, T, S, V, S, U with rides of 3, 1, 1, 1, 1 and 3 min: staying on board through S three
+    # times is 5 + 10 = 15 min.
+    assert cost(ring("PSTSVSU", (3.0, 1.0, 1.0, 1.0, 1.0, 3.0), "P", "U", routes="logit", max_routes=1)) == pytest.approx([15.0], rel=1e-12)
+
+
+def test_who_boards_where_a_loop_starts_boards_the_later_call():
+    # Line L calls S, T, S, U. From S to U there is one route, boarding the later call at S: boarding the first
+    # call and riding the loop would be the same vehicle, at S twice.
+    assert ring("STSU", (1.0, 1.0, 3.0), "S", "U", routes="logit").routes["legs"].tolist() == ["L:S>U"]
+
+
+def test_a_long_corridor_of_stops_is_searched_in_little_time_and_memory():
+    # Fourteen stops 5 km apart; four lines run out along them and one back, each every 10 min, 5 min a hop. O is
+    # at the first stop and D 400 m along the corridor. By hand: a line out one hop and 4.6 km back on foot
+    # (5 + 5 + 57.5 = 67.5 min, four lines); 5 km on foot to the second stop and the line back (62.5 + 5 + 5 + 5 =
+    # 77.5); a line out two hops and 9.6 km on foot (5 + 10 + 120 = 135). Coming back by another ride is no route.
+    points = {"n0": 0, "d": 400, **{f"n{i}": 5000 * i for i in range(1, 14)}}
+    order = sorted(points, key=points.get)
+    network = network_of(points, [(a, b, True) for a, b in zip(order, order[1:])], {"O": "n0", "D": "d"})
+    stops = [f"S{i}" for i in range(14)]
+    lines = {f"out{i}": (10.0, 0.0, stops, [5.0] * 13) for i in range(4)}
+    lines["back"] = (10.0, 0.0, stops[::-1], [5.0] * 13)
+    transit = transit_of(network, {f"S{i}": 5000 * i for i in range(14)}, lines)
+    costs = run(network, transit, ROW, routes="logit").routes["cost"].tolist()
+    assert costs == pytest.approx([67.5] * 4 + [77.5, 135.0], rel=1e-12)
+
+
 def test_six_routes_are_found_however_many_cheaper_ways_come_back_to_a_stop():
     # O on n1, D on n2 400 m away, stop S on n1; stop F on n3, 9 km from n1. Four lines run from S to F and four
     # back, each every 10 min in 10 min. Riding out and back (35 min, 16 ways and more) is at S twice. The eight
