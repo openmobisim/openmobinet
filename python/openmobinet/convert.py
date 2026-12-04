@@ -223,10 +223,13 @@ def _circle(count, lengths):
 
 
 def _tntp_trips(path):
-    """The demand table of a TNTP trips file: blocks `Origin o` followed by entries `d : trips;`."""
+    """The demand table of a TNTP trips file: blocks `Origin o` followed by entries `d : trips;`. Comment lines
+    (`~`) are left out: one may hold a colon, as `~ Date: June 15, 1999` does."""
     rows, origin = [], None
     text = Path(path).read_text(encoding="utf-8")
     for line in text.split("<END OF METADATA>")[-1].splitlines():
+        if line.lstrip().startswith("~"):
+            continue
         start = re.match(r"\s*Origin\s+(\S+)", line, flags=re.IGNORECASE)
         if start:
             origin = start.group(1)
