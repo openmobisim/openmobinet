@@ -11,8 +11,15 @@ from openmobinet import tables
 
 #: The coefficient on each mode's time on a link.
 TIME_COEFFICIENT = {"car": "car_drive_min", "bike": "bike_ride_min", "walk": "walk_min"}
-#: The link column a class pays its `money_eur` coefficient on, when the links table has it.
+#: The link column a class pays its `money_eur` coefficient on by car, when the links table has it.
 TOLL_COLUMN = "toll_eur"
+
+
+def pays_toll_by_money(network, classes, class_id, mode):
+    """Whether the class's `money_eur` prices the links' `toll_eur` for `mode`. A toll is priced once: by car only,
+    and not when the class gives its own coefficient `car.toll_eur`, which then prices the toll alone."""
+    one = classes[class_id]["coefficients"]
+    return mode == "car" and one["money_eur"] != 0.0 and TOLL_COLUMN in network._links.columns and f"car.{TOLL_COLUMN}" not in one
 
 
 def _column(links, name):
@@ -107,8 +114,9 @@ def time_integral(free_flow, flow, capacity, alpha, beta):
 
 def fixed_cost(network, classes, class_id, mode):
     """The part of a class's link cost that does not depend on time, for every link in table order: the sum over
-    the class's `<mode>.<column>` coefficients of coefficient times that column, plus `money_eur` times the column
-    `toll_eur` when the links have one. Infinite on a link the class is barred from. A missing attribute counts 0.
+    the class's `<mode>.<column>` coefficients of coefficient times that column, plus, by car, `money_eur` times
+    the column `toll_eur` (`pays_toll_by_money`). Infinite on a link the class is barred from. A missing attribute
+    counts 0.
     """
     links = network._links
     one = classes[class_id]
@@ -119,9 +127,8 @@ def fixed_cost(network, classes, class_id, mode):
             if column not in links.columns:
                 raise ValueError(f"classes: class '{class_id}' has the coefficient '{name}', and the links have no column '{column}'")
             cost += coefficient * np.nan_to_num(tables.as_number(links, "links", column).to_numpy(), nan=0.0)
-    money = one["coefficients"]["money_eur"]
-    if money != 0.0 and TOLL_COLUMN in links.columns:
-        cost += money * np.nan_to_num(_column(links, TOLL_COLUMN), nan=0.0)
+    if pays_toll_by_money(network, classes, class_id, mode):
+        cost += one["coefficients"]["money_eur"] * np.nan_to_num(_column(links, TOLL_COLUMN), nan=0.0)
     if one["barred"] is not None:
         if one["barred"] not in links.columns:
             raise ValueError(f"classes: class '{class_id}' is barred by the column '{one['barred']}', and the links have none")
@@ -160,9 +167,9 @@ def skim_column(column, taken):
 
 def attribute_columns(network, classes, class_id, mode):
     """The link columns that enter the class's cost for `mode` beside time: those of its `<mode>.<column>`
-    coefficients, then `toll_eur` when the class has a `money_eur` coefficient and the links have the column."""
+    coefficients, then `toll_eur` when the class's `money_eur` prices it (`pays_toll_by_money`)."""
     one = classes[class_id]["coefficients"]
     names = [name.partition(".")[2] for name, value in one.items() if name.startswith(f"{mode}.") and value != 0.0]
-    if one["money_eur"] != 0.0 and TOLL_COLUMN in network._links.columns and TOLL_COLUMN not in names:
+    if pays_toll_by_money(network, classes, class_id, mode):
         names.append(TOLL_COLUMN)
     return names
