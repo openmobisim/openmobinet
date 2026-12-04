@@ -77,6 +77,29 @@ def test_the_headway_is_the_windows_minutes_over_the_departures():
     assert made()[1]["headway_min"].tolist() == [30.0, 60.0, 60.0]
 
 
+def test_the_headway_follows_the_length_of_the_window():
+    # From 07:00 to 09:00, 120 min: two departures of 5:1 give 60 min.
+    _, lines, _, _ = timetable.make_lines(feed(), 25_200, 32_400)
+    assert lines.set_index("line_id").loc["5:1", "headway_min"] == 60.0
+
+
+def test_a_route_without_a_short_name_is_named_by_its_id():
+    # With the window open until 09:00, route R3 has its departure of 08:00.
+    _, lines, _, _ = timetable.make_lines(feed(), 25_200, 32_400)
+    assert lines["line_id"].tolist() == ["5:1", "5:2", "5:3", "R3:1"]
+
+
+def test_a_route_type_that_has_no_kind_is_other():
+    _, lines, _, _ = timetable.make_lines(feed(), 25_200, 32_400)
+    assert lines.set_index("line_id").loc["R3:1", "kind"] == "other"
+
+
+def test_a_date_on_which_a_service_is_taken_out_is_no_service_date():
+    taken_out = feed()
+    taken_out["calendar_dates"].append({"service_id": "s", "date": "20260102", "exception_type": "2"})
+    assert timetable.service_dates(taken_out) == {"20260101"}
+
+
 def test_the_riding_time_is_the_mean_to_the_next_departure_and_on_the_last_segment_to_the_arrival():
     # 5:1, P to Q: 4 and 6 min to Q's departure, mean 5. Q to R: 6 and 4 min to R's arrival, mean 5.
     _, _, line_stops, _ = made()
@@ -117,6 +140,6 @@ def test_a_time_past_midnight_is_read_in_seconds():
 
 def test_the_feed_is_read_from_its_zipped_text_files(tmp_path):
     with zipfile.ZipFile(tmp_path / "feed.zip", "w") as archive:
-        archive.writestr("routes.txt", "﻿route_id,route_type\nR1,3\n")
+        archive.writestr("routes.txt", "\ufeffroute_id,route_type\nR1,3\n")
         archive.writestr("notes.md", "not a table")
     assert timetable.read_timetable(tmp_path / "feed.zip") == {"routes": [{"route_id": "R1", "route_type": "3"}]}

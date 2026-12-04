@@ -423,19 +423,65 @@ def test_the_sequence_of_a_call_is_a_whole_number_in_the_lines_table():
     assert run(network, transit, JOURNEY, PRICED).lines["sequence"].tolist() == [0, 1, 0, 1]
 
 
-# A line that can be boarded twice at one stop. Line L calls A, B, A, C.
-def test_a_line_that_can_be_boarded_at_two_calls_at_one_stop_is_counted():
-    network = network_of({"a": 0, "b": 50_000, "c": 100_000}, [("a", "b", True), ("b", "c", True)], {"O": "a", "D": "c"})
-    with pytest.warns(omn.TableWarning, match="^lines_boarded_twice_at_a_stop: 1 "):
-        transit_of(network, {"A": 0, "B": 50_000, "C": 100_000}, {"L": (20.0, 0.0, ["A", "B", "A", "C"], [2.0, 2.0, 10.0])})
+# A line that calls twice at one stop. Stops A, B, C at nodes 50 km apart; zones on all three. Line L, every 20 min,
+# calls A, B, A, C with rides of 2, 2 and 10 min. The vehicle met at A's first call is the vehicle that leaves A
+# for C 4 min later: boarding it there gains nothing, and it must not be waited for as a second line.
+def back_at_a_stop(calls=("A", "B", "A", "C"), times=(2.0, 2.0, 10.0)):
+    network = network_of({"a": 0, "b": 50_000, "c": 100_000}, [("a", "b", True), ("b", "c", True)], {"ZA": "a", "ZB": "b", "ZC": "c"})
+    return network, transit_of(network, {"A": 0, "B": 50_000, "C": 100_000}, {"L": (20.0, 0.0, list(calls), list(times))})
 
 
-def test_a_line_that_ends_where_it_starts_is_not_counted_as_boarded_twice():
-    network = network_of({"a": 0, "b": 50_000}, [("a", "b", True)], {"O": "a", "D": "b"})
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", omn.TableWarning)
-        transit = transit_of(network, {"A": 0, "B": 50_000}, {"L": (20.0, 0.0, ["A", "B", "A"], [2.0, 2.0])})
-    assert transit.warnings == {}
+def test_a_vehicle_that_is_back_at_a_stop_is_not_waited_for_as_two_lines():
+    # A to C: a wait of 0.5 * 20 = 10 min and the ride of 10 min from A's second call: 20.
+    assert cost(run(*back_at_a_stop(), [("ZA", "ZC", "everyone", "transit", 100.0)])) == pytest.approx([20.0], rel=1e-12)
+
+
+def test_the_travellers_past_the_stop_board_at_the_lines_later_call_there():
+    result = run(*back_at_a_stop(), [("ZA", "ZC", "everyone", "transit", 100.0)])
+    assert result.lines["boardings"].tolist() == [0.0, 0.0, 100.0, 0.0]
+
+
+def test_the_earlier_call_is_boarded_for_a_stop_before_the_vehicle_is_back():
+    # A to B: only A's first call leads there: a wait of 10 min and a ride of 2 min.
+    assert cost(run(*back_at_a_stop(), [("ZA", "ZB", "everyone", "transit", 100.0)])) == pytest.approx([12.0], rel=1e-12)
+
+
+def test_the_ride_from_the_earlier_call_takes_its_own_segments_time():
+    # Rides of 2, 3 and 10 min: A to B from A's first call is a wait of 10 min and the first segment's 2 min.
+    network, transit = back_at_a_stop(times=(2.0, 3.0, 10.0))
+    assert cost(run(network, transit, [("ZA", "ZB", "everyone", "transit", 100.0)])) == pytest.approx([12.0], rel=1e-12)
+
+
+def test_who_boards_at_the_earlier_call_stays_on_board_through_the_calls_between():
+    # Line L calls A, B, C, A, B, 2 min each. A to C: board at A's first call and stay on through B: a wait of
+    # 10 min and 4 min of riding. (A's later call leads only to B.)
+    network, transit = back_at_a_stop(("A", "B", "C", "A", "B"), (2.0, 2.0, 2.0, 2.0))
+    assert cost(run(network, transit, [("ZA", "ZC", "everyone", "transit", 100.0)])) == pytest.approx([14.0], rel=1e-12)
+
+
+def test_two_calls_that_both_lead_to_the_destination_are_two_chances_to_board():
+    # Line L calls A, B, A, B, 2 min each: from A a vehicle leaves for B twice in every 20 min, so the wait is
+    # 0.5 * 10 = 5 min, and the ride 2 min: 7.
+    network, transit = back_at_a_stop(("A", "B", "A", "B"), (2.0, 2.0, 2.0))
+    assert cost(run(network, transit, [("ZA", "ZB", "everyone", "transit", 100.0)])) == pytest.approx([7.0], rel=1e-12)
+
+
+def test_the_riders_of_both_boardings_are_counted_on_the_segment_they_ride():
+    # 100 from A to B on line A, B, A, B: half board at each call at A; each half rides one segment to B.
+    network, transit = back_at_a_stop(("A", "B", "A", "B"), (2.0, 2.0, 2.0))
+    result = run(network, transit, [("ZA", "ZB", "everyone", "transit", 100.0)])
+    assert result.lines[["boardings", "alightings", "flow"]].to_numpy().tolist() == [[50.0, 0.0, 50.0], [0.0, 50.0, 0.0], [50.0, 0.0, 50.0], [0.0, 50.0, 0.0]]
+
+
+def test_who_boarded_elsewhere_rides_through_both_calls_at_the_stop():
+    # B to C on line A, B, A, C: board at B, ride 2 min to A and 10 min on to C: a wait of 10 min and 12 min.
+    assert cost(run(*back_at_a_stop(), [("ZB", "ZC", "everyone", "transit", 100.0)])) == pytest.approx([22.0], rel=1e-12)
+
+
+def test_a_line_that_ends_where_it_starts_carries_its_riders_to_its_last_call():
+    # Line A, B, A: B to A is a wait of 10 min and a ride of 2 min.
+    network, transit = back_at_a_stop(("A", "B", "A"), (2.0, 2.0))
+    assert cost(run(network, transit, [("ZB", "ZA", "everyone", "transit", 100.0)])) == pytest.approx([12.0], rel=1e-12)
 
 
 # One set of lines on several networks.
@@ -486,6 +532,20 @@ def test_a_riding_time_below_zero_is_refused_by_its_line():
 
 def test_a_fare_below_zero_is_refused_by_its_line():
     refused("fare_eur of line 'A'", fare=-1.0)
+
+
+def test_a_riding_time_without_end_is_refused_by_its_line():
+    refused("time_to_next_min of line 'A'", time=np.inf)
+
+
+def test_a_fare_without_end_is_refused_by_its_line():
+    refused("fare_eur of line 'A'", fare=np.inf)
+
+
+def test_money_priced_below_zero_is_refused_when_a_line_has_a_fare():
+    network, transit = one_transfer(fares=(1.0, 0.0))
+    with pytest.raises(ValueError, match="class 'everyone' has the coefficient 'money_eur' of -0.5"):
+        run(network, transit, JOURNEY, {**PRICED, "money_eur": -0.5})
 
 
 def test_a_headway_without_end_is_refused_by_its_line():

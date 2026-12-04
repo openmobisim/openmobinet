@@ -47,9 +47,11 @@ class Transit:
     walked. A stop farther than `stop_walk_max` metres from every such node is not joined: the lines' vehicles
     still pass it, in the time the table gives, and nobody boards or alights there. `warnings` counts the stops
     not joined (`stops_far_from_network`, and `stops_without_walk_node` where the network has no walk link or the
-    stop no place); `stops` holds the others. A line that can be boarded at two of its calls at one stop is
-    counted too (`lines_boarded_twice_at_a_stop`): the wait there takes each call as a line of its own, which
-    makes the wait too short when both calls lead on to the traveller's destination.
+    stop no place); `stops` holds the others.
+
+    A line may call more than once at a stop. Who boards at the earlier call rides at most until the vehicle is
+    back at that stop: staying on would be boarding the same vehicle there at its later call, which the later
+    call's own boarding stands for. So one vehicle is never waited for as if it were two.
 
     The lines can be assigned on the network they were made for or on a changed copy of it (other times, closed
     links) that still has the nodes the stops are joined to.
@@ -64,7 +66,7 @@ class Transit:
         self.stop_walk_max = float(stop_walk_max)
         self._stops = _read_stops(stops, network, self.stop_walk_max, self.warnings)
         self._lines = _read_lines(lines)
-        self._line_stops = _read_line_stops(line_stops, self._lines, self._stops, self.warnings)
+        self._line_stops = _read_line_stops(line_stops, self._lines, self._stops)
 
     @classmethod
     def from_tables(cls, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
@@ -150,7 +152,7 @@ def _read_lines(source):
     return frame.reset_index(drop=True)
 
 
-def _read_line_stops(source, lines, stops, counts):
+def _read_line_stops(source, lines, stops):
     frame = tables.read_table(source, "line_stops", ["line_id", "stop_id"])
     tables.require(frame, "line_stops", ["line_id", "sequence", "stop_id"])
     for column in ("line_id", "stop_id"):
@@ -170,10 +172,10 @@ def _read_line_stops(source, lines, stops, counts):
     if twice.any():
         row = frame[twice].iloc[0]
         raise ValueError(f"line_stops: line '{row['line_id']}' has the sequence {row['sequence']} more than once")
-    negative = frame["time_to_next_min"] < 0
-    if negative.any():
-        row = frame[negative].iloc[0]
-        raise ValueError(f"line_stops: the time_to_next_min of line '{row['line_id']}' at stop '{row['stop_id']}' is below zero")
+    wrong = (frame["time_to_next_min"] < 0) | np.isinf(frame["time_to_next_min"])
+    if wrong.any():
+        row = frame[wrong].iloc[0]
+        raise ValueError(f"line_stops: the time_to_next_min of line '{row['line_id']}' at stop '{row['stop_id']}' is not a number of minutes, zero or more")
     frame = frame.sort_values(["line_id", "sequence"], kind="stable").reset_index(drop=True)
     # A call at a stop that is not joined to the network (or not in the stops table) is passed over: nobody boards
     # or alights there, and its riding time is added to that of the line's last call before it, so that the ride
@@ -183,11 +185,6 @@ def _read_line_stops(source, lines, stops, counts):
     whole = frame["time_to_next_min"].groupby([frame["line_id"], last_joined], sort=False).transform(lambda t: t.sum(skipna=False))
     frame["time_to_next_min"] = whole
     frame = frame[joined].reset_index(drop=True)
-    # Where a line can be boarded at two of its calls at one stop (its last call is no boarding).
-    boarded = frame[frame.groupby("line_id", sort=False).cumcount(ascending=False) > 0]
-    lines_twice = boarded.loc[boarded.duplicated(["line_id", "stop_id"]), "line_id"].drop_duplicates()
-    about = "line(s) that can be boarded at two of their calls at one stop: the wait there takes each call as a line of its own"
-    tables.warn(counts, "lines_boarded_twice_at_a_stop", [f"line '{line}'" for line in lines_twice], about)
     return frame
 
 
@@ -251,38 +248,62 @@ class Layers:
         # Per line, at each call: a node the vehicle arrives at and a node it leaves from. Alighting leaves the
         # first and boarding enters the second, so that nobody boards and alights at one call (a journey without
         # a ride); who stays on board passes from the first to the second.
+        #
+        # Where the line is back at the same stop at a later call that can be boarded too, who boards at the
+        # earlier call rides a chain of nodes of their own that ends at that later call: riding on from there is
+        # what boarding at the later call stands for, and one vehicle must not be waited for as if it were two.
         line_node = 3 * n + 3 * len(stops)
         headway = lines.set_index("line_id")["headway_min"]
         fare = lines.set_index("line_id")["fare_eur"]
-        boards, alights, rides = [], [], []
+        boards, alights, rides, row = [], [], [], 0  # alights and rides: (arc, the row of its call)
         for line_id, its in calls.groupby("line_id", sort=False):
             its = its.reset_index(drop=True)
-            arrives = line_node + 2 * np.arange(len(its))
+            count = len(its)
+            arrives = line_node + 2 * np.arange(count)
             leaves = arrives + 1
-            line_node += 2 * len(its)
+            line_node += 2 * count
             at = stop_index.reindex(its["stop_id"]).to_numpy()
-            for position in range(len(its)):
-                last = position == len(its) - 1
-                board_first = board_again = ride = alight = -1
-                if not last:
-                    board_first = add(first[at[position]], leaves[position], BOARD_FIRST, fare[line_id], 1.0 / headway[line_id])
-                    board_again = add(again[at[position]], leaves[position], BOARD_AGAIN, fare[line_id], 1.0 / headway[line_id])
-                    ride = add(leaves[position], arrives[position + 1], RIDE, its["time_to_next_min"].iloc[position])
+            minutes = its["time_to_next_min"].to_numpy(dtype=float)
+            for position in range(count):
+                board_first = board_again = -1
+                if position < count - 1:
+                    back = next((later for later in range(position + 1, count - 1) if at[later] == at[position]), None)
+                    onto = leaves[position]
+                    if back is not None:  # a chain of their own, from this call to the call back at the stop
+                        onto = previous = line_node
+                        line_node += 1
+                        for call in range(position + 1, back + 1):
+                            rides.append((add(previous, line_node, RIDE, minutes[call - 1]), row + call - 1))
+                            alights.append((add(line_node, alighted[at[call]], ALIGHT), row + call))
+                            if call < back:
+                                add(line_node, line_node + 1, ON_BOARD)
+                            previous = line_node + 1
+                            line_node += 2
+                    board_first = add(first[at[position]], onto, BOARD_FIRST, fare[line_id], 1.0 / headway[line_id])
+                    board_again = add(again[at[position]], onto, BOARD_AGAIN, fare[line_id], 1.0 / headway[line_id])
+                    rides.append((add(leaves[position], arrives[position + 1], RIDE, minutes[position]), row + position))
                 if position > 0:
-                    alight = add(arrives[position], alighted[at[position]], ALIGHT)
-                    if not last:
+                    alights.append((add(arrives[position], alighted[at[position]], ALIGHT), row + position))
+                    if position < count - 1:
                         add(arrives[position], leaves[position], ON_BOARD)
                 boards.append((board_first, board_again))
-                alights.append(alight)
-                rides.append(ride)
+            row += count
         self.calls = calls[["line_id", "sequence", "stop_id"]].reset_index(drop=True)
         self.board_arcs = np.array(boards, dtype=int).reshape(-1, 2)
-        self.alight_arcs, self.ride_arcs = np.array(alights, dtype=int), np.array(rides, dtype=int)
+        self.alight_arcs, self.ride_arcs = np.array(alights, dtype=int).reshape(-1, 2), np.array(rides, dtype=int).reshape(-1, 2)
         self.n_nodes = int(line_node)
         self.kind, self.amount, self.frequency = np.array(kind, dtype=int), np.array(amount), np.array(frequency)
         if np.isnan(self.amount[self.kind == RIDE]).any():
             raise ValueError("line_stops: a time_to_next_min is missing before a line's last stop")
         self.graph = _core.Graph(self.n_nodes, _indices(arc_from), _indices(arc_to), bytes([1]) * self.n_nodes)
+
+    def per_call(self, volume):
+        """From the volume of every arc: the boardings, the alightings and the riders on to the next call, per
+        call in the order of `calls`."""
+        boarded = np.where(self.board_arcs >= 0, volume[np.maximum(self.board_arcs, 0)], 0.0).sum(axis=1)
+        alighted = np.bincount(self.alight_arcs[:, 1], weights=volume[self.alight_arcs[:, 0]], minlength=len(self.calls))
+        riding = np.bincount(self.ride_arcs[:, 1], weights=volume[self.ride_arcs[:, 0]], minlength=len(self.calls))
+        return boarded, alighted, riding
 
     def costs_of(self, classes, class_id, wait_factor):
         """A class's cost of every arc and the waiting constant of every node: each part of a journey times the
@@ -375,13 +396,8 @@ def assign_transit(network, transit, demand, classes=None, **settings):
     without_route += [f"{o} to {d}" for o, d in zip(lost["origin"], lost["destination"])]
     tables.warn(counts, "trips_without_route", without_route, "transit demand row(s) without a journey, not assigned")
 
-    def on(arcs):
-        return np.where(arcs >= 0, volume[np.maximum(arcs, 0)], 0.0)
-
     lines = layers.calls.copy()
-    lines["boardings"] = on(layers.board_arcs[:, 0]) + on(layers.board_arcs[:, 1])
-    lines["alightings"] = on(layers.alight_arcs)
-    lines["flow"] = on(layers.ride_arcs)
+    lines["boardings"], lines["alightings"], lines["flow"] = layers.per_call(volume)
     skims = rows.assign(cost=expected, mode="transit").groupby(["origin", "destination", "class_id", "mode"], sort=False)["cost"].first().reset_index()
     skims["time_min"], skims["length_m"] = np.nan, np.nan
     seconds = time.perf_counter() - started
