@@ -20,11 +20,13 @@ from openmobinet import _core, costs, tables
 from openmobinet.assign import demand_rows
 from openmobinet.classes import Classes
 from openmobinet.graph import _indices, _values, mode_graph, thread_count
-from openmobinet.network import DEGREES, distance_m
+from openmobinet.network import DEGREES, EARTH_RADIUS_M, distance_m
 from openmobinet.result import Result
 
 #: The settings of a transit assignment and their defaults.
 DEFAULTS = {"wait_factor": 0.5, "threads": 0}
+#: A stop farther than this from every node of a walk link is not joined to the network, metres.
+STOP_WALK_MAX = 1500.0
 #: The kinds of arc of the layered graph, in the order they are made.
 WALK_ACCESS, WALK_TRANSFER, WALK_EGRESS, TO_FIRST_PLATFORM, TO_PLATFORM = 0, 1, 2, 3, 4
 BOARD_FIRST, BOARD_AGAIN, RIDE, ALIGHT, TO_TRANSFER, TO_EGRESS, STAY = 5, 6, 7, 8, 9, 10, 11
@@ -34,21 +36,26 @@ NO_FREQUENCY = np.inf
 class Transit:
     """The transit lines of a network: `stops`, `lines` and `line_stops` (the tables' reference gives their
     columns). Build one with `Transit.from_tables`. Each stop is joined to the nearest node of a walk link; the
-    gap between them is walked. `warnings` counts the stops that could not be joined (`stops_without_walk_node`:
-    they are left out, with the lines' calls at them).
+    gap between them is walked. A stop farther than `stop_walk_max` metres from every such node is not joined: the
+    lines' vehicles still pass it, in the time the table gives, and nobody boards or alights there. `warnings`
+    counts the stops not joined (`stops_far_from_network`, and `stops_without_walk_node` where the network has no
+    walk link or the stop no place); `stops` holds the others.
     """
 
-    def __init__(self, lines, line_stops, stops, network):
+    def __init__(self, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
+        if isinstance(stop_walk_max, bool) or not isinstance(stop_walk_max, (int, float)) or not stop_walk_max >= 0:
+            raise ValueError(f"stop_walk_max must be a number of metres, zero or more, and is {stop_walk_max!r}")
         self.warnings = {}
         self.network = network
-        self._stops = _read_stops(stops, network, self.warnings)
+        self.stop_walk_max = float(stop_walk_max)
+        self._stops = _read_stops(stops, network, self.stop_walk_max, self.warnings)
         self._lines = _read_lines(lines)
         self._line_stops = _read_line_stops(line_stops, self._lines, self._stops)
 
     @classmethod
-    def from_tables(cls, lines, line_stops, stops, network):
+    def from_tables(cls, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
         """The transit lines of `network` from the three tables: DataFrames or paths of Parquet or CSV files."""
-        return cls(lines, line_stops, stops, network)
+        return cls(lines, line_stops, stops, network, stop_walk_max)
 
     def __repr__(self):
         return f"Transit({len(self._lines)} lines, {len(self._stops)} stops)"
@@ -69,7 +76,7 @@ class Transit:
         return self._line_stops.copy()
 
 
-def _read_stops(source, network, counts):
+def _read_stops(source, network, stop_walk_max, counts):
     frame = tables.read_table(source, "stops", ["stop_id"])
     tables.require(frame, "stops", ["stop_id", *network._points])
     frame["stop_id"] = tables.as_text(frame["stop_id"])
@@ -77,26 +84,39 @@ def _read_stops(source, network, counts):
     for column in network._points:
         frame[column] = tables.as_number(frame, "stops", column)
     # The nodes a stop can be joined to: the ends of walk links, but for nodes no route passes through.
-    walk = network._links[network._serves("walk")]
+    walk = network._links.iloc[mode_graph(network, "walk").link_rows]
     nodes = network._nodes
     usable = nodes["node_id"].isin(set(walk["upstream"]) | set(walk["downstream"])) & nodes["through"]
     candidates = nodes[usable.to_numpy()]
+    degrees = network._points == DEGREES
     xs, ys = (candidates[column].to_numpy(dtype=float) for column in network._points)
-    node_id, gap = [], []
-    for x, y in zip(frame[network._points[0]], frame[network._points[1]]):
+    # Only the nodes whose y is within the limit of the stop's can be within the limit of the stop: they are
+    # found in the nodes sorted by y. (In degrees y is the latitude, and no two points are nearer than their
+    # difference in latitude.)
+    by_y = np.argsort(ys, kind="stable")
+    sorted_ys = ys[by_y]
+    reach = (np.degrees(stop_walk_max / EARTH_RADIUS_M) if degrees else stop_walk_max) * (1 + 1e-9)
+    node_id, gap, far, lost = [], [], [], []
+    for stop, x, y in zip(frame["stop_id"], frame[network._points[0]], frame[network._points[1]]):
+        nearest = None
         if len(candidates) == 0 or np.isnan(x) or np.isnan(y):
-            node_id.append(None)
-            gap.append(np.nan)
-            continue
-        distances = distance_m(x, y, xs, ys, network._points == DEGREES)
-        nearest = int(np.argmin(distances))
-        node_id.append(candidates["node_id"].iloc[nearest])
-        gap.append(float(distances[nearest]))
+            lost.append(stop)
+        else:
+            low, high = np.searchsorted(sorted_ys, y - reach, "left"), np.searchsorted(sorted_ys, y + reach, "right")
+            near = np.sort(by_y[low:high])  # in the nodes' order: of several nearest nodes the first is taken
+            distances = distance_m(x, y, xs[near], ys[near], degrees)
+            if len(near) > 0 and distances.min() <= stop_walk_max:
+                nearest = int(np.argmin(distances))
+            else:
+                far.append(stop)
+        node_id.append(None if nearest is None else candidates["node_id"].iloc[near[nearest]])
+        gap.append(np.nan if nearest is None else float(distances[nearest]))
     frame["node_id"], frame["gap_m"] = node_id, gap
-    lost = frame["node_id"].isna()
     about = "stop(s) that no node of a walk link can be joined to, left out"
-    tables.warn(counts, "stops_without_walk_node", [f"stop '{stop}'" for stop in frame["stop_id"][lost]], about)
-    return frame[~lost].reset_index(drop=True)
+    tables.warn(counts, "stops_without_walk_node", [f"stop '{stop}'" for stop in lost], about)
+    about = f"stop(s) farther than stop_walk_max ({stop_walk_max:g} m) from every node of a walk link: nobody boards or alights there"
+    tables.warn(counts, "stops_far_from_network", [f"stop '{stop}'" for stop in far], about)
+    return frame[frame["node_id"].notna()].reset_index(drop=True)
 
 
 def _read_lines(source):
@@ -124,9 +144,15 @@ def _read_line_stops(source, lines, stops):
     unknown = frame["line_id"][~frame["line_id"].isin(lines["line_id"])]
     if len(unknown) > 0:
         raise ValueError(f"line_stops: '{unknown.iloc[0]}' is not a line_id of the lines table")
-    # A call at a stop that is not known (or was left out) is passed over: the line runs on to its next stop.
-    frame = frame[frame["stop_id"].isin(stops["stop_id"])]
-    return frame.sort_values(["line_id", "sequence"], kind="stable").reset_index(drop=True)
+    frame = frame.sort_values(["line_id", "sequence"], kind="stable").reset_index(drop=True)
+    # A call at a stop that is not joined to the network (or not in the stops table) is passed over: nobody boards
+    # or alights there, and its riding time is added to that of the line's last call before it, so that the ride
+    # past it takes the time the table gives. Calls before a line's first joined stop and after its last are left.
+    joined = frame["stop_id"].isin(stops["stop_id"])
+    last_joined = joined.groupby(frame["line_id"], sort=False).cumsum()  # the line's joined calls so far
+    whole = frame["time_to_next_min"].groupby([frame["line_id"], last_joined], sort=False).transform(lambda t: t.sum(skipna=False))
+    frame["time_to_next_min"] = whole
+    return frame[joined].reset_index(drop=True)
 
 
 class Layers:
@@ -152,7 +178,7 @@ class Layers:
 
         # The walking links, once per layer. A node no route passes through (a centroid) is left from in the
         # access layer only and arrived at in the egress layer only.
-        walk_rows = np.flatnonzero(network._serves("walk"))
+        walk_rows = mode_graph(network, "walk").link_rows
         walk_minutes = costs.free_flow_min(network, "walk")[walk_rows]
         up = node_index.reindex(network._links["upstream"].to_numpy()[walk_rows]).to_numpy()
         down = node_index.reindex(network._links["downstream"].to_numpy()[walk_rows]).to_numpy()

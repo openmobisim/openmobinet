@@ -190,6 +190,69 @@ def test_a_stop_that_no_walk_node_is_near_is_left_out_and_counted():
     assert transit.warnings == {"stops_without_walk_node": 2} and len(transit.stops) == 0
 
 
+# A stop far from the network. Zone O on node n1, zone D on node n2, 9 000 m apart. Line A, every 10 min: S1 (at
+# n1), then SX, then S2 (at n2), 4 min and 6 min.
+def past_a_far_stop(x_of_far_stop, **limit):
+    network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
+    stop_table = pd.DataFrame({"stop_id": ["S1", "SX", "S2"], "x_m": [0.0, float(x_of_far_stop), 9000.0], "y_m": 0.0})
+    lines = pd.DataFrame({"line_id": ["A"], "headway_min": [10.0]})
+    calls = pd.DataFrame({"line_id": "A", "sequence": [0, 1, 2], "stop_id": ["S1", "SX", "S2"], "time_to_next_min": [4.0, 6.0, np.nan]})
+    return network, omn.Transit.from_tables(lines, calls, stop_table, network, **limit)
+
+
+@pytest.mark.parametrize("x, joined", [(10_500, True), (10_501, False)])
+def test_a_stop_is_joined_when_a_walk_node_is_within_1500_m_of_it(x, joined):
+    # SX is 1 500 m, then 1 501 m, beyond n2.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        _, transit = past_a_far_stop(x)
+    assert ("SX" in transit.stops["stop_id"].tolist()) == joined
+
+
+def test_a_stop_beyond_the_limit_is_counted_in_a_warning():
+    with pytest.warns(omn.TableWarning, match="^stops_far_from_network: 1 "):
+        _, transit = past_a_far_stop(30_000)
+    assert transit.warnings == {"stops_far_from_network": 1}
+
+
+def test_the_limit_is_the_parameter_stop_walk_max():
+    # 2 000 m beyond n2: not joined at the default of 1 500 m, joined at 2 000 m.
+    _, transit = past_a_far_stop(11_000, stop_walk_max=2000.0)
+    assert transit.stops["stop_id"].tolist() == ["S1", "SX", "S2"]
+
+
+def test_the_ride_past_a_stop_that_is_not_joined_keeps_its_time():
+    # SX is 21 km beyond n2. The vehicle still passes it: O to D is a wait of 0.5 * 10 = 5 min and a ride of
+    # 4 + 6 = 10 min, 15 in all.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        network, transit = past_a_far_stop(30_000)
+    assert cost(run(network, transit, [("O", "D", "everyone", "transit", 100.0)])) == pytest.approx([15.0], rel=1e-12)
+
+
+@pytest.mark.parametrize("limit, expected", [(1500.0, 12.75), (100.0, np.inf)])
+def test_nobody_alights_at_a_stop_that_is_not_joined(limit, expected):
+    # Zone X on node n3, 300 m (3.75 min on foot) from where SX stands, 21 km beyond n2 on an island of the network
+    # (one walk link, joined to nothing else). With SX joined, O to X is a wait of 5 min, a ride of 4 min and the
+    # walk: 12.75. At a limit of 100 m SX is not joined and there is no journey.
+    points = {"n1": 0, "n2": 9000, "n3": 30_300, "n4": 30_600}
+    network = network_of(points, [("n1", "n2", True), ("n3", "n4", True)], {"O": "n1", "D": "n2", "X": "n3"})
+    stop_table = pd.DataFrame({"stop_id": ["S1", "SX", "S2"], "x_m": [0.0, 30_000.0, 9000.0], "y_m": 0.0})
+    lines = pd.DataFrame({"line_id": ["A"], "headway_min": [10.0]})
+    calls = pd.DataFrame({"line_id": "A", "sequence": [0, 1, 2], "stop_id": ["S1", "SX", "S2"], "time_to_next_min": [4.0, 6.0, np.nan]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        transit = omn.Transit.from_tables(lines, calls, stop_table, network, stop_walk_max=limit)
+        result = run(network, transit, [("O", "X", "everyone", "transit", 100.0)])
+    assert cost(result) == pytest.approx([expected], rel=1e-12)
+
+
+@pytest.mark.parametrize("limit", [-1.0, float("nan"), "far", True])
+def test_a_limit_that_is_not_a_distance_is_refused(limit):
+    with pytest.raises(ValueError, match="stop_walk_max"):
+        past_a_far_stop(30_000, stop_walk_max=limit)
+
+
 def test_a_stop_is_joined_to_the_nearest_node_of_a_walk_link_and_the_gap_is_walked():
     # The stop stands 96 m from node n1 (1.2 min on foot): with the access walk at 2 per minute, 2.4 more than 84.5.
     network, _ = one_transfer()

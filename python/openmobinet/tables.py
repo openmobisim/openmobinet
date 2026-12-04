@@ -103,6 +103,8 @@ def as_text(values):
         return str(value)
 
     values = pd.Series(values)
+    if isinstance(values.dtype, pd.StringDtype):  # text already: only a blank text changes, to missing
+        return values.mask(values.str.strip() == "").astype("str")
     return pd.Series([one(value) for value in values], index=values.index, dtype="str")
 
 
@@ -144,7 +146,9 @@ def mode_list(text):
 
 def has_mode(modes, mode):
     """For each `modes` cell of a column, whether it names `mode`, as a boolean array."""
-    return np.array([mode in mode_list(cell) for cell in modes], dtype=bool)
+    codes, cells = pd.factorize(pd.Series(modes))  # each distinct cell is read once; a missing cell has the code -1
+    named = np.array([mode in mode_list(cell) for cell in cells] + [False], dtype=bool)
+    return named[codes]
 
 
 def unread_columns(frame, known):
