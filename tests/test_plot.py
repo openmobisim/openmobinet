@@ -1,4 +1,5 @@
-"""The figures: each returns its axes and draws as many things as the tables hold (counts known by hand)."""
+"""The figures: each returns its axes and draws as many things as the tables hold (counts known by hand), in the
+colours of openmobisim's light theme (its values typed here)."""
 
 import matplotlib
 
@@ -22,6 +23,18 @@ NODES = pd.DataFrame(
     }
 )
 RING = [("n1", "n2"), ("n2", "n3"), ("n3", "n4"), ("n4", "n1")]
+
+# openmobisim's light theme ("paper"): the volume's and the delay's ramps from the least to the most, the colours of
+# kinds in their order, the modes' colours, the network's grey, the muted text, the ink and the surface.
+RAMP_VOLUME = ["#0eb5f1", "#099acf", "#057da9", "#055a7a"]
+RAMP_DELAY = ["#04938e", "#ce9c0f", "#ef4b53", "#6b0014"]
+KINDS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
+MODES = {"car": "#ef4b53", "bike": "#04938e", "walk": "#ce9c0f", "transit": "#099acf"}
+BASE, MUTED, INK, SURFACE = "#c5cfda", "#55657a", "#0a1626", "#fbfcfd"
+
+
+def rgba(hex_color):
+    return pytest.approx(matplotlib.colors.to_rgba(hex_color))
 
 
 def case():
@@ -146,7 +159,7 @@ def test_zones_by_value_marks_a_zone_without_an_outline_at_its_point():
 def test_the_zone_with_the_largest_value_takes_the_top_colour_of_the_map():
     network, _ = case()
     color = omn.plot.zones(network, "jobs").collections[0].get_facecolor()[0]
-    assert tuple(color) == pytest.approx(matplotlib.colormaps["viridis"](1.0))  # zone S has the most jobs, 120
+    assert tuple(color) == rgba(RAMP_VOLUME[-1])  # zone S has the most jobs, 120; the default map is the volume's
 
 
 def test_desire_lines_add_the_two_directions_of_a_pair():
@@ -177,3 +190,99 @@ def test_volume_over_capacity_counts_the_car_links_that_have_a_capacity_without_
     result = omn.assign(capacity, demand, mode="car", congestion=False)
     ax = omn.plot.volume_capacity(result)
     assert sum(patch.get_height() for patch in ax.patches) == 2  # the two street links; the connector is left out
+
+
+def link_colors(ax, network):
+    """The colour of each street link by its id: the first collection holds the street links in table order."""
+    return dict(zip(network.links["link_id"], map(tuple, ax.collections[0].get_colors())))
+
+
+def test_the_default_map_of_a_network_steps_through_openmobisims_volume_ramp():
+    """Values 0, 10, 20 and 30 sit at 0, 1/3, 2/3 and 1 of the map: openmobisim's four volume colours."""
+    network, _ = case()
+    values = pd.Series({"n1-n2": 0.0, "n2-n3": 10.0, "n3-n4": 20.0, "n4-n1": 30.0})
+    colors = link_colors(omn.plot.network(network, color=values, connectors=False), network)
+    assert [colors[link] for link in values.index] == [rgba(hex_color) for hex_color in RAMP_VOLUME]
+
+
+def test_volume_over_capacity_takes_openmobisims_delay_ramp_by_default():
+    network, _ = case()
+    values = pd.DataFrame({"link_id": ["n1-n2", "n2-n3", "n3-n4", "n4-n1"], "volume_capacity": [0.0, 1.0, 2.0, 3.0]})
+    colors = link_colors(omn.plot.network(network, color="volume_capacity", values=values, connectors=False), network)
+    assert [colors[link] for link in values["link_id"]] == [rgba(hex_color) for hex_color in RAMP_DELAY]
+
+
+def test_the_delay_ramp_is_asked_for_by_its_name():
+    network, _ = case()
+    values = pd.Series({"n1-n2": 5.0, "n2-n3": 20.0})
+    colors = link_colors(omn.plot.network(network, color=values, connectors=False, cmap="openmobinet_delay"), network)
+    assert colors["n2-n3"] == rgba(RAMP_DELAY[-1])
+
+
+def test_links_without_a_colour_are_drawn_in_the_networks_grey():
+    network, _ = case()
+    assert link_colors(omn.plot.network(network, connectors=False), network)["n1-n2"] == rgba(BASE)
+
+
+@pytest.mark.parametrize("given", [{"n1-n2": 5.0, "n2-n3": 20.0}, {"n1-n2": "a", "n2-n3": "b"}], ids=["numbers", "words"])
+def test_a_link_without_a_value_is_drawn_in_the_networks_grey(given):
+    network, _ = case()
+    colors = link_colors(omn.plot.network(network, color=pd.Series(given), connectors=False), network)
+    assert colors["n3-n4"] == rgba(BASE)
+
+
+def test_the_first_three_words_take_openmobisims_first_three_colours_of_kinds():
+    network, _ = case()
+    values = pd.Series({"n1-n2": "a", "n2-n3": "b", "n3-n4": "c"})
+    colors = link_colors(omn.plot.network(network, color=values, connectors=False), network)
+    assert [colors[link] for link in values.index] == [rgba(hex_color) for hex_color in KINDS[:3]]
+
+
+def test_a_word_that_names_a_mode_takes_its_mode_colour():
+    network, _ = case()
+    values = pd.Series({"n1-n2": "car", "n2-n3": "bike", "n3-n4": "walk", "n4-n1": "transit"})
+    colors = link_colors(omn.plot.network(network, color=values, connectors=False), network)
+    assert [colors[link] for link in values.index] == [rgba(MODES[mode]) for mode in values]
+
+
+def test_connectors_are_drawn_in_openmobisims_muted_colour():
+    network, _ = case()
+    connectors = omn.plot.network(network).collections[1]
+    assert tuple(connectors.get_colors()[0]) == rgba(MUTED)
+
+
+def test_a_zones_outline_is_drawn_in_openmobisims_muted_colour():
+    network, _ = case()
+    outline = omn.plot.network(network, zones=True).collections[2]
+    assert tuple(outline.get_edgecolor()[0]) == rgba(MUTED)
+
+
+def test_centroids_and_zones_on_a_node_are_drawn_in_openmobisims_ink():
+    network, _ = case()
+    ax = omn.plot.network(network, zones=True)
+    assert [matplotlib.colors.to_rgba(line.get_color()) for line in ax.lines] == [rgba(INK), rgba(INK)]
+
+
+def test_desire_lines_are_drawn_in_openmobisims_third_colour_of_volume():
+    network, demand = case()
+    lines = omn.plot.desire_lines(demand, network).collections[0]
+    assert tuple(lines.get_colors()[0][:3]) == pytest.approx(matplotlib.colors.to_rgb(RAMP_VOLUME[2]))  # alpha aside
+
+
+def test_routes_take_openmobisims_colours_of_kinds_in_order():
+    network, _ = case()
+    routes = pd.concat([omn.shortest_route(network, "S", "T"), omn.shortest_route(network, "T", "S")])
+    ax = omn.plot.routes(network, routes)
+    colors = [tuple(lines.get_colors()[0][:3]) for lines in ax.collections[1:]]  # the colour, its transparency aside
+    assert colors == [pytest.approx(matplotlib.colors.to_rgb(hex_color)) for hex_color in KINDS[:2]]
+
+
+def test_the_convergence_line_of_a_mode_takes_its_mode_colour():
+    network, demand = case()
+    ax = omn.plot.convergence(omn.assign(network, demand, mode="car", congestion=False))
+    assert matplotlib.colors.to_rgba(ax.lines[0].get_color()) == rgba(MODES["car"])
+
+
+def test_a_new_figure_is_drawn_on_openmobisims_surface():
+    network, _ = case()
+    assert omn.plot.network(network).figure.get_facecolor() == rgba(SURFACE)
