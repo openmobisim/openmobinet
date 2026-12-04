@@ -51,24 +51,18 @@ def test_a_class_without_coefficients_is_time_only():
     coefficients = omn.Classes({"everyone": {}})["everyone"]["coefficients"]
     assert {name for name, value in coefficients.items() if value == 1.0} == set(TIMES)
     assert {name for name, value in coefficients.items() if value != 1.0} == set(COEFFICIENTS) - set(TIMES)
-    assert all(coefficients[name] == 0.0 for name in set(COEFFICIENTS) - set(TIMES) - {"transit_ln_path_size"})
+    assert all(coefficients[name] == 0.0 for name in set(COEFFICIENTS) - set(TIMES))
 
 
-def test_a_coefficient_not_given_is_zero_but_for_the_path_size_of_transit_routes():
+def test_a_coefficient_not_given_is_zero():
     coefficients = omn.Classes({"rich": {"coefficients": {"money_eur": 0.2}}})["rich"]["coefficients"]
     assert coefficients["money_eur"] == 0.2
-    assert all(coefficients[name] == 0.0 for name in COEFFICIENTS if name not in ("money_eur", "transit_ln_path_size"))
+    assert all(coefficients[name] == 0.0 for name in COEFFICIENTS if name != "money_eur")
 
 
-@pytest.mark.parametrize("given", [{}, {"coefficients": {"money_eur": 0.2}}])
-def test_the_path_size_of_transit_routes_counts_unless_a_class_says_otherwise(given):
-    """-1: routes that share their ride count as nearly one route (the path-size logit)."""
-    assert omn.Classes({"one": given})["one"]["coefficients"]["transit_ln_path_size"] == -1.0
-
-
-def test_a_class_can_switch_the_path_size_of_transit_routes_off():
-    coefficients = omn.Classes({"one": {"coefficients": {"transit_ln_path_size": 0.0}}})["one"]["coefficients"]
-    assert coefficients["transit_ln_path_size"] == 0.0
+def test_a_class_can_switch_the_path_size_of_transit_routes_on():
+    coefficients = omn.Classes({"one": {"coefficients": {"transit_ln_path_size": -1.0}}})["one"]["coefficients"]
+    assert coefficients["transit_ln_path_size"] == -1.0
 
 
 def test_a_link_column_can_be_a_coefficient():

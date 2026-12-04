@@ -32,9 +32,6 @@ COEFFICIENTS = (
     "walk_ln_path_size",
     "transit_ln_path_size",
 )
-#: The coefficients that are not 0 in a class that does not give them: transit routes that share their ride
-#: count as nearly one route (-1: the path-size logit) unless the class says otherwise.
-NOT_ZERO = {"transit_ln_path_size": -1.0}
 #: The coefficients that are 1 in a class giving no coefficient at all (time-only: cost is minutes); others are 0.
 TIME_ONLY = (
     "car_drive_min",
@@ -56,8 +53,8 @@ class Classes:
     """The classes of travellers, each with its coefficients, its car equivalent and its barred links.
 
     `Classes()` is one class, `everyone`, time-only. `Classes({"<class_id>": {...}, ...})` takes per class
-    `coefficients` (a dict of the names of `COEFFICIENTS` or `<mode>.<link column>`; a name not given is 0, but
-    for `transit_ln_path_size`, which is -1; none given at all: time-only), `car_equivalent` (default 1: a vehicle of the class counts as this many cars) and
+    `coefficients` (a dict of the names of `COEFFICIENTS` or `<mode>.<link column>`; a name not given is 0; none
+    given at all: time-only), `car_equivalent` (default 1: a vehicle of the class counts as this many cars) and
     `barred` (the name of a true/false link column: the links the class may not use).
     """
 
@@ -90,8 +87,7 @@ class Classes:
         return class_id in self._classes
 
     def __getitem__(self, class_id):
-        """One class as a dict: `coefficients` (every name, with its default when not given), `car_equivalent`,
-        `barred`."""
+        """One class as a dict: `coefficients` (every name, 0 when not given), `car_equivalent`, `barred`."""
         return copy.deepcopy(self._classes[class_id])
 
     @property
@@ -126,7 +122,7 @@ def _read_class(class_id, given):
         if key not in CLASS_KEYS:
             raise ValueError(f"classes: class '{class_id}' has the key '{key}'; the keys are {', '.join(CLASS_KEYS)}")
     named = given.get("coefficients") or {}
-    coefficients = {**dict.fromkeys(COEFFICIENTS, 0.0), **NOT_ZERO}
+    coefficients = dict.fromkeys(COEFFICIENTS, 0.0)
     if not named:
         coefficients.update(dict.fromkeys(TIME_ONLY, 1.0))
     for name, value in named.items():

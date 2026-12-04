@@ -159,15 +159,18 @@ def test_routes_that_share_a_ride_have_the_path_size_of_their_shared_minutes():
     assert shared_ride().routes["path_size"].tolist() == pytest.approx([2 / 3, 2 / 3], rel=1e-12)
 
 
-def test_the_logsum_counts_routes_that_share_a_ride_as_less_than_two():
-    # Each route: waits of 5 + 5 min and rides of 15 min: 25. The logsum: 25 - mu * ln(2 * 2 / 3), mu 0.5.
-    assert cost(shared_ride()) == pytest.approx([25.0 - 0.5 * math.log(4 / 3)], rel=1e-12)
+TIME_ONLY = {name: 1.0 for name in PRICED if name.endswith("_min")}
 
 
-def test_a_class_that_switches_the_path_size_off_counts_them_as_two():
-    time_only = {name: 1.0 for name in PRICED if name.endswith("_min")}
-    result = shared_ride({**time_only, "transit_ln_path_size": 0.0})
-    assert cost(result) == pytest.approx([25.0 - 0.5 * math.log(2)], rel=1e-12)
+def test_by_default_the_logsum_is_the_plain_logits():
+    # Each route: waits of 5 + 5 min and rides of 15 min: 25. Two routes of equal cost: 25 - mu * ln 2, mu 0.5.
+    assert cost(shared_ride()) == pytest.approx([25.0 - 0.5 * math.log(2)], rel=1e-12)
+
+
+def test_with_the_path_size_on_the_logsum_counts_routes_that_share_a_ride_as_less_than_two():
+    # With the class's `transit_ln_path_size` at -1: 25 - mu * ln(2 * 2 / 3).
+    result = shared_ride({**TIME_ONLY, "transit_ln_path_size": -1.0})
+    assert cost(result) == pytest.approx([25.0 - 0.5 * math.log(4 / 3)], rel=1e-12)
 
 
 # What is no route.
@@ -599,12 +602,14 @@ def test_a_transit_routes_table_cannot_be_drawn_as_links():
 
 # Routes of equal cost and unequal path size. Line L from S1 to S2 in 10 min, then M or N on to S3 in 5 min; and
 # line X from S1 to S3 in 20 min; all every 10 min. Each route costs 25 min. L then M and L then N share L's ride
-# (path size 2 / 3 each); X shares nothing (1). The shares follow the path sizes: 2 / 7, 2 / 7 and 3 / 7.
+# (path size 2 / 3 each); X shares nothing (1). With the class's path-size coefficient at -1 the shares follow
+# the path sizes: 2 / 7, 2 / 7 and 3 / 7.
 def test_among_routes_of_equal_cost_the_shares_follow_the_path_sizes():
     network = network_of({"n1": 0, "n2": 50_000, "n3": 100_000}, [("n1", "n2", False), ("n2", "n3", False)], {"O": "n1", "D": "n3"})
     lines = {"L": (10.0, 0.0, ["S1", "S2"], [10.0]), "M": (10.0, 0.0, ["S2", "S3"], [5.0]), "N": (10.0, 0.0, ["S2", "S3"], [5.0]), "X": (10.0, 0.0, ["S1", "S3"], [20.0])}
     transit = transit_of(network, {"S1": 0, "S2": 50_000, "S3": 100_000}, lines)
-    routes = run(network, transit, ROW, routes="logit", max_routes=3).routes.set_index("legs")["probability"]
+    path_size_on = {**TIME_ONLY, "transit_ln_path_size": -1.0}
+    routes = run(network, transit, ROW, path_size_on, routes="logit", max_routes=3).routes.set_index("legs")["probability"]
     assert [routes["L:S1>S2;M:S2>S3"], routes["L:S1>S2;N:S2>S3"], routes["X:S1>S3"]] == pytest.approx([2 / 7, 2 / 7, 3 / 7], rel=1e-12)
 
 
