@@ -237,7 +237,8 @@ fn shortest_routes<'py>(
 
 /// `distinct_routes(graph, cost, arc_group, od_origin, od_destination, k, threads)`: as
 /// `shortest_routes`, but a route reaches no group twice; `arc_group` gives for each arc the group
-/// it reaches, or 4 294 967 295 for none.
+/// it reaches, or 4 294 967 295 for none. For graphs in which the nodes a way has passed matter
+/// only through the groups it has reached (a graph of stops); elsewhere a route can be missed.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn distinct_routes<'py>(

@@ -270,9 +270,11 @@ impl Eq for Waiting {}
 /// The at most `k` cheapest routes from `origin` to `destination` that pass no node twice and
 /// reach no group twice, cheapest first, with their costs.
 ///
-/// The list of ways only grows while the pair is searched. It stays small because at most `k`
-/// ways grow on from one node with one set of groups reached: the ways come off the heap cheapest
-/// first there (they share the cost to go), so the first `k` are the cheapest.
+/// The list of ways only grows while the pair is searched. At most `k` ways grow on from one node
+/// with one set of groups reached: the ways come off the heap cheapest first there (they share
+/// the cost to go), so the first `k` are the cheapest. That keeps the list short along a corridor
+/// of groups. Where very many sets of groups can be reached below the cost of the k-th route (a
+/// dense mesh of lines, or a pair that has no route by the rule), the list can still grow large.
 fn k_distinct(
     graph: &Graph,
     cost: &[f64],
@@ -378,6 +380,11 @@ pub fn shortest_routes(
 /// The `k` cheapest routes of each pair that reach no group twice (and pass no node twice),
 /// cheapest first, ties by the smaller sequence of arcs. `arc_group` gives for each arc the group
 /// it reaches, or `NO_GROUP`. As `shortest_routes` otherwise.
+///
+/// The graph must be such that the nodes a way has passed matter only through the groups it has
+/// reached (as where every node belongs to a group that the arcs into it reach): of the ways at
+/// one node with the same groups reached only the `k` cheapest grow on. On a graph without that
+/// property a route can be missed when more than one is asked for; use `shortest_routes` there.
 ///
 /// # Errors
 /// As `shortest_routes`, and when `arc_group` has not one value per arc.
@@ -561,7 +568,8 @@ mod tests {
     // group: then the cheapest route, arcs 0, 2, 4, reaches it twice and is no route.
 
     #[test]
-    fn without_groups_the_routes_are_the_loopless_ones() {
+    fn on_the_diamond_without_groups_the_routes_are_the_loopless_ones() {
+        // (True of this graph, which has no cycle; not of every graph: see `distinct_routes`.)
         let (graph, cost) = diamond(vec![true; 4]);
         let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 5], &[0], &[3], 3, 1).unwrap();
         assert_eq!(routes.cost, [4.0, 5.0, 8.0]);
@@ -634,10 +642,31 @@ mod tests {
 
     #[test]
     fn distinct_routes_of_equal_cost_come_by_the_smaller_sequence_of_arcs() {
-        // Two arcs from 0 to 1 and one on to 2, all costing 1: the routes are arcs 0, 2 and 1, 2.
-        let graph = Graph::new(3, vec![0, 0, 1], vec![1, 1, 2], vec![true; 3]).unwrap();
-        let routes = distinct_routes(&graph, &[1.0; 3], &[NO_GROUP; 3], &[0], &[2], 2, 1).unwrap();
-        assert_eq!(routes.arcs, [0, 2, 1, 2]);
+        // Arcs 0: 0->1 (1), 1: 0->2 (3), 2: 1->2 (2). From 0 to 2 both routes cost 3: the arc 1
+        // alone arrives first in the search, and arcs 0, 2 are the smaller sequence.
+        let graph = Graph::new(3, vec![0, 0, 1], vec![1, 2, 2], vec![true; 3]).unwrap();
+        let cost = [1.0, 3.0, 2.0];
+        let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 3], &[0], &[2], 2, 1).unwrap();
+        assert_eq!((routes.arcs_per_route, routes.arcs), (vec![2, 1], vec![0, 2, 1]));
+    }
+
+    #[test]
+    fn a_corridor_without_a_route_is_searched_to_its_end() {
+        // Nodes 0 to 16 in a row, four arcs from each to the next, each reaching the next node's
+        // group; the last arcs, into node 16, reach group 1 again. No way arrives without
+        // reaching group 1 twice. There are 4^15 ways to node 15: only because at most k of the
+        // ways at one node with the same groups grow on does the search come to its end.
+        let (mut from, mut to, mut group) = (Vec::new(), Vec::new(), Vec::new());
+        for node in 0..16_u32 {
+            for _ in 0..4 {
+                from.push(node);
+                to.push(node + 1);
+                group.push(if node == 15 { 1 } else { node + 1 });
+            }
+        }
+        let graph = Graph::new(17, from, to, vec![true; 17]).unwrap();
+        let routes = distinct_routes(&graph, &[1.0; 64], &group, &[0], &[16], 3, 1).unwrap();
+        assert_eq!(routes.routes_per_pair, [0]);
     }
 
     #[test]

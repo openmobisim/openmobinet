@@ -282,10 +282,18 @@ def test_staying_on_board_round_two_loops_at_one_stop_is_one_ride():
     assert cost(ring("PSTSVSU", (3.0, 1.0, 1.0, 1.0, 1.0, 3.0), "P", "U", routes="logit", max_routes=1)) == pytest.approx([15.0], rel=1e-12)
 
 
-def test_who_boards_where_a_loop_starts_boards_the_later_call():
-    # Line L calls S, T, S, U. From S to U there is one route, boarding the later call at S: boarding the first
-    # call and riding the loop would be the same vehicle, at S twice.
-    assert ring("STSU", (1.0, 1.0, 3.0), "S", "U", routes="logit").routes["legs"].tolist() == ["L:S>U"]
+def test_who_boards_at_a_stop_that_the_line_comes_back_to_boards_the_later_call():
+    # Line L calls P, S, T, S, U with rides of 3, 1, 1 and 3 min. From S to U there is one route: boarding the
+    # later call at S (a wait of 5 min and 3 min). Boarding the first call and riding the loop (10 min) would be
+    # at S twice, by one and the same vehicle.
+    routes = ring("PSTSU", (3.0, 1.0, 1.0, 3.0), "S", "U", routes="logit").routes
+    assert (routes["legs"].tolist(), routes["cost"].tolist()) == (["L:S>U"], [8.0])
+
+
+def test_a_rider_round_one_loop_can_alight_inside_the_next():
+    # Line L calls P, S, T, S, V, S, U, 3 min to S and 1 min a ride after. P to V: stay on board round the first
+    # loop and alight at V: 5 + 3 + 2 + 1 = 11 min.
+    assert cost(ring("PSTSVSU", (3.0, 1.0, 1.0, 1.0, 1.0, 3.0), "P", "V", routes="logit", max_routes=1)) == pytest.approx([11.0], rel=1e-12)
 
 
 def test_a_long_corridor_of_stops_is_searched_in_little_time_and_memory():
