@@ -426,9 +426,14 @@ def test_the_sequence_of_a_call_is_a_whole_number_in_the_lines_table():
 # A line that calls twice at one stop. Stops A, B, C at nodes 50 km apart; zones on all three. Line L, every 20 min,
 # calls A, B, A, C with rides of 2, 2 and 10 min. The vehicle met at A's first call is the vehicle that leaves A
 # for C 4 min later: boarding it there gains nothing, and it must not be waited for as a second line.
-def back_at_a_stop(calls=("A", "B", "A", "C"), times=(2.0, 2.0, 10.0)):
-    network = network_of({"a": 0, "b": 50_000, "c": 100_000}, [("a", "b", True), ("b", "c", True)], {"ZA": "a", "ZB": "b", "ZC": "c"})
-    return network, transit_of(network, {"A": 0, "B": 50_000, "C": 100_000}, {"L": (20.0, 0.0, list(calls), list(times))})
+def back_at_a_stop(calls=("A", "B", "A", "C"), times=(2.0, 2.0, 10.0), other=None):
+    """The network (with two more stops, Z before A and D after C), and line L; `other` are more lines."""
+    points = {"z": -50_000, "a": 0, "b": 50_000, "c": 100_000, "d": 150_000}
+    network = network_of(points, [("z", "a", True), ("a", "b", True), ("b", "c", True), ("c", "d", True)], {f"Z{name.upper()}": name for name in points})
+    lines = {"L": (20.0, 0.0, list(calls), list(times)), **(other or {})}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)  # a line back at a stop is counted: its own test below
+        return network, transit_of(network, {name.upper(): x for name, x in points.items()}, lines)
 
 
 def test_a_vehicle_that_is_back_at_a_stop_is_not_waited_for_as_two_lines():
@@ -457,6 +462,40 @@ def test_who_boards_at_the_earlier_call_stays_on_board_through_the_calls_between
     # 10 min and 4 min of riding. (A's later call leads only to B.)
     network, transit = back_at_a_stop(("A", "B", "C", "A", "B"), (2.0, 2.0, 2.0, 2.0))
     assert cost(run(network, transit, [("ZA", "ZC", "everyone", "transit", 100.0)])) == pytest.approx([14.0], rel=1e-12)
+
+
+def test_who_boards_at_the_earlier_call_rides_until_the_vehicle_is_next_back_not_last_back():
+    # Line L calls A, B, A, C, A, D with rides of 2, 3, 4, 5 and 6 min. A to C: only A's second call leads there
+    # without leaving the vehicle (the first call's riders ride until A's second call): a wait of 10 min and 4 min.
+    network, transit = back_at_a_stop(("A", "B", "A", "C", "A", "D"), (2.0, 3.0, 4.0, 5.0, 6.0))
+    assert cost(run(network, transit, [("ZA", "ZC", "everyone", "transit", 100.0)])) == pytest.approx([14.0], rel=1e-12)
+
+
+def test_riders_who_stay_on_board_are_counted_on_each_segment_they_ride():
+    # Line L calls A, B, C, A, B: 100 from A to C ride the first and the second segment.
+    network, transit = back_at_a_stop(("A", "B", "C", "A", "B"), (2.0, 2.0, 2.0, 2.0))
+    assert run(network, transit, [("ZA", "ZC", "everyone", "transit", 100.0)]).lines["flow"].tolist() == [100.0, 100.0, 0.0, 0.0, 0.0]
+
+
+def test_a_transfer_onto_the_line_does_not_wait_for_one_vehicle_as_two_either():
+    # Line M, every 20 min, from Z to A in 3 min; then line L to C. Z to C: a wait of 10 min, 3 min, a wait of
+    # 10 min for A's second call and its ride of 10 min: 33.
+    network, transit = back_at_a_stop(other={"M": (20.0, 0.0, ["Z", "A"], [3.0])})
+    assert cost(run(network, transit, [("ZZ", "ZC", "everyone", "transit", 100.0)])) == pytest.approx([33.0], rel=1e-12)
+
+
+def test_a_line_back_at_a_stop_where_it_can_be_boarded_again_is_counted():
+    network = network_of({"a": 0, "b": 50_000, "c": 100_000}, [("a", "b", True), ("b", "c", True)], {"O": "a", "D": "c"})
+    with pytest.warns(omn.TableWarning, match="^lines_back_at_a_stop: 1 "):
+        transit_of(network, {"A": 0, "B": 50_000, "C": 100_000}, {"L": (20.0, 0.0, ["A", "B", "A", "C"], [2.0, 2.0, 10.0])})
+
+
+def test_a_line_that_ends_where_it_starts_is_not_counted_as_back_at_a_stop():
+    network = network_of({"a": 0, "b": 50_000}, [("a", "b", True)], {"O": "a", "D": "b"})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", omn.TableWarning)
+        transit = transit_of(network, {"A": 0, "B": 50_000}, {"L": (20.0, 0.0, ["A", "B", "A"], [2.0, 2.0])})
+    assert transit.warnings == {}
 
 
 def test_two_calls_that_both_lead_to_the_destination_are_two_chances_to_board():

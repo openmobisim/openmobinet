@@ -49,9 +49,13 @@ class Transit:
     not joined (`stops_far_from_network`, and `stops_without_walk_node` where the network has no walk link or the
     stop no place); `stops` holds the others.
 
-    A line may call more than once at a stop. Who boards at the earlier call rides at most until the vehicle is
-    back at that stop: staying on would be boarding the same vehicle there at its later call, which the later
-    call's own boarding stands for. So one vehicle is never waited for as if it were two.
+    A line may be back at a stop at a later call. A model by frequency takes the vehicles of every call as coming
+    on their own, and here they are the same vehicles; so who boards at the earlier call rides at most until the
+    vehicle is back at that stop (riding on is what boarding at the later call stands for). The wait for one
+    vehicle is then counted once, in minutes. The cost is still not exact in three cases: where waiting is priced
+    above riding (too high, by at most the difference times the minutes round the loop); where a transfer costs
+    less than its wait is worth, or two stops both come again (too low: the vehicle can be left and boarded
+    again). Such lines are counted in `warnings` (`lines_back_at_a_stop`).
 
     The lines can be assigned on the network they were made for or on a changed copy of it (other times, closed
     links) that still has the nodes the stops are joined to.
@@ -66,7 +70,7 @@ class Transit:
         self.stop_walk_max = float(stop_walk_max)
         self._stops = _read_stops(stops, network, self.stop_walk_max, self.warnings)
         self._lines = _read_lines(lines)
-        self._line_stops = _read_line_stops(line_stops, self._lines, self._stops)
+        self._line_stops = _read_line_stops(line_stops, self._lines, self._stops, self.warnings)
 
     @classmethod
     def from_tables(cls, lines, line_stops, stops, network, stop_walk_max=STOP_WALK_MAX):
@@ -152,7 +156,7 @@ def _read_lines(source):
     return frame.reset_index(drop=True)
 
 
-def _read_line_stops(source, lines, stops):
+def _read_line_stops(source, lines, stops, counts):
     frame = tables.read_table(source, "line_stops", ["line_id", "stop_id"])
     tables.require(frame, "line_stops", ["line_id", "sequence", "stop_id"])
     for column in ("line_id", "stop_id"):
@@ -185,6 +189,11 @@ def _read_line_stops(source, lines, stops):
     whole = frame["time_to_next_min"].groupby([frame["line_id"], last_joined], sort=False).transform(lambda t: t.sum(skipna=False))
     frame["time_to_next_min"] = whole
     frame = frame[joined].reset_index(drop=True)
+    # The lines that are back at a stop at a later call that can be boarded (a line's last call cannot).
+    boarded = frame[frame.groupby("line_id", sort=False).cumcount(ascending=False) > 0]
+    back = boarded.loc[boarded.duplicated(["line_id", "stop_id"]), "line_id"].drop_duplicates()
+    about = "line(s) back at a stop where they can be boarded again: the cost of a journey from there is not exact"
+    tables.warn(counts, "lines_back_at_a_stop", [f"line '{line}'" for line in back], about)
     return frame
 
 
