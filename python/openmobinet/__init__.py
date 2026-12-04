@@ -10,6 +10,7 @@ from openmobinet.network import Network
 from openmobinet.result import Result
 from openmobinet.skim import shortest_route, skim
 from openmobinet.tables import TableWarning
+from openmobinet.transit import Transit, assign_transit
 
 #: The package's version, in the form the wheel carries (PEP 440); its one source is the Cargo workspace.
 __version__ = _core.version()
@@ -21,8 +22,10 @@ __all__ = [
     "Network",
     "Result",
     "TableWarning",
+    "Transit",
     "__version__",
     "assign",
+    "assign_transit",
     "case",
     "convert",
     "plot",

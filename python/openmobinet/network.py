@@ -118,13 +118,18 @@ class Network:
         """For each link, in table order, whether `mode` can use it, as a boolean array.
 
         A link serves a mode when its `modes` names it and both its ends are nodes; a car link also needs a
-        `car_time_min` or a `car_speed_km_h` (otherwise it is left out: warning `links_without_time`).
+        `car_time_min` or a `car_speed_km_h` (otherwise it is left out: warning `links_without_time`). Worked out
+        once per mode and kept (a changed network is a new network); the array is not to be written to.
         """
-        links = self._links
-        usable = tables.has_mode(links["modes"], mode) & _ends_known(links, self._nodes)
-        if mode == "car":
-            usable &= _has_car_time(links)
-        return usable
+        kept = self.__dict__.setdefault("_served", {})
+        if mode not in kept:
+            links = self._links
+            usable = tables.has_mode(links["modes"], mode) & _ends_known(links, self._nodes)
+            if mode == "car":
+                usable &= _has_car_time(links)
+            usable.flags.writeable = False
+            kept[mode] = usable
+        return kept[mode]
 
     def _is_connector(self):
         if "road_class" not in self._links.columns:

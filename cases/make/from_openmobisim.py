@@ -3,9 +3,9 @@
 Usage: python from_openmobisim.py IN_FOLDER OUT_FOLDER
 
 IN_FOLDER is one case of "openmobisim example cases", version 2 (Zenodo, doi:10.5281/zenodo.24585967), unzipped:
-it holds `nodes.parquet`, `links.parquet`, `trips.parquet`, `run.toml` and `LICENCE.md`. OUT_FOLDER receives the
-case: `nodes.parquet`, `links.parquet`, `zones.parquet`, `zone_points.parquet`, `demand.parquet`, `case.toml`,
-`LICENCE.md` and `SHA256SUMS`. Needs numpy, pandas, pyarrow, scipy and openmobinet. It prints what it made.
+it holds `nodes.parquet`, `links.parquet`, `trips.parquet`, `gtfs.zip`, `run.toml` and `LICENCE.md`. OUT_FOLDER
+receives the case: `nodes.parquet`, `links.parquet`, `zones.parquet`, `zone_points.parquet`, `demand.parquet`,
+`stops.parquet`, `lines.parquet`, `line_stops.parquet`, `case.toml`, `LICENCE.md` and `SHA256SUMS`. Needs numpy, pandas, pyarrow, scipy and openmobinet. It prints what it made.
 
 How the published trips become zones and a demand table:
 1. The trip-end points are the distinct (longitude, latitude) of the trips' origins and destinations.
@@ -27,7 +27,20 @@ How the published trips become zones and a demand table:
 8. The demand counts the trips (one trip each, all departing within one hour) per origin zone, destination zone,
    class and set of modes.
 9. `case.toml` takes the speeds and the classes' coefficients from `run.toml`, and its sources from `LICENCE.md`.
+
+How the published timetable (`gtfs.zip`, one service day) becomes transit lines by frequency:
+10. A line is one route with one sequence of stops. Its departures are those from its first stop inside the
+    window of `run.toml` (`window_start_s` up to, not including, `window_end_s`); a sequence without one is left
+    out. `headway_min` is the window's minutes divided by the departures. `time_to_next_min` is the mean over
+    those departures of the time from the departure at a stop to the departure at the next, and on the last
+    segment to the arrival. `line_id` is the route's short name (else its id), a colon and the sequence's number
+    among those of that name, in order of first departure (among equal first departures in the order of the
+    route's id, then of the stops' ids). `kind` follows the route's type. `stops.parquet` holds the stops the
+    lines call at, in the feed's order. Every trip of the feed is taken as running on its one service day, and
+    every call as open to boarding and alighting: the feed's calendar exceptions and its `pickup_type` and
+    `drop_off_type` are not read.
 """
+
 
 import hashlib
 import re
@@ -45,6 +58,7 @@ import pyarrow.parquet as pq
 from scipy.spatial import Voronoi
 
 import openmobinet as omn
+from timetable import make_lines, read_timetable
 from openmobinet.cases import to_toml
 from openmobinet.network import distance_m
 
@@ -327,10 +341,14 @@ def write_network(in_folder, out_folder, new_nodes, new_links):
     write(append_rows(links, new_links), out_folder / "links.parquet")
 
 
-def write_tables(out_folder, zones, zone_points, demand):
-    """zones.parquet, zone_points.parquet and demand.parquet, with their columns' types fixed."""
+def write_tables(out_folder, zones, zone_points, demand, stops, lines, line_stops):
+    """The case's tables other than nodes and links as Parquet files, with their columns' types fixed."""
     text, real, whole = pa.string(), pa.float64(), pa.int64()
     columns = {
+        "stops": ([("stop_id", text), ("name", text), ("lon_deg", real), ("lat_deg", real)], stops),
+        "lines": ([("line_id", text), ("name", text), ("kind", text), ("headway_min", real)], lines),
+        "line_stops": ([("line_id", text), ("sequence", whole), ("stop_id", text), ("time_to_next_min", real)],
+                       line_stops),
         "zones": ([("zone_id", text), ("node_id", text), ("lon_deg", real), ("lat_deg", real), ("kind", text),
                    ("shape", text), ("points", whole), ("trip_ends", whole)], zones),
         "zone_points": ([("lon_deg", real), ("lat_deg", real), ("zone_id", text), ("trip_ends", whole)], zone_points),
@@ -340,6 +358,21 @@ def write_tables(out_folder, zones, zone_points, demand):
     for name, (fields, frame) in columns.items():
         arrays = [pa.array([None if pd.isna(v) else v for v in frame[c]], type=t) for c, t in fields]
         write(pa.Table.from_arrays(arrays, schema=pa.schema(fields)), out_folder / f"{name}.parquet")
+
+
+# Step 10: the transit lines, from the timetable (timetable.py).
+
+
+def report_lines(lines, line_stops, stops, left_out, transit):
+    headway = lines["headway_min"]
+    print(f"lines: {len(lines)} ({left_out} stop sequences without a departure in the window left out), "
+          f"{len(line_stops)} calls at {len(stops)} stops")  # fmt: skip
+    print(f"  by kind: {lines['kind'].value_counts().sort_index().to_dict()}")
+    print(f"  headway, min: least {headway.min():.1f}, median {headway.median():.1f}, largest {headway.max():.1f}; "
+          f"{int((headway == headway.max()).sum())} line(s) at the largest")  # fmt: skip
+    gap = transit.stops["gap_m"]
+    print(f"  stops joined to a walk node: {len(gap)}; within 100 m: {int((gap <= 100).sum())}, "
+          f"beyond 1 000 m: {int((gap > 1000).sum())}, the farthest {gap.max() / 1000:.1f} km")  # fmt: skip
 
 
 # Step 9: case.toml, the licence and the checksums.
@@ -360,7 +393,7 @@ def licence_sentences(text):
         elif paragraph and not line.strip():
             break
     said = {}
-    for name in ("nodes.parquet", "links.parquet", "trips.parquet", "run.toml"):
+    for name in ("nodes.parquet", "links.parquet", "trips.parquet", "gtfs.zip", "run.toml"):
         naming = [b for b in bullets if f"`{name}`" in b]
         # "The network (`nodes.parquet`, `links.parquet`): ..." becomes "The network: ...".
         said[name] = re.sub(r"\s*\(`[^)]*`\)", "", naming[0]) if naming else " ".join(paragraph)
@@ -385,6 +418,9 @@ def case_toml(name, run, licence, added):
         "demand": f"{said['trips.parquet']} The published trips, all departing within one hour, counted per origin "
         "zone, destination zone, class and set of modes.",
         "classes": f"{said['run.toml']} The coefficients and speeds of the published run.toml.",
+        "transit": f"{said['gtfs.zip']} One line per route and sequence of stops of the published timetable, its "
+        f"headway the {(run['window_end_s'] - run['window_start_s']) // 60} minutes of the run's window divided by "
+        "its departures from its first stop in them; a sequence without one is left out.",
     }
     document = {
         "format": 1,
@@ -497,12 +533,15 @@ def main(in_folder, out_folder):
     zones = place_zones(groups, modes_of_zones(demand), nodes, links, origin)
     new_nodes, new_links, zones = connect(zones, nodes, links)
     write_network(in_folder, out_folder, new_nodes, new_links)
-    write_tables(out_folder, zones, zone_points, demand)
+    feed = read_timetable(in_folder / run["transit"]["gtfs_file"])
+    stops, lines, line_stops, left_out = make_lines(feed, run["window_start_s"], run["window_end_s"])
+    write_tables(out_folder, zones, zone_points, demand, stops, lines, line_stops)
     toml = case_toml(name, run, licence, added=len(new_links) > 0)
     (out_folder / "case.toml").write_text(toml, encoding="utf-8", newline="\n")
     shutil.copyfile(in_folder / "LICENCE.md", out_folder / "LICENCE.md")
     write_checksums(out_folder)
     report(name, zones, zone_points, demand, new_links, in_folder, nodes, links)
+    report_lines(lines, line_stops, stops, left_out, omn.read_case(out_folder).transit)
     print(f"written to {out_folder.name}/ in {time.perf_counter() - started:.1f} s")
 
 
