@@ -172,8 +172,37 @@ def test_the_record_of_an_equilibrium_holds_the_settings_of_the_congestion():
     settings = run(two_links(), max_iterations=7, threads=1).record["settings"]
     assert settings == {
         "routes": "least_cost", "congestion": True, "method": "frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
-        "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "threads": 1,
+        "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "max_seconds": 3600.0, "threads": 1,
     }  # fmt: skip
+
+
+# What stops the loop: the first of the gap reached, the iterations used up, the seconds used up.
+def test_a_run_that_reaches_its_gap_says_so():
+    assert run(two_links(), gap=1e-2).record["found"]["stopped_by"] == "gap"
+
+
+def test_a_run_that_uses_up_its_iterations_says_so():
+    assert run(two_links(10.0, 12.0), method="msa", gap=0.0, max_iterations=5).record["found"]["stopped_by"] == "max_iterations"
+
+
+def test_a_run_that_uses_up_its_seconds_says_so():
+    # No time at all: the first iteration is the last, whatever the machine.
+    assert run(two_links(10.0, 12.0), method="msa", gap=0.0, max_seconds=0.0).record["found"]["stopped_by"] == "max_seconds"
+
+
+def test_a_run_without_time_stops_after_its_first_iteration():
+    assert len(run(two_links(10.0, 12.0), method="msa", gap=0.0, max_seconds=0.0).iterations) == 1
+
+
+def test_a_run_stopped_by_its_seconds_above_its_gap_is_counted():
+    result = run(two_links(10.0, 12.0), method="msa", gap=0.0, max_seconds=0.0)
+    assert result.record["warnings"].get("gap_not_reached") == 1
+
+
+@pytest.mark.parametrize("seconds", [-1.0, float("nan")])
+def test_seconds_that_are_not_zero_or_more_are_refused(seconds):
+    with pytest.raises(ValueError, match="max_seconds"):
+        run(two_links(), max_seconds=seconds)
 
 
 def test_a_run_stops_at_the_first_iteration_whose_gap_is_small_enough():

@@ -17,7 +17,7 @@ import pandas as pd
 from openmobinet import _core, costs, tables
 from openmobinet.classes import Classes
 from openmobinet import logit
-from openmobinet.graph import mode_graph, thread_count
+from openmobinet.graph import mode_graph, stopped_by, thread_count
 from openmobinet.result import Result
 from openmobinet.skim import pairs_table, zone_costs
 
@@ -31,6 +31,7 @@ DEFAULTS = {
     "bpr_beta": 4.0,
     "max_iterations": 500,
     "gap": 1e-4,
+    "max_seconds": 3600.0,
     "nest_scale": 0.5,
     "max_routes": 6,
     "step_exponent": 1.0,
@@ -76,7 +77,7 @@ def settings_of(mode, given):
         if run[name] not in words:
             raise ValueError(f"settings: {name} is '{run[name]}'; it is one of {', '.join(words)}")
     run["congestion"] = mode == "car" if run["congestion"] is None else bool(run["congestion"]) and mode == "car"
-    for name in ("bpr_alpha", "bpr_beta", "gap", "nest_scale", "step_exponent"):
+    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent"):
         run[name] = float(run[name])
         if not run[name] >= 0:
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
@@ -100,9 +101,9 @@ def settings_used(run):
     if run["routes"] == "logit":
         used += ["nest_scale", "max_routes"]
         if run["congestion"]:
-            used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "step_exponent"]
+            used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent"]
     elif run["congestion"]:
-        used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap"]
+        used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
     return {name: run[name] for name in [*used, "threads"]}
 
 
@@ -338,7 +339,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
         objective = objective_of(x)
         if watch is not None:
             watch(n, x, {"gap": gap, "objective": objective, "cost_of_flows": cost_of_flows, "cost_of_least": cost_of_least})
-        done = gap <= run["gap"] or n == run["max_iterations"]
+        done = stopped_by(gap, n, time.perf_counter() - started, run) is not None
         step = np.nan  # the iteration that stops takes no step: its gap belongs to the flows returned
         if not done:
             towards = y
@@ -415,8 +416,12 @@ def assign(network, demand, classes=None, mode="car", **settings):
         arc_flows, arc_times, iterations = equilibrium(network, classes, graph, rows, run)
         flows = {class_id: graph.per_link(flow) for class_id, flow in arc_flows.items()}
         time_min = graph.per_link(arc_times, fill=np.nan)
-    if iterations and not iterations[-1]["gap"] <= run["gap"]:
-        about = f"model(s) stopped at {run['max_iterations']} iterations above the gap {run['gap']:g}"
+    stop = None
+    if iterations:  # the last iteration's own seconds say what stopped it
+        stop = stopped_by(iterations[-1]["gap"], iterations[-1]["iteration"], np.inf, run)
+    if stop not in (None, "gap"):
+        limit = f"{run['max_iterations']} iterations" if stop == "max_iterations" else f"{run['max_seconds']:g} s"
+        about = f"model(s) stopped at {limit} above the gap {run['gap']:g}"
         tables.warn(counts, "gap_not_reached", [f"{mode}, at a gap of {iterations[-1]['gap']:.3g}"], about)
     class_costs = link_costs(network, classes, mode, time_min, set(rows["class_id"]))
     # Which rows have a route does not depend on the times: one loading at the final costs tells.
@@ -441,6 +446,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     found = {"iterations": len(iterations), "modes": {mode: of_mode}}
     if run["congestion"]:
         found["gap"] = float(iterations["gap"].iloc[-1])
+        found["stopped_by"] = stop
     if skims is None:
         skims = skims_of_rows(network, classes, mode, time_min, rows, run["threads"])
     result = Result(
