@@ -262,6 +262,28 @@ def test_a_line_that_is_back_at_a_stop_can_be_left_there_and_boarded_at_its_late
     assert cost(ring("PSTSU", (3.0, 20.0, 20.0, 3.0), "P", "U", routes="logit", max_routes=1)) == pytest.approx([16.0], rel=1e-12)
 
 
+def test_staying_on_board_round_a_lines_own_loop_is_one_ride():
+    # The same line with a loop of 1 + 1 min: staying on board is 5 + 3 + 2 + 3 = 13 min, cheaper than leaving
+    # at S and waiting 5 min for the later call (16).
+    assert cost(ring("PSTSU", (3.0, 1.0, 1.0, 3.0), "P", "U", routes="logit", max_routes=1)) == pytest.approx([13.0], rel=1e-12)
+
+
+def test_the_riders_round_a_loop_are_counted_on_each_of_its_segments():
+    lines = ring("PSTSU", (3.0, 1.0, 1.0, 3.0), "P", "U", routes="logit", max_routes=1).lines
+    assert lines["flow"].tolist() == [100.0, 100.0, 100.0, 100.0, 0.0]
+
+
+def test_six_routes_are_found_however_many_cheaper_ways_come_back_to_a_stop():
+    # O on n1, D on n2 400 m away, stop S on n1; stop F on n3, 9 km from n1. Four lines run from S to F and four
+    # back, each every 10 min in 10 min. Riding out and back (35 min, 16 ways and more) is at S twice. The eight
+    # routes: a line out and 9.4 km on foot, or 9 km on foot and a line back and 400 m on foot, each 132.5 min.
+    network = network_of({"n1": 0, "n2": 400, "n3": -9000}, [("n1", "n2", True), ("n1", "n3", True)], {"O": "n1", "D": "n2"})
+    lines = {f"out{i}": (10.0, 0.0, ["S", "F"], [10.0]) for i in range(4)}
+    lines.update({f"back{i}": (10.0, 0.0, ["F", "S"], [10.0]) for i in range(4)})
+    transit = transit_of(network, {"S": 0, "F": -9000}, lines)
+    assert run(network, transit, ROW, routes="logit").routes["cost"].tolist() == pytest.approx([132.5] * 6, rel=1e-12)
+
+
 # The cheapest routes against every route listed in the test. Stops 0 to 4 stand on nodes in a row, 400 m apart,
 # with walk links both ways (5 min a link); a zone on every node. A route here is a list of rides (line, call
 # boarded, call left) that is never at one stop twice; its cost is summed by hand from PRICED.
@@ -274,9 +296,12 @@ def random_lines(seed):
     return lines
 
 
-def every_route(lines, origin, destination):
-    """The cost of every route from the node `origin` to the node `destination`."""
+def every_route(lines, origin, destination, prices=PRICED, spread=1):
+    """The cost of every route from the node `origin` to the node `destination`; stop s stands on the node
+    `spread` * s, and the class pays `prices`."""
     found = []
+    PRICED = prices  # the names below are the coefficients' own
+    lines = {name: (h, f, [spread * c for c in calls], t) for name, (h, f, calls, t) in lines.items()}
 
     def extend(stops, spent, last, left=None):
         for name, (headway, fare, calls, times) in lines.items():
@@ -311,6 +336,22 @@ def test_the_six_cheapest_routes_cost_what_listing_every_route_gives(seed):
     routes = run(network, transit, rows, PRICED, routes="logit").routes
     for (o, d), its in routes.groupby(["origin", "destination"], sort=False):
         assert its["cost"].tolist() == pytest.approx(every_route(lines, int(o[1]), int(d[1]))[:6], rel=1e-9)
+
+
+def test_two_classes_whose_costs_differ_only_on_the_lines_have_each_their_own_routes():
+    """61 zones on a row of nodes and five stops on every fifteenth node: 610 arcs are walks, the same for both
+    classes, before the first arc of a line. The hasty class pays five times as much per minute of a first wait."""
+    lines = random_lines(3)
+    network = network_of({f"n{i}": 400 * i for i in range(61)}, [(f"n{i}", f"n{i + 1}", True) for i in range(60)], {f"Z{i}": f"n{i}" for i in range(61)})
+    transit = transit_of(network, {str(i): 6000 * i for i in range(5)}, {name: (h, f, [str(c) for c in calls], t) for name, (h, f, calls, t) in lines.items()})
+    hasty = {**PRICED, "transit_first_wait_min": 5 * PRICED["transit_first_wait_min"]}
+    classes = omn.Classes({"calm": {"coefficients": PRICED}, "hasty": {"coefficients": hasty}})
+    rows = [(f"Z{o}", f"Z{d}", name, "transit", 10.0) for o in (0, 20, 40, 60) for d in (10, 30, 50) for name in ("calm", "hasty")]
+    demand = omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
+    routes = omn.assign_transit(network, transit, demand, classes, routes="logit").routes
+    for (o, d, name), its in routes.groupby(["origin", "destination", "class_id"], sort=False):
+        expected = every_route(lines, int(o[1:]), int(d[1:]), PRICED if name == "calm" else hasty, spread=15)[:6]
+        assert its["cost"].tolist() == pytest.approx(expected, rel=1e-9)
 
 
 # Properties of the routes, on the built-in case DOTNET (41 zones, 14 lines).
@@ -606,6 +647,46 @@ def test_a_stop_on_another_zones_centroid_is_not_walked_from(routes):
 
     transit = transit_of(network(()), {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
     assert np.isinf(cost(run(network(("n1",)), transit, ROW, routes=routes))[0])
+
+
+@pytest.mark.parametrize("routes", ["strategies", "logit"])
+@pytest.mark.parametrize("closed", ["n2", "n3"])
+def test_no_transfer_walk_starts_or_ends_at_a_stop_on_another_zones_centroid(routes, closed):
+    # The journey with one transfer walks from S2 on n2 to S3 on n3. In a changed copy one of the two nodes is the
+    # centroid of a zone of its own: there is then no journey.
+    def network(shut):
+        points = {"n1": 0, "n2": 5000, "n3": 5240, "n4": 9000, "n5": 9400}
+        walks = [("n1", "n2", False), ("n2", "n3", False), ("n4", "n5", False)]
+        return network_of(points, walks, {"O": "n1", "D": "n5", "C": closed}, closed=shut)
+
+    lines = {"A": (10.0, 0.0, ["S1", "S2"], [10.0]), "B": (20.0, 0.0, ["S3", "S4"], [8.0])}
+    transit = transit_of(network(()), {"S1": 0, "S2": 5000, "S3": 5240, "S4": 9000}, lines)
+    assert np.isinf(cost(run(network((closed,)), transit, JOURNEY, PRICED, routes=routes))[0])
+
+
+@pytest.mark.parametrize("routes", ["strategies", "logit"])
+def test_two_stops_on_one_centroid_are_changed_between(routes):
+    # Line A ends at S2 and line B starts at S3; both stops stand on n2, which in the changed copy is the centroid
+    # of zone C. Changing there needs no walk through the centroid: 5 + 10 + 10 + 8 = 33 min.
+    def network(shut):
+        return network_of({"n1": 0, "n2": 5000, "n3": 9000}, [("n1", "n2", False), ("n2", "n3", False)], {"O": "n1", "D": "n3", "C": "n2"}, closed=shut)
+
+    lines = {"A": (10.0, 0.0, ["S1", "S2"], [10.0]), "B": (20.0, 0.0, ["S3", "S4"], [8.0])}
+    transit = transit_of(network(()), {"S1": 0, "S2": 5000, "S3": 5000, "S4": 9000}, lines)
+    assert cost(run(network(("n2",)), transit, JOURNEY, routes=routes)) == pytest.approx([33.0], rel=1e-12)
+
+
+def test_a_wait_factor_below_zero_is_refused():
+    network, transit = one_transfer()
+    with pytest.raises(ValueError, match="wait_factor"):
+        run(network, transit, JOURNEY, routes="logit", wait_factor=-0.5)
+
+
+def test_a_routes_table_without_a_row_keeps_the_kinds_of_its_columns():
+    network = network_of({"n1": 0, "n2": 240, "n3": 9000}, [("n1", "n2", True), ("n2", "n3", False)], {"O": "n1", "D": "n2"})
+    transit = transit_of(network, {"S1": 0, "S3": 9000}, {"A": (10.0, 0.0, ["S1", "S3"], [9.0])})
+    kinds = run(network, transit, ROW, routes="logit").routes.dtypes
+    assert (kinds["route"].kind, kinds["in_vehicle_min"].kind, kinds["flow"].kind) == ("i", "f", "f")
 
 
 # What is kept between runs.

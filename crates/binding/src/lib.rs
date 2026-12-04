@@ -235,6 +235,47 @@ fn shortest_routes<'py>(
     ))
 }
 
+/// `distinct_routes(graph, cost, arc_group, od_origin, od_destination, k, threads)`: as
+/// `shortest_routes`, but a route reaches no group twice; `arc_group` gives for each arc the group
+/// it reaches, or 4 294 967 295 for none.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn distinct_routes<'py>(
+    py: Python<'py>,
+    graph: &Graph,
+    cost: &[u8],
+    arc_group: &[u8],
+    od_origin: &[u8],
+    od_destination: &[u8],
+    k: usize,
+    threads: usize,
+) -> PyResult<RouteBytes<'py>> {
+    let graph = Arc::clone(&graph.inner);
+    let cost = values("cost", cost)?;
+    let arc_group = indices("arc_group", arc_group)?;
+    let od_origin = indices("od_origin", od_origin)?;
+    let od_destination = indices("od_destination", od_destination)?;
+    let found = py
+        .detach(move || {
+            routes::distinct_routes(
+                &graph,
+                &cost,
+                &arc_group,
+                &od_origin,
+                &od_destination,
+                k,
+                threads,
+            )
+        })
+        .map_err(|error| refuse(&error))?;
+    Ok((
+        index_bytes(py, &found.routes_per_pair),
+        value_bytes(py, &found.cost),
+        index_bytes(py, &found.arcs_per_route),
+        index_bytes(py, &found.arcs),
+    ))
+}
+
 /// `strategies(graph, arc_cost, arc_frequency, node_wait, od_origin, od_destination, od_flow,
 /// threads) -> (arc_volume, expected_cost)`: the optimal strategies of transit travellers (Spiess
 /// and Florian 1989). An arc's frequency is per unit of time, infinite when nothing is waited
@@ -286,6 +327,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(paths, m)?)?;
     m.add_function(wrap_pyfunction!(to_destination, m)?)?;
     m.add_function(wrap_pyfunction!(shortest_routes, m)?)?;
+    m.add_function(wrap_pyfunction!(distinct_routes, m)?)?;
     m.add_function(wrap_pyfunction!(strategies, m)?)?;
     Ok(())
 }

@@ -1,7 +1,8 @@
 """Transit routes and the logit among them: the second way to assign transit (`routes = "logit"`).
 
 A route is a sequence of boardings and alightings: which line is boarded at which stop and left at which. It is
-never at one stop twice: riding past a stop and coming back to it is no route. Every walk of a route is taken at
+never at one stop twice: riding past a stop and coming back to it by another ride is no route (staying on board
+while a line runs a loop of its own is one ride). Every walk of a route is taken at
 its least time: from the zone to the first stop, from a stop to the next line's stop,
 from the last stop to the zone. Each line is waited for on its own, for `wait_factor` times its headway. The cost of
 a route is the sum of its parts, each at the class's coefficient for it, as under optimal strategies.
@@ -33,8 +34,8 @@ from openmobinet.logit import RouteSet
 ACCESS, EGRESS, TRANSFER, BOARD_FIRST, BOARD_AGAIN, CHANGE, RIDE, ALIGHT, ON_BOARD = range(9)
 #: For how many different costs of the arcs the routes found are kept (a class has its own costs).
 KEPT_COSTS = 16
-#: The search for a pair's routes stops when it has asked for this many times `max_routes` paths.
-SEARCH_LIMIT = 64
+#: The mark of an arc that reaches no stop, as the routes kernel takes it.
+NO_STOP = 2**32 - 1
 #: The coefficients a transit journey is paid by; `money_eur` only where a line has a fare.
 PARTS = (
     "transit_access_min",
@@ -69,6 +70,8 @@ class StopGraph:
         node of departure -> next node of arrival        the riding minutes
         node of arrival -> point of alighting            nothing
         node of arrival -> node of departure             nothing (staying on board)
+        node of arrival -> node of departure of the      staying on board round a loop: where the line is back
+            line's next call at the same stop            at the stop, the riding minutes of the loop
         node of arrival -> node of departure of another  a change at the stop: the fare and the wait of the
             call at the same stop                        call boarded, and the transfer
 
@@ -179,6 +182,12 @@ class StopGraph:
                     arriving[stop].append((arrives[position], call))
                     if position < count - 1:
                         add(arrives[position], leaves[position], ON_BOARD)
+                        # Where the line is back at this stop at a later call that goes on: staying on board
+                        # round the loop, one arc that reaches no stop anew (the rider never left the vehicle).
+                        back = next((later for later in range(position + 1, count - 1) if at[later] == stop), None)
+                        if back is not None:
+                            loop = add(arrives[position], leaves[back], RIDE, ride_minutes[position:back].sum())
+                            rides.extend((loop, row + segment) for segment in range(position, back))
             row += count
         # A change at one stop, from one call to another call (of another line, or of the same line where it is
         # at the stop twice): one arc, counted as an alighting and as a boarding. The stop is not reached anew.
@@ -211,25 +220,14 @@ class StopGraph:
         cost[later] += c["transit_transfers"] + wait_factor * c["transit_transfer_wait_min"] * self.headway[later]
         return cost
 
-    def at_a_stop_twice(self, routes):
-        """For each route (a list of arcs), whether it is at one stop twice: boards there, or calls there on
-        board, a second time. A change at a stop reaches no stop anew."""
-        twice = np.zeros(len(routes), dtype=bool)
-        for number, arcs in enumerate(routes):
-            reached = self.stop_reached[arcs]
-            reached = reached[reached >= 0]
-            twice[number] = len(np.unique(reached)) < len(reached)
-        return twice
-
     def routes(self, cost, origin_nodes, destination_nodes, k, threads=0):
         """The `k` cheapest routes of each pair of zone nodes at the arcs' costs `cost`, as a `RouteSet` whose
         lengths are riding minutes; a pair with fewer routes has those it has.
 
-        A route is never at one stop twice: riding past a stop and coming back to it is no route. The kernel
-        gives the cheapest loopless paths of the graph, in which a stop is several nodes, so paths that are at a
-        stop twice are among them. They are asked for in growing numbers (k, 2 k, 4 k, ...) and those paths are
-        left out, until a pair has its k routes or no path is left (at 64 k the search stops with what it has).
-        The routes found are kept, for the last few costs and `k`.
+        A route is never at one stop twice: riding past a stop and coming back to it by another ride is no
+        route. The routes kernel grows the ways from the origin cheapest first and never takes an arc that
+        reaches a stop the way has been at (`stop_reached`). The routes found are kept, for the last few costs
+        and `k`.
         """
         key = (hashlib.blake2b(cost.tobytes(), digest_size=16).digest(), int(k))
         kept = self._kept.setdefault(key, {})
@@ -237,22 +235,19 @@ class StopGraph:
         while len(self._kept) > KEPT_COSTS:
             self._kept.popitem(last=False)
         pairs = list(zip(np.asarray(origin_nodes, dtype=int).tolist(), np.asarray(destination_nodes, dtype=int).tolist()))
-        missing, asked = sorted({pair for pair in pairs if pair not in kept}), int(k)
-        while missing:
+        missing = sorted({pair for pair in pairs if pair not in kept})
+        if missing:
             starts = np.searchsorted(self.zone_nodes, [o for o, _ in missing])
             ends = self.n_zone_nodes + np.searchsorted(self.zone_nodes, [d for _, d in missing])
-            per_pair, _, per_route, arcs = _core.shortest_routes(self.graph, _values(cost), _indices(starts), _indices(ends), asked, thread_count(threads))
+            reached = np.where(self.stop_reached >= 0, self.stop_reached, NO_STOP)
+            per_pair, _, per_route, arcs = _core.distinct_routes(
+                self.graph, _values(cost), _indices(reached), _indices(starts), _indices(ends), int(k), thread_count(threads)
+            )
             per_pair, per_route = np.frombuffer(per_pair, "<u4").astype(int), np.frombuffer(per_route, "<u4").astype(int)
             found = np.split(np.frombuffer(arcs, "<u4").astype(int), np.cumsum(per_route)[:-1]) if len(per_route) else []
-            last, again = np.cumsum(per_pair), []
+            last = np.cumsum(per_pair)
             for pair, start, end in zip(missing, last - per_pair, last):
-                paths = found[start:end]
-                good = [path for path, twice in zip(paths, self.at_a_stop_twice(paths)) if not twice]
-                if len(good) >= k or len(paths) < asked or asked >= SEARCH_LIMIT * k:
-                    kept[pair] = good[:k]
-                else:
-                    again.append(pair)
-            missing, asked = again, 2 * asked
+                kept[pair] = found[start:end]
         return RouteSet(len(self.kind), [kept[pair] for pair in pairs], self.riding_minutes)
 
     def per_call(self, volume):
