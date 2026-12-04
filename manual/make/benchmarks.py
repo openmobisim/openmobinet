@@ -1,5 +1,5 @@
-"""The benchmark networks of the manual's page `benchmarks.ipynb`: fetching their files, and the functions the page
-calls to run them and to compare the runs with the published flows.
+"""The benchmark cases of the manual's page `benchmarks.ipynb`: fetching their files, and the functions the page
+calls to run them and to judge the runs.
 
 Usage: python benchmarks.py [--cache FOLDER]      fetches every file the page needs, and says what it fetched
 
@@ -10,8 +10,9 @@ repository and never committed: the folder `--cache`, else the environment varia
 $XDG_CACHE_HOME or ~/.cache elsewhere). A file already in the cache is not fetched again, so a change of `COMMIT`
 needs an empty cache folder.
 
-Nothing that judges openmobinet here is computed by openmobinet: the judges are the published flows, the published
-link costs and the definition of the relative gap, which `relative_gap` computes with networkx's shortest paths.
+Nothing that judges openmobinet here is computed by openmobinet: the judges are the known flows (published, or for
+the Braess example derived from its file by `braess_flows`), the published link costs and objectives, and the
+relative gap, which `relative_gap` recomputes from the link flows with networkx's shortest paths.
 """
 
 import os
@@ -32,56 +33,40 @@ import openmobinet as omn
 COMMIT = "d1639b4ef218c17928ba573e806ddf8ba5e7ae6d"
 RAW = "https://raw.githubusercontent.com/bstabler/TransportationNetworks"
 
-#: Per network: its folder in the repository and its files. `flow` is the published flow file, where there is one.
+#: The five cases: per case its folder in the repository and its files. `flow` is the published flow file.
 NETWORKS = {
+    "Braess-Example": {"net": "Braess_net.tntp", "trips": "Braess_trips.tntp"},
     "SiouxFalls": {"net": "SiouxFalls_net.tntp", "trips": "SiouxFalls_trips.tntp", "flow": "SiouxFalls_flow.tntp"},
     "Anaheim": {"net": "Anaheim_net.tntp", "trips": "Anaheim_trips.tntp", "flow": "Anaheim_flow.tntp"},
-    "Barcelona": {"net": "Barcelona_net.tntp", "trips": "Barcelona_trips.tntp", "flow": "Barcelona_flow.tntp"},
-    "Winnipeg": {"net": "Winnipeg_net.tntp", "trips": "Winnipeg_trips.tntp", "flow": "Winnipeg_flow.tntp"},
     "Chicago-Sketch": {"net": "ChicagoSketch_net.tntp", "trips": "ChicagoSketch_trips.tntp", "flow": "ChicagoSketch_flow.tntp"},
     "chicago-regional": {"net": "ChicagoRegional_net.tntp", "trips": "ChicagoRegional_trips.tntp", "flow": "ChicagoRegional_flow.tntp"},
-    "Braess-Example": {"net": "Braess_net.tntp", "trips": "Braess_trips.tntp"},
-    "Eastern-Massachusetts": {"net": "EMA_net.tntp", "trips": "EMA_trips.tntp"},
-    "Berlin-Mitte-Center": {"net": "berlin-mitte-center_net.tntp", "trips": "berlin-mitte-center_trips.tntp"},
-    "Austin": {"net": "Austin_net.tntp", "trips": "Austin_trips_am.tntp"},
-    "Philadelphia": {"net": "Philadelphia_net.tntp", "trips": "Philadelphia_trips.tntp"},
 }
-#: The units of a network's free-flow times and lengths, where its folder's README gives them; else minutes and
-#: miles. Only the Chicago networks' costs depend on a length.
+#: The units of a case's free-flow times and lengths, where its folder's README gives them; else minutes and miles.
+#: Only the Chicago networks' costs depend on a length.
 UNITS = {
     "Anaheim": {"time_unit": "min", "length_unit": "ft"},
     "Chicago-Sketch": {"time_unit": "min", "length_unit": "mi"},
     "chicago-regional": {"time_unit": "min", "length_unit": "mi"},
-    "Eastern-Massachusetts": {"time_unit": "h", "length_unit": "mi"},
-    "Philadelphia": {"time_unit": "min", "length_unit": "mi"},
 }
-#: The weights of a network's generalised cost, from its folder's README ("Generalized Cost Weights"): minutes per
+#: The weights of a case's generalised cost, from its folder's README ("Generalized Cost Weights"): minutes per
 #: unit of the file's toll column (cents) and minutes per mile. No file at `COMMIT` gives them in its header.
-WEIGHTS = {"Chicago-Sketch": (0.02, 0.04), "chicago-regional": (0.1, 0.25), "Philadelphia": (0.055, 0.0)}
+WEIGHTS = {"Chicago-Sketch": (0.02, 0.04), "chicago-regional": (0.1, 0.25)}
 #: The optimal objective each README gives (in the file's units; Sioux Falls' in hundred thousands of them).
-README_OBJECTIVE = {
-    "SiouxFalls": 42.31335287107440 * 1e5,
-    "Barcelona": 1265654.92203176,
-    "Winnipeg": 827911.494629963,
-    "Chicago-Sketch": 17313018.7387477,
-    "chicago-regional": 30792611.3864393,
-}
+README_OBJECTIVE = {"SiouxFalls": 42.31335287107440 * 1e5, "Chicago-Sketch": 17313018.7387477, "chicago-regional": 30792611.3864393}
 METRES_PER_MILE = 1609.344
 
 #: The three methods of `omn.assign` for the user equilibrium of cars, and their names in the tables.
 METHODS = {"msa": "successive averages", "frank_wolfe": "Frank-Wolfe", "biconjugate_frank_wolfe": "biconjugate Frank-Wolfe"}
-#: The settings of every run, the same on every network.
-SETTINGS = {"gap": 1e-6, "max_iterations": 2000, "threads": 0}
-#: A gap first reached after this many seconds counts as not reached (openmobinet has no setting for a time limit).
-TIME_LIMIT_S = 600.0
-#: The relative gaps the tables report the iterations and the seconds to.
+#: The one setting of every run; every other setting keeps its default.
+SETTINGS = {"gap": 1e-6, "max_iterations": 2000, "max_seconds": 600, "threads": 0}
+#: The relative gaps the compact table gives the iterations and the seconds to.
 GAPS = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6)
 #: The kind of machine the stored outputs were run on (change it when running the page elsewhere), and its threads.
 MACHINE = "an Apple-silicon laptop"
 THREADS = os.cpu_count()
 
 
-# Fetching.
+# Fetching and reading.
 
 
 def cache_folder(cache=None):
@@ -116,12 +101,9 @@ def fetch(network, cache=None):
     return paths
 
 
-# Reading.
-
-
 def coefficients(network):
-    """The coefficients of the class `everyone` whose cost is the network's published cost, in minutes: 1 on the
-    time, the toll weight on the link column `toll` and the distance weight, per metre, on `length_m`."""
+    """The coefficients of the class `everyone` whose cost is the case's published cost, in minutes: 1 on the time,
+    the toll weight on the link column `toll` and the distance weight, per metre, on `length_m`."""
     toll, distance = WEIGHTS.get(network, (0.0, 0.0))
     found = {"car_drive_min": 1.0}
     if toll:
@@ -133,12 +115,15 @@ def coefficients(network):
 
 def load(network, cache=None):
     """The case of `network` (by `omn.convert.from_tntp`), the classes whose cost is the published one, and the
-    published flows and link costs (a table in the order of the links; None without a flow file)."""
+    known flows: a table in the order of the links with `flow` (vehicles per hour) and, from a published flow file,
+    `cost` (the published cost at that flow, minutes). The Braess example's known flows are `braess_flows`."""
     files = fetch(network, cache)
-    case = omn.convert.from_tntp(files["net"], files["trips"], **UNITS.get(network, {}))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)  # trips inside one zone: never assigned, and said below
+        case = omn.convert.from_tntp(files["net"], files["trips"], **UNITS.get(network, {}))
     classes = omn.Classes({"everyone": {"coefficients": coefficients(network)}})
-    published = read_flows(files["flow"], case.network.links) if "flow" in files else None
-    return case, classes, published
+    known = read_flows(files["flow"], case.network.links) if "flow" in files else braess_flows(case)
+    return case, classes, known
 
 
 def _rows(path):
@@ -152,13 +137,46 @@ def _rows(path):
 
 
 def read_flows(path, links):
-    """The published flow (`flow`, in the trips file's unit per hour) and cost (`cost`, in minutes) of every link,
-    read from the flow file, whose lines follow the network file's links in their order."""
+    """The published flow and cost of every link, read from the flow file, whose lines follow the network file's
+    links in their order."""
     table = pd.DataFrame([row[:4] for row in _rows(path)], columns=["upstream", "downstream", "flow", "cost"])
     same = (table["upstream"].to_numpy() == links["upstream"].to_numpy()) & (table["downstream"].to_numpy() == links["downstream"].to_numpy())
     if len(table) != len(links) or not same.all():
         raise ValueError(f"{Path(path).name}: its links are not those of the network file, in the same order")
     return table.assign(flow=pd.to_numeric(table["flow"]), cost=pd.to_numeric(table["cost"]))
+
+
+def braess_flows(case):
+    """The equilibrium of the Braess example, derived from its file's numbers. With power 1 each link's time is
+    linear in its flow, t = t0 + (t0 * b / c) * x. The six trips from zone 1 to zone 2 have three routes, 1-3-2,
+    1-4-2 and 1-3-4-2; if all three are used, their costs are equal, which with the trips' total gives three linear
+    equations in the three route flows. Their solution, all three flows above zero, is the equilibrium. Returns the
+    link flows (a table in the order of the links) with the route flows and their cost in `attrs`."""
+    links = case.network.links
+    if len(links) != 5 or not (links["bpr_beta"] == 1.0).all():
+        raise ValueError("the Braess example's file is not the one this derivation is for")
+    index = {(up, down): i for i, (up, down) in enumerate(zip(links["upstream"], links["downstream"]))}
+    t0, b, c = (links[name].to_numpy(dtype=float) for name in ("car_time_min", "bpr_alpha", "capacity_veh_h"))
+    fixed, slope = t0, t0 * b / c  # t = fixed + slope * x on every link
+    routes = [["1", "3", "2"], ["1", "4", "2"], ["1", "3", "4", "2"]]
+    uses = np.zeros((len(routes), len(links)))  # uses[r, a] = 1 when route r takes link a
+    for r, nodes in enumerate(routes):
+        for up, down in zip(nodes[:-1], nodes[1:]):
+            uses[r, index[(up, down)]] = 1.0
+    trips = float(case.demand.table["trips_per_h"].sum())
+    # Route cost r = sum over its links of fixed + slope * (sum over routes s using the link of f_s).
+    cost_matrix = uses @ np.diag(slope) @ uses.T  # d cost_r / d f_s
+    cost_fixed = uses @ fixed
+    # Equations: cost_0 - cost_1 = 0, cost_0 - cost_2 = 0, f_0 + f_1 + f_2 = trips.
+    system = np.vstack([cost_matrix[0] - cost_matrix[1], cost_matrix[0] - cost_matrix[2], np.ones(3)])
+    right = np.array([cost_fixed[1] - cost_fixed[0], cost_fixed[2] - cost_fixed[0], trips])
+    route_flows = np.linalg.solve(system, right)
+    if not (route_flows > 0).all():
+        raise ValueError("the derivation assumes all three routes are used, and they are not")
+    flow = uses.T @ route_flows
+    table = pd.DataFrame({"upstream": links["upstream"], "downstream": links["downstream"], "flow": flow})
+    table.attrs = {"routes": ["-".join(nodes) for nodes in routes], "route_flows": route_flows, "route_cost": float(cost_fixed[0] + cost_matrix[0] @ route_flows)}
+    return table
 
 
 def header(path, tag):
@@ -168,7 +186,7 @@ def header(path, tag):
 
 
 def networks_table(cache=None):
-    """One row per network: its size from the files' headers, its published flows, its units and its weights."""
+    """One row per case: its size from the files' headers, its known flows, its units and its weights."""
     rows = []
     for network, files in NETWORKS.items():
         paths = fetch(network, cache)
@@ -176,23 +194,23 @@ def networks_table(cache=None):
         toll, distance = WEIGHTS.get(network, (0.0, 0.0))
         rows.append(
             {
-                "network": network,
+                "case": network,
                 "zones": int(header(paths["net"], "NUMBER OF ZONES")),
                 "nodes": int(header(paths["net"], "NUMBER OF NODES")),
                 "links": int(header(paths["net"], "NUMBER OF LINKS")),
                 "first through node": int(header(paths["net"], "FIRST THRU NODE")),
-                "trips (vehicles per hour; per day for Philadelphia)": f"{header(paths['trips'], 'TOTAL OD FLOW'):,.0f}".replace(",", " "),
-                "published flows": "yes" if "flow" in files else "no",
+                "trips (vehicles per hour)": _number(int(round(header(paths["trips"], "TOTAL OD FLOW")))),
+                "known flows": "published" if "flow" in files else "derived on this page",
                 "time unit": units["time_unit"],
                 "length unit": units["length_unit"],
                 "toll weight (min per cent)": f"{toll:g}",
                 "distance weight (min per mile)": f"{distance:g}",
             }
         )
-    return pd.DataFrame(rows).set_index("network")
+    return pd.DataFrame(rows).set_index("case")
 
 
-# The judges: the published cost, the objective and the relative gap, computed here without openmobinet.
+# The judges: the cost, the objective and the relative gap, computed here without openmobinet.
 
 
 def fixed_cost(links, coefficients):
@@ -253,20 +271,33 @@ def least_cost_total(network, demand, cost):
 def relative_gap(case, coefficients, flow):
     """The relative gap of the link flows `flow`: (sum x * c - sum of trips * least cost) / sum x * c, the costs c
     at the flows x; the second sum is that of an all-or-nothing loading at those costs."""
-    return gap_and_bound(case, coefficients, flow)[0]
-
-
-def gap_and_bound(case, coefficients, flow):
-    """The relative gap of the link flows `flow`, and a lower bound on the least objective of any assignment of the
-    case's trips: the objective at `flow` minus (sum x * c - sum of trips * least cost). The objective is convex
-    and sum x * c - sum y * c is the most it can fall along a straight line from x (Frank and Wolfe 1956)."""
     cost = link_cost(case.network.links, coefficients, flow)
     travelled = float(np.asarray(flow, dtype=float) @ cost)
     least, _ = least_cost_total(case.network, case.demand, cost)
-    return (travelled - least) / travelled, objective(case.network.links, coefficients, flow) - (travelled - least)
+    return (travelled - least) / travelled
 
 
-# Runs and their tables.
+def cost_table(cache=None):
+    """Per case: how well the cost used here reproduces the published link costs and optimal objective, and the
+    relative gap of the known flows under that cost and, for the cases with weights, under time alone."""
+    rows = {}
+    for network in NETWORKS:
+        case, classes, known = load(network, cache)
+        links, flow = case.network.links, known["flow"].to_numpy()
+        cost = classes["everyone"]["coefficients"]
+        readme = README_OBJECTIVE.get(network)
+        published = "cost" in known.columns
+        rows[network] = {
+            "largest difference of the published link cost from the cost used here (min)": _number(float(np.abs(known["cost"] - link_cost(links, cost, flow)).max())) if published else "no published costs",
+            "objective of the known flows (veh min/h)": f"{objective(links, cost, flow):,.4f}".replace(",", " "),
+            "optimal objective in the README (veh min/h)": f"{readme:,.4f}".replace(",", " ") if readme else "not given",
+            "relative gap of the known flows (none)": _gap(relative_gap(case, cost, flow)),
+            "the same, with the cost time alone (none)": _gap(relative_gap(case, {"car_drive_min": 1.0}, flow)) if network in WEIGHTS else "",
+        }
+    return pd.DataFrame(rows).T.rename_axis("case")
+
+
+# The runs and their tables.
 
 
 def flows_of(result, links):
@@ -274,84 +305,62 @@ def flows_of(result, links):
     return result.links.set_index("link_id")["flow"].reindex(links["link_id"]).to_numpy(dtype=float)
 
 
-def reached(iterations, level):
-    """The first iteration whose relative gap is `level` or less, and its seconds; (None, None) when there is none,
-    or when it came after `TIME_LIMIT_S`."""
-    first = iterations[iterations["gap"] <= level].head(1)
-    if len(first) == 0 or first["seconds"].iloc[0] > TIME_LIMIT_S:
-        return None, None
-    return int(first["iteration"].iloc[0]), float(first["seconds"].iloc[0])
-
-
-def differences(flow, published):
-    """How far a run's link flows are from the published ones: the largest and the mean absolute difference over
-    all links (vehicles per hour), the same in per cent of the published flow over the links whose published flow
-    is above 1 vehicle per hour, and the share of those links within 1 %."""
-    gap = np.abs(flow - published)
-    above = published > 1.0
-    per_cent = 100.0 * gap[above] / published[above]
+def differences(flow, known):
+    """How far a run's link flows are from the known flows: the least, the largest and the mean absolute difference
+    over all links (vehicles per hour); the same in per cent of the known flow, and the share of links more than 1 %
+    away, over the links whose known flow is above 1 vehicle per hour."""
+    gap = np.abs(flow - known)
+    above = known > 1.0
+    per_cent = 100.0 * gap[above] / known[above]
     return {
-        "largest (veh/h)": float(gap.max()),
-        "mean (veh/h)": float(gap.mean()),
-        "largest (% of the published flow)": float(per_cent.max()),
-        "mean (% of the published flow)": float(per_cent.mean()),
-        "links within 1 % (% of the links)": float(100.0 * np.mean(per_cent <= 1.0)),
+        "veh/h": {"least": float(gap.min()), "largest": float(gap.max()), "mean": float(gap.mean())},
+        "%": {"least": float(per_cent.min()), "largest": float(per_cent.max()), "mean": float(per_cent.mean())},
+        "more than 1 % away": float(100.0 * np.mean(per_cent > 1.0)),
     }
 
 
 def measure(network, cache=None):
-    """Run the three methods on `network` with `SETTINGS`, and measure each run against the judges. Returns a dict:
-    `network`, `size` (a sentence), `iterations` (each method's iterations table), `runs` (per method: the first
-    iteration and seconds at each of `GAPS`, the end of the run, the differences from the published flows),
-    `published` (the published flows' relative gap and objective, or None) and `warnings` (what openmobinet said).
-    Each run is measured and let go before the next starts: a run of a large network holds much."""
-    said = set()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        case, classes, published = load(network, cache)
-    said |= {str(one.message) for one in caught}
-    cost, links = classes["everyone"]["coefficients"], case.network.links
+    """Run the three methods on `network` with `SETTINGS` and judge each run at its stop. Returns a dict: `network`,
+    `size` (a sentence), `iterations` (each method's iterations table) and `runs` (per method: what stopped it, its
+    iterations and seconds, its relative gap by openmobinet and recomputed here, its differences from the known
+    flows). Each run is judged and let go before the next starts: a run of a large network holds much."""
+    case, classes, known = load(network, cache)
+    cost, links, target = classes["everyone"]["coefficients"], case.network.links, known["flow"].to_numpy()
     trips = float(case.demand.table["trips_per_h"].sum())
-    table = case.demand.table
-    between = float(table["trips_per_h"][table["origin"] != table["destination"]].sum())  # trips between two zones
     found = {
         "network": network,
-        "size": f"{len(case.network.zones)} zones, {len(case.network.nodes)} nodes, {len(links)} links, {_trips(trips)} trips",
+        "size": f"{len(case.network.zones)} zones, {len(case.network.nodes)} nodes, {len(links)} links, {_number(int(round(trips)))} trips per hour",
         "iterations": {},
         "runs": [],
-        "published": None,
     }
-    if published is not None:
-        flow = published["flow"].to_numpy()
-        found["published"] = {"gap": relative_gap(case, cost, flow), "objective": objective(links, cost, flow), "above_1": int((flow > 1.0).sum())}
     for method, name in METHODS.items():
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", omn.TableWarning)  # a gap not reached: in the table, as `stopped_by`
             result = omn.assign(case.network, case.demand, classes, mode="car", method=method, **SETTINGS)
-        said |= {str(one.message) for one in caught}
         flow, last = flows_of(result, links), result.iterations.iloc[-1]
         found["iterations"][name] = result.iterations
-        one = {
-            "method": name,
-            "reached": {level: reached(result.iterations, level) for level in GAPS},
-            "iterations": int(last["iteration"]),
-            "gap": float(last["gap"]),
-            "objective": float(last["objective"]),
-            "seconds": float(result.record["seconds"]),
-        }
+        found["runs"].append(
+            {
+                "method": name,
+                "stopped by": result.record["found"]["stopped_by"],
+                "iterations": int(last["iteration"]),
+                "seconds": float(last["seconds"]),
+                "gap": float(last["gap"]),
+                "gap recomputed": relative_gap(case, cost, flow),
+                "differences": differences(flow, target),
+                "reached": {level: _first(result.iterations, level) for level in GAPS},
+            }
+        )
         del result
-        one["gap recomputed"], one["lower bound"] = gap_and_bound(case, cost, flow)
-        one["mean time"] = float(flow @ link_cost(links, {"car_drive_min": 1.0}, flow)) / between
-        if published is not None:
-            one["differences"] = differences(flow, published["flow"].to_numpy())
-        found["runs"].append(one)
-    found["warnings"] = sorted(said)
     return found
 
 
-def _trips(trips):
-    """A number of trips: whole when it is, else with one decimal."""
-    return _number(int(trips)) if float(trips).is_integer() else f"{trips:,.1f}".replace(",", " ")
+def _first(iterations, level):
+    """The first iteration whose relative gap is `level` or less, and its seconds; (None, None) when none is."""
+    first = iterations[iterations["gap"] <= level].head(1)
+    if len(first) == 0:
+        return None, None
+    return int(first["iteration"].iloc[0]), float(first["seconds"].iloc[0])
 
 
 def _number(value, digits=3):
@@ -376,42 +385,64 @@ def _gap(value):
 
 
 def _seconds():
-    """The unit of every run time: seconds, on which machine, with how many threads."""
-    return f"s, on {MACHINE} with {THREADS} threads"
+    """The unit of every run time: seconds of one run, on which machine, with how many threads."""
+    return f"s, one run on {MACHINE} with {THREADS} threads"
 
 
-def levels_table(found):
-    """Per relative gap of `GAPS`: the iterations and the seconds each method needed to reach it."""
-    columns = {}
-    for one in found["runs"]:
-        columns[(one["method"], "iterations")] = [_number(one["reached"][level][0]) for level in GAPS]
-        columns[(one["method"], f"seconds ({_seconds()})")] = [_number(one["reached"][level][1]) for level in GAPS]
-    return pd.DataFrame(columns, index=pd.Index([f"{level:.0e}" for level in GAPS], name="relative gap reached (none)"))
+#: Whether a run met its gap, in plain words, by what stopped it.
+MET = {"gap": "yes", "max_iterations": "no: its 2 000 iterations ran out first", "max_seconds": "no: its 600 s ran out first"}
 
 
-def end_table(found):
-    """Per method: the end of its run."""
-    best = found["published"]["objective"] if found["published"] else None
-    rows = {}
-    for one in found["runs"]:
-        rows[one["method"]] = {
-            "iterations": _number(one["iterations"]),
-            "relative gap, by openmobinet (none)": _gap(one["gap"]),
-            "relative gap, recomputed here (none)": _gap(one["gap recomputed"]),
-            "objective, by openmobinet (veh min/h)": _number(one["objective"], 7),
-            "lower bound on the least objective, computed here (veh min/h)": _number(one["lower bound"], 7),
-        }
-        if best is not None:
-            rows[one["method"]]["objective above that of the published flows (%)"] = _number(100.0 * (one["objective"] - best) / best)
-        rows[one["method"]]["mean time of a trip between two zones, computed here (min)"] = _number(one["mean time"])
-        rows[one["method"]][f"run time ({_seconds()})"] = _number(one["seconds"])
-    return pd.DataFrame(rows).T.rename_axis("method")
+def _row(one):
+    """The columns of a run's row: what stopped it and the judges, at its stop."""
+    found = one["differences"]
+    return {
+        ("the stop", "stopped by (setting)"): one["stopped by"],
+        ("the stop", "relative gap of 1e-6 met"): MET[one["stopped by"]],
+        ("the stop", "iterations run (iterations)"): _number(one["iterations"]),
+        ("the stop", f"time to the stop ({_seconds()})"): _number(one["seconds"]),
+        ("relative gap at the stop (none)", "by openmobinet"): _gap(one["gap"]),
+        ("relative gap at the stop (none)", "recomputed here with networkx"): _gap(one["gap recomputed"]),
+        ("difference from the known flow over all links (veh/h)", "least"): _number(found["veh/h"]["least"]),
+        ("difference from the known flow over all links (veh/h)", "largest"): _number(found["veh/h"]["largest"]),
+        ("difference from the known flow over all links (veh/h)", "mean"): _number(found["veh/h"]["mean"]),
+        ("difference over links with a known flow above 1 veh/h (% of the known flow)", "least"): _number(found["%"]["least"]),
+        ("difference over links with a known flow above 1 veh/h (% of the known flow)", "largest"): _number(found["%"]["largest"]),
+        ("difference over links with a known flow above 1 veh/h (% of the known flow)", "mean"): _number(found["%"]["mean"]),
+        ("links with a known flow above 1 veh/h", "more than 1 % from the known flow (% of these links)"): _number(found["more than 1 % away"]),
+    }
 
 
-def differences_table(found):
-    """Per method: how far its link flows are from the published flows at the end of its run."""
-    rows = {one["method"]: {f"difference from the published flow: {name}": _number(value) for name, value in one["differences"].items()} for one in found["runs"]}
-    return pd.DataFrame(rows).T.rename_axis("method")
+def _table(rows, index):
+    table = pd.DataFrame(rows)
+    table.columns = pd.MultiIndex.from_tuples(table.columns)
+    return table.set_index(index).rename_axis([name[0] for name in index] if len(index) > 1 else index[0][0])
+
+
+def run_table(found):
+    """The case's table: one row per method, judged at the stop of its run."""
+    return _table([{("method", ""): one["method"], **_row(one)} for one in found["runs"]], [("method", "")])
+
+
+def summary(founds):
+    """The table over all cases: one row per case and method, with the columns of `run_table`."""
+    rows = [{("case", ""): found["network"], ("method", ""): one["method"], **_row(one)} for found in founds for one in found["runs"]]
+    return _table(rows, [("case", ""), ("method", "")])
+
+
+def levels_table(founds):
+    """The iterations and the seconds each run needed to reach each relative gap of `GAPS` (blank: not reached
+    before its stop)."""
+    rows = []
+    for found in founds:
+        for one in found["runs"]:
+            row = {("case", ""): found["network"], ("method", ""): one["method"]}
+            for level in GAPS:
+                row[("iterations to the relative gap (iterations)", f"{level:.0e}")] = _number(one["reached"][level][0])
+            for level in GAPS:
+                row[(f"seconds to the relative gap ({_seconds()})", f"{level:.0e}")] = _number(one["reached"][level][1])
+            rows.append(row)
+    return _table(rows, [("case", ""), ("method", "")])
 
 
 def _show(table):
@@ -439,143 +470,26 @@ def convergence_figure(found):
     table = pd.concat([iterations.assign(model=method) for method, iterations in found["iterations"].items()])
     ax = omn.plot.convergence(omn.Result({}, iterations=table))
     ax.set_ylabel("relative gap (none)")
-    ax.set_title(f"{found['network']}: the relative gap of the user equilibrium by iteration")
+    ax.set_title(f"{found['network']}: the relative gap by iteration")
     plt.show()
 
 
 def report(network, cache=None):
-    """Run the three methods on `network`, then show the figure and the tables. Returns what `measure` found."""
+    """Run the three methods on `network`, then show its figure and its table. Returns what `measure` found."""
     found = measure(network, cache)
     _say(f"**{network}**: {found['size']}.")
     convergence_figure(found)
-    _say(f"The iterations and the seconds each method needed to reach each relative gap (blank: not reached within "
-         f"{_number(SETTINGS['max_iterations'])} iterations and {TIME_LIMIT_S:.0f} s; the seconds count from the start of the "
-         f"equilibrium's first iteration).")
-    _show(levels_table(found))
-    _say("The end of each run: the relative gap as openmobinet gives it and as recomputed here from the run's link "
-         "flows by networkx's shortest paths; the objective the equilibrium minimises, and a lower bound on its "
-         "least value over every assignment of the trips, computed here; the mean time of a trip; the run's time.")
-    _show(end_table(found))
-    if found["published"]:
-        _say(f"The difference of each run's link flows from the published flows at the end of the run (in veh/h over "
-             f"all links; in per cent of the published flow over the {found['published']['above_1']} links whose "
-             f"published flow is above 1 veh/h). The published flows themselves have a relative gap of "
-             f"{found['published']['gap']:.2e}, recomputed here.")
-        _show(differences_table(found))
-    if found["warnings"]:
-        _say("openmobinet warned: " + " ".join(f"({i}) {message}" for i, message in enumerate(found["warnings"], 1)))
+    _show(run_table(found))
     return found
 
 
-def summary(founds):
-    """The one table over all networks: a row per network and method."""
-    rows = []
-    for found in founds:
-        for one in found["runs"]:
-            row = {("network", ""): found["network"], ("method", ""): one["method"]}
-            for level in GAPS:
-                row[("iterations to the relative gap (iterations)", f"{level:.0e}")] = _number(one["reached"][level][0])
-            for level in GAPS:
-                row[(f"seconds to the relative gap ({_seconds()})", f"{level:.0e}")] = _number(one["reached"][level][1])
-            row[("end of the run", "iterations")] = _number(one["iterations"])
-            row[("end of the run", "relative gap, recomputed (none)")] = _gap(one["gap recomputed"])
-            for name, value in one.get("differences", {}).items():
-                row[("difference from the published flows at the end of the run", name)] = _number(value)
-            published = found["published"]
-            row[("published flows", "relative gap (none)")] = _gap(published["gap"]) if published else "no published flows"
-            rows.append(row)
-    table = pd.DataFrame(rows).fillna("")
-    table.columns = pd.MultiIndex.from_tuples(table.columns)
-    return table.set_index([("network", ""), ("method", "")]).rename_axis(["network", "method"])
-
-
-def flows_by_gap(network, gaps=(1e-4, 1e-5, 1e-6, 1e-7, 1e-8), cache=None):
-    """How far the link flows of biconjugate Frank-Wolfe are from the published flows as the relative gap falls:
-    one run per gap (at most 50 000 iterations), the differences over the links whose cost depends on their flow
-    and over those whose cost does not (b or power zero), and the largest difference of a link's cost from its
-    cost at the published flows."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", omn.TableWarning)  # the network's report shows them
-        case, classes, published = load(network, cache)
-    links, cost = case.network.links, classes["everyone"]["coefficients"]
-    target = published["flow"].to_numpy()
-    constant = ((links["bpr_alpha"] == 0) | (links["bpr_beta"] == 0)).to_numpy()
-    rows = []
-    for gap in gaps:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", omn.TableWarning)
-            result = omn.assign(case.network, case.demand, classes, mode="car", method="biconjugate_frank_wolfe", gap=gap, max_iterations=50_000)
-        flow, last = flows_of(result, links), result.iterations.iloc[-1]
-        row = {
-            ("run", "relative gap reached (none)"): _gap(last["gap"]),
-            ("run", "iterations"): _number(int(last["iteration"])),
-            ("run", f"run time ({_seconds()})"): _number(float(result.record["seconds"])),
-        }
-        for kind, these in (("links whose cost depends on flow", ~constant), ("links whose cost does not", constant)):
-            if these.any():
-                found = differences(flow[these], target[these])
-                row[(kind, "links")] = _number(int(these.sum()))
-                for name in ("largest (veh/h)", "mean (% of the published flow)", "links within 1 % (% of the links)"):
-                    row[(kind, name)] = _number(found[name])
-        row[("all links", "largest difference of a cost (min)")] = _number(float(np.abs(link_cost(links, cost, flow) - link_cost(links, cost, target)).max()))
-        rows.append(row)
-    table = pd.DataFrame(rows)
-    table.columns = pd.MultiIndex.from_tuples(table.columns)
-    return table.set_index(pd.Index([f"{gap:.0e}" for gap in gaps], name="relative gap asked (none)"))
-
-
-def scaled_demand(network, shares=(1.0, 0.5, 0.25), max_iterations=500, cache=None):
-    """Biconjugate Frank-Wolfe on `network` with its trips times each of `shares`, at most `max_iterations`
-    iterations each: the iterations to each relative gap, the gap at the end, the largest flow over capacity, and
-    the mean time of a trip between two zones (computed here from the link flows)."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", omn.TableWarning)  # the network's report shows them
-        case, classes, _ = load(network, cache)
-    links = case.network.links
-    rows = []
-    for share in shares:
-        table = case.demand.table
-        table["trips_per_h"] *= share
-        between = float(table["trips_per_h"][table["origin"] != table["destination"]].sum())
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", omn.TableWarning)
-            demand = omn.Demand.from_table(table, case.network)
-            result = omn.assign(case.network, demand, classes, mode="car", method="biconjugate_frank_wolfe", gap=1e-6, max_iterations=max_iterations)
-        flow = flows_of(result, links)
-        row = {"share of the trips (none)": f"{share:g}"}
-        for level in GAPS[:4]:
-            first = result.iterations[result.iterations["gap"] <= level].head(1)
-            row[f"iterations to the relative gap {level:.0e} (iterations)"] = _number(int(first["iteration"].iloc[0])) if len(first) else ""
-        row["iterations run (iterations)"] = _number(int(result.iterations["iteration"].iloc[-1]))
-        row["relative gap at the end (none)"] = _gap(float(result.iterations["gap"].iloc[-1]))
-        row["largest flow over capacity (none)"] = _number(float(np.max(flow / links["capacity_veh_h"].to_numpy(dtype=float))))
-        row["mean time of a trip between two zones (min)"] = _number(float(flow @ link_cost(links, {"car_drive_min": 1.0}, flow)) / between)
-        rows.append(row)
-    return pd.DataFrame(rows).set_index("share of the trips (none)")
-
-
-def cost_table(cache=None):
-    """Per network with published flows: how well the cost used here reproduces the published link costs and the
-    published optimal objective, and the relative gap of the published flows under that cost and, for the networks
-    with weights, under time alone. All computed from the files, without openmobinet's assignment."""
-    rows = {}
-    for network, files in NETWORKS.items():
-        if "flow" not in files:
-            continue
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", omn.TableWarning)  # each network's report shows them
-            case, classes, published = load(network, cache)
-        links, flow = case.network.links, published["flow"].to_numpy()
-        cost = classes["everyone"]["coefficients"]
-        readme = README_OBJECTIVE.get(network)
-        rows[network] = {
-            "largest difference of the published link cost from the cost used here (min)": _number(float(np.abs(published["cost"] - link_cost(links, cost, flow)).max())),
-            "objective of the published flows (veh min/h)": f"{objective(links, cost, flow):,.4f}".replace(",", " "),
-            "optimal objective in the README (veh min/h)": f"{readme:,.4f}".replace(",", " ") if readme else "not given",
-            "relative gap of the published flows (none)": _gap(relative_gap(case, cost, flow)),
-            "the same, with the cost time alone (none)": _gap(relative_gap(case, {"car_drive_min": 1.0}, flow)) if network in WEIGHTS else "",
-        }
-    return pd.DataFrame(rows).T.rename_axis("network")
+def show_braess(cache=None):
+    """The Braess example's equilibrium as `braess_flows` derives it: the route flows, their cost, the link flows."""
+    case, _, known = load("Braess-Example", cache)
+    attrs = known.attrs
+    routes = ", ".join(f"{route}: {flow:.10f}" for route, flow in zip(attrs["routes"], attrs["route_flows"]))
+    links = ", ".join(f"{up}-{down}: {flow:.10f}" for up, down, flow in zip(known["upstream"], known["downstream"], known["flow"]))
+    _say(f"Route flows (veh/h): {routes}; each route costs {attrs['route_cost']:.10f} min. Link flows (veh/h): {links}.")
 
 
 if __name__ == "__main__":
