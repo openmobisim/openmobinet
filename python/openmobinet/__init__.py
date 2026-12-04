@@ -2,7 +2,7 @@
 
 from openmobinet import _core, convert, plot
 from openmobinet.assign import assign
-from openmobinet.cases import Case, read_case, write_case
+from openmobinet.cases import Case, case, read_case, write_case
 from openmobinet.classes import Classes
 from openmobinet.demand import Demand
 from openmobinet.logit import routes
@@ -23,6 +23,7 @@ __all__ = [
     "TableWarning",
     "__version__",
     "assign",
+    "case",
     "convert",
     "plot",
     "read_case",

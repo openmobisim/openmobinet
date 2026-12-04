@@ -323,6 +323,28 @@ def test_check_finds_a_connector_longer_than_500_m():
     assert found["id"].tolist() == ["long"]
 
 
+def test_check_finds_a_centroid_on_a_node_once_per_connector_pair():
+    # The centroid z of zone Z stands at (0, 0), where node a is: its connectors to a are 0 m long both ways, those
+    # to b (100, 0) 100 m. One row, for the pair z-a, naming the connector that leaves the centroid.
+    the_nodes = pd.DataFrame(
+        {"node_id": ["a", "b", "z"], "x_m": [0.0, 100.0, 0.0], "y_m": [0.0] * 3, "through": [True, True, False]}
+    )
+    the_links = pd.DataFrame(
+        {
+            "link_id": ["ab", "ba", "za", "az", "zb", "bz"],
+            "upstream": ["a", "b", "z", "a", "z", "b"],
+            "downstream": ["b", "a", "a", "z", "b", "z"],
+            "modes": ["car"] * 6,
+            "length_m": [100.0, 100.0, 0.0, 0.0, 100.0, 100.0],
+            "car_speed_km_h": [50.0] * 6,
+            "road_class": ["primary", "primary"] + ["connector"] * 4,
+        }
+    )
+    the_zones = pd.DataFrame({"zone_id": ["Z", "B"], "node_id": ["z", "b"]})
+    found = rows_of(network(the_nodes, the_links, the_zones).check(), "centroid on a node")
+    assert found["id"].tolist() == ["za"]
+
+
 def test_check_finds_nothing_on_a_sound_network():
     assert len(line_network(True).check()) == 0
 

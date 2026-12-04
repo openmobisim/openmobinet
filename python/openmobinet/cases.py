@@ -3,7 +3,10 @@
 A case folder holds `nodes.parquet`, `links.parquet`, `zones.parquet`, `demand.parquet` and `case.toml`. The file
 `case.toml` holds `format = 1`, `name`, `[parameters]` (the network's `bike_speed` and `walk_speed`, and any run
 setting the case fixes), one `[classes."<class_id>"]` table per class with its `coefficients`, and `[source]`, a
-sentence per table saying where it comes from.
+sentence per table saying where it comes from. A folder may also hold `zone_points.parquet` (the zone of each point
+where trips of the case's source start or end; read by no model) and other files, such as its licence.
+
+The package holds two built-in cases, `dotnet` and `delft`, read by `case(name)`.
 """
 
 import json
@@ -13,6 +16,7 @@ import tomllib
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from openmobinet import tables
 from openmobinet.classes import Classes
@@ -21,6 +25,8 @@ from openmobinet.network import Network
 
 FORMAT = 1
 NETWORK_PARAMETERS = ("bike_speed", "walk_speed")
+#: The folder of the built-in cases, one folder per case.
+BUILT_IN = Path(__file__).parent / "data" / "cases"
 
 
 class Case:
@@ -28,12 +34,16 @@ class Case:
 
     `name` is the case's name; `network` a `Network`; `demand` a `Demand` on that network; `classes` a `Classes`
     (default: one time-only class, `everyone`); `transit` the transit lines (none yet); `settings` a dict of the
-    run settings the case fixes; `source` a dict with a sentence per table saying where it comes from. `warnings`
-    adds up the network's and the demand's, and counts the demand rows of a class that `classes` does not know
-    (warning `rows_of_unknown_class`: those rows are left out of a run).
+    run settings the case fixes; `source` a dict with a sentence per table saying where it comes from;
+    `zone_points` a table (`lon_deg`, `lat_deg`, `zone_id`, `trip_ends`) of the points where the trips of the
+    case's source start or end, each with its zone, or None. `warnings` adds up the network's and the demand's,
+    and counts the demand rows of a class that `classes` does not know (warning `rows_of_unknown_class`: those rows
+    are left out of a run).
     """
 
-    def __init__(self, name, network, demand, classes=None, transit=None, settings=None, source=None):
+    def __init__(
+        self, name, network, demand, classes=None, transit=None, settings=None, source=None, zone_points=None
+    ):
         self.name = str(name)
         self.network = network
         self.demand = demand
@@ -41,6 +51,7 @@ class Case:
         self.transit = transit
         self.settings = dict(settings or {})
         self.source = dict(source or {})
+        self.zone_points = zone_points
         self.warnings = dict(network.warnings)
         for warning, count in demand.warnings.items():
             self.warnings[warning] = self.warnings.get(warning, 0) + count
@@ -51,8 +62,22 @@ class Case:
         return f"Case({self.name!r}: {self.network!r}, {self.demand!r}, {self.classes!r})"
 
 
+def case(name):
+    """A built-in case: `dotnet` (a synthetic city) or `delft` (the city of Delft, without its transit lines yet).
+
+    Each is made from the openmobisim example case of the same name (Zenodo, doi:10.5281/zenodo.24585967), its
+    trip-end points grouped into at most 50 zones; its sources and licences are in `case.source` and in the file
+    `LICENCE.md` of its folder.
+    """
+    known = sorted(folder.name for folder in BUILT_IN.iterdir() if (folder / "case.toml").is_file())
+    if name not in known:
+        raise ValueError(f"case '{name}' is not a built-in case; the built-in cases are {', '.join(known)}")
+    return read_case(BUILT_IN / name)
+
+
 def read_case(folder):
-    """The case stored in `folder` (its four Parquet tables and `case.toml`)."""
+    """The case stored in `folder`: its four Parquet tables and `case.toml`, and `zone_points.parquet` when there
+    is one. Other files of the folder are not read."""
     folder = Path(folder)
     with open(folder / "case.toml", "rb") as file:
         document = tomllib.load(file)
@@ -66,17 +91,21 @@ def read_case(folder):
     demand = Demand.from_table(folder / "demand.parquet", network)
     classes = Classes(document["classes"]) if "classes" in document else Classes()
     name = document.get("name", folder.name)
-    return Case(name, network, demand, classes, None, settings, document.get("source", {}))
+    points = pd.read_parquet(folder / "zone_points.parquet") if (folder / "zone_points.parquet").is_file() else None
+    return Case(name, network, demand, classes, None, settings, document.get("source", {}), points)
 
 
 def write_case(case, folder):
-    """Write `case` into `folder` (made when missing): its four tables as Parquet files and `case.toml`."""
+    """Write `case` into `folder` (made when missing): its four tables as Parquet files and `case.toml`, and its
+    `zone_points` when it has them."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     case.network.nodes.to_parquet(folder / "nodes.parquet", index=False)
     case.network.links.to_parquet(folder / "links.parquet", index=False)
     case.network.zones.to_parquet(folder / "zones.parquet", index=False)
     case.demand.table.to_parquet(folder / "demand.parquet", index=False)
+    if case.zone_points is not None:
+        case.zone_points.to_parquet(folder / "zone_points.parquet", index=False)
     document = {
         "format": FORMAT,
         "name": case.name,
