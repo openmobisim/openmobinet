@@ -129,3 +129,16 @@ def mode_graph(network, mode):
     if mode not in kept:
         kept[mode] = ModeGraph(network, mode)
     return kept[mode]
+
+
+def stopped_by(gap, iteration, seconds, run):
+    """What ends the loop of an equilibrium, the first of three that holds: its gap is reached (`"gap"`), its
+    iterations are used up (`"max_iterations"`), or its time is (`"max_seconds"`). None while the loop goes on.
+    A run ended by its time depends on the machine it ran on."""
+    if gap <= run["gap"]:
+        return "gap"
+    if iteration >= run["max_iterations"]:
+        return "max_iterations"
+    if seconds >= run["max_seconds"]:
+        return "max_seconds"
+    return None

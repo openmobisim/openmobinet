@@ -20,7 +20,7 @@ import pandas as pd
 
 from openmobinet import _core, costs
 from openmobinet.classes import Classes
-from openmobinet.graph import _indices, _values, mode_graph, thread_count
+from openmobinet.graph import _indices, _values, mode_graph, stopped_by, thread_count
 
 
 class RouteSet:
@@ -193,7 +193,7 @@ def logit_assignment(network, classes, graph, rows, run, watch=None):
             residual = sum(float(np.abs(flows[c] - target[c]).sum()) for c in classes.ids) / all_trips if all_trips > 0 else 0.0
             if watch is not None:
                 watch(n, flows, {"gap": residual})
-            done = residual <= run["gap"] or n == run["max_iterations"]
+            done = stopped_by(residual, n, time.perf_counter() - started, run) is not None
             step = np.nan
             if not done:
                 step = 1.0 / (n + 1) ** run["step_exponent"]
