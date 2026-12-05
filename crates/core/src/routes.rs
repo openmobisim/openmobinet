@@ -390,7 +390,4 @@ mod tests {
         assert_eq!(one, shortest_routes(&graph, &cost, &origins, &destinations, 4, 2).unwrap());
         assert_eq!(one, shortest_routes(&graph, &cost, &origins, &destinations, 4, 8).unwrap());
     }
-
-    // Routes that reach no group twice. On the diamond, arcs 0 (0->1) and 4 (2->3) may reach one
-    // group: then the cheapest route, arcs 0, 2, 4, reaches it twice and is no route.
 }

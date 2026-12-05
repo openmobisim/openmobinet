@@ -333,6 +333,8 @@ mod tests {
         (graph, vec![1.0, 4.0, 2.0, 7.0, 1.0])
     }
 
+    // Routes that reach no group twice. On the diamond, arcs 0 (0->1) and 4 (2->3) may reach one
+    // group: then the cheapest route, arcs 0, 2, 4, reaches it twice and is no route.
     #[test]
     fn on_the_diamond_without_groups_the_routes_are_the_loopless_ones() {
         // (True of this graph, which has no cycle; not of every graph: see `distinct_routes`.)
