@@ -134,7 +134,7 @@ footer { border-top-color: var(--line); padding: 0 16px; }
 #linkinfo .lname a { cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1; }
 #linkinfo .lfacts { font: 11.5px var(--mono); color: var(--ink2); margin-top: 3px; }
 #linkinfo .lsum { margin: 10px 0 6px; font-size: 12.5px; color: var(--ink2); } #linkinfo .lsum b { color: var(--ink); }
-#linkinfo .prow { display: grid; grid-template-columns: 76px minmax(0, 1fr) 48px; column-gap: 8px; align-items: center; padding: 4px 6px; border-radius: 7px; cursor: pointer; font-size: 12px; white-space: nowrap; color: var(--ink); }
+#linkinfo .prow { display: grid; grid-template-columns: 148px minmax(0, 1fr) 44px; column-gap: 8px; align-items: center; padding: 4px 6px; border-radius: 7px; cursor: pointer; font-size: 12px; white-space: nowrap; color: var(--ink); }
 #linkinfo .prow.on { background: color-mix(in srgb, var(--base) 38%, transparent); font-weight: 600; }
 #linkinfo .prow:hover { background: color-mix(in srgb, var(--base) 38%, transparent); }
 #linkinfo .prow b { font-weight: 500; display: flex; gap: 5px; min-width: 0; } #linkinfo .prow s { text-decoration: none; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } #linkinfo .prow em { font-style: normal; color: var(--muted); flex: none; }

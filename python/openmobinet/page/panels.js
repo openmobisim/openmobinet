@@ -273,7 +273,7 @@ function linkPanel() {
     h += '<div class="lsum" title="Counted over the ' + fmt(NP) + ' busiest pairs, the ones this page holds, on the routes of every mode drawn on links">' + (list.length ? "<b>" + num(n) + "</b> trips/h · <b>" + fmt(pairs.size) + "</b> pair" + (pairs.size === 1 ? "" : "s") : "No pairs held on its routes") + "</div>";
     for (const [key, c] of list.slice(0, S.allPairs ? list.length : LINK_ROWS)) {
       const k = key >> 2;
-      h += '<div class="prow' + (S.pair === k ? " on" : "") + '" data-k="' + k + '" title="' + escHtml(pairText(k) + " · by " + MODES[key & 3]) + '"><b><s>Pair ' + (k + 1) + "</s><em>" + MODES[key & 3] + '</em></b><i><u style="width:' + (100 * c / top).toFixed(0) + '%"></u></i><span>' + num(c) + "</span></div>";
+      h += '<div class="prow' + (S.pair === k ? " on" : "") + '" data-k="' + k + '" title="' + escHtml(pairText(k) + " · by " + MODES[key & 3]) + '"><b><s>' + escHtml(placeName(k, 0) + " → " + placeName(k, 1)) + "</s><em>" + MODES[key & 3] + '</em></b><i><u style="width:' + (100 * c / top).toFixed(0) + '%"></u></i><span>' + num(c) + "</span></div>";
     }
     if (list.length > LINK_ROWS) h += '<div class="more"><a id="allpairs">' + (S.allPairs ? "Top " + LINK_ROWS + " only" : "All " + list.length + " pairs and modes") + "</a></div>";
   }
