@@ -4,7 +4,9 @@ small networks, and the graph of stops checked against the layered graph of the 
 The helpers and the small networks are those of test_transit.py. A time-only class pays 1 per minute of every part.
 """
 
+import functools
 import math
+import time
 import warnings
 
 import networkx as nx
@@ -310,6 +312,49 @@ def test_a_long_corridor_of_stops_is_searched_in_little_time_and_memory():
     transit = transit_of(network, {f"S{i}": 5000 * i for i in range(14)}, lines)
     costs = run(network, transit, ROW, routes="logit").routes["cost"].tolist()
     assert costs == pytest.approx([67.5] * 4 + [77.5, 135.0], rel=1e-12)
+
+
+# A mesh of lines: fifteen stops in a row 5 km apart and a line each way between every two of them (210 lines, each
+# every 10 min, 3 min a ride). O is 100 m before the first stop and D on its node, so both walk to the first stop
+# for next to nothing, and a ride from any stop back to it is cheap but makes no route. With `walks` the stops'
+# nodes are joined on foot, each to the next; without, no stop is reached on foot from another.
+@functools.cache
+def mesh_of_lines(walks):
+    """The result of the logit among routes on the mesh, and the seconds the assignment took."""
+    stops = [f"S{i}" for i in range(15)]
+    points = {"o": -100, **{f"n{i}": 5000 * i for i in range(15)}}
+    if walks:
+        links = [("o", "n0", True)] + [(f"n{i}", f"n{i + 1}", True) for i in range(14)]
+    else:
+        points.update({f"x{i}": 5000 * i + 10 for i in range(15)})
+        links = [("o", "n0", True)] + [(f"n{i}", f"x{i}", True) for i in range(15)]
+    network = network_of(points, links, {"O": "o", "D": "n0"})
+    lines = {f"{a}{b}": (10.0, 0.0, [a, b], [3.0]) for a in stops for b in stops if a != b}
+    transit = transit_of(network, {f"S{i}": 5000 * i for i in range(15)}, lines)
+    started = time.perf_counter()
+    result = run(network, transit, ROW, routes="logit")
+    return result, time.perf_counter() - started
+
+
+def test_a_pair_that_must_board_and_leave_at_one_stop_has_no_route_in_a_mesh_of_lines():
+    # Without walks between the stops, O walks only to the first stop and D is walked to only from it: every route
+    # would be at that stop twice.
+    assert len(mesh_of_lines(walks=False)[0].routes) == 0
+
+
+def test_the_routes_of_a_mesh_of_lines_cost_what_they_cost_by_hand():
+    # With walks, two routes at 71.75 min: 100 m to the first stop (1.25), a wait of 5, a ride of 3 to the second
+    # stop and 5 km back on foot (62.5); or 5.1 km on foot to the second stop (63.75), a wait of 5 and a ride of 3
+    # back. Then each of the two by one more stop in between, 5 + 3 more: 79.75, twenty-six routes.
+    assert mesh_of_lines(walks=True)[0].routes["cost"].tolist() == pytest.approx([71.75] * 2 + [79.75] * 4, rel=1e-12)
+
+
+@pytest.mark.parametrize("walks", [False, True])
+def test_a_mesh_of_lines_is_searched_in_little_time(walks):
+    # The ways through the mesh are as many as the orders of its stops, and by the plain cost to go each is one
+    # ride from the destination. Counted only by node and stops reached they took 8 to 30 s and 1 to 2 GB here;
+    # with the cost to go without each stop reached they take hundredths of a second.
+    assert mesh_of_lines(walks)[1] < 2.0
 
 
 def test_six_routes_are_found_however_many_cheaper_ways_come_back_to_a_stop():
