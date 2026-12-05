@@ -173,3 +173,38 @@ def test_a_least_cost_assignment_records_no_penalty():
     case = side_step()
     settings = quietly(omn.assign, case.network, case.demand, mode="bike", routes="least_cost").record["settings"]
     assert "link_penalty" not in settings and "path_size_penalty" not in settings
+
+
+def test_one_network_keeps_the_sets_of_each_penalty_apart():
+    # The routes found are kept with the network: asked again at another penalty, the set is that penalty's.
+    network = side_step().network
+    assert omn.routes(network, "O", "D", mode="bike", k=2, link_penalty=0.0)["links"].tolist() == ["om;md", "os;sm;md"]
+    assert omn.routes(network, "O", "D", mode="bike", k=2, link_penalty=0.3)["links"].tolist() == ["om;md", "od"]
+    assert omn.routes(network, "O", "D", mode="bike", k=2, link_penalty=0.0)["links"].tolist() == ["om;md", "os;sm;md"]
+
+
+@pytest.mark.parametrize(("link_penalty", "costs"), [(0.0, [10.0, 10.2]), (0.3, [10.0, 11.0])])
+def test_the_mode_loop_costs_cars_at_least_cost_by_the_set_that_differs(link_penalty, costs):
+    # Cars at least cost (the default) without congestion to speak of: the cost of the mode is the logsum of the
+    # set at the final times, which are the free-flow times here.
+    case = side_step()
+    demand = omn.Demand.from_table(case.demand.table.assign(modes="car"), case.network)
+    result = quietly(omn.run, case.network, demand, max_routes=2, link_penalty=link_penalty)
+    assert result.modes["cost"].iloc[0] == pytest.approx(logsum(costs), abs=1e-6)
+
+
+def test_a_run_records_the_route_set_settings_of_every_road_mode():
+    # A mode at least cost is costed by its route set in the mode choice: its record says by which.
+    case = side_step()
+    settings = quietly(omn.run, case.network, case.demand, max_routes=2, link_penalty=0.3).record["settings"]
+    for mode in ("car", "bike", "walk"):
+        assert {name: settings[mode][name] for name in ("max_routes", "link_penalty", "path_size_penalty")} == {
+            "max_routes": 2, "link_penalty": 0.3, "path_size_penalty": 0.0,
+        }  # fmt: skip
+
+
+@pytest.mark.parametrize("value", [True, "0.2"])
+def test_a_penalty_that_is_not_a_number_is_refused(value):
+    case = side_step()
+    with pytest.raises(ValueError, match="link_penalty"):
+        quietly(omn.assign, case.network, case.demand, mode="bike", link_penalty=value)

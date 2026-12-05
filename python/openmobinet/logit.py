@@ -106,7 +106,10 @@ def route_set(network, graph, arc_cost, origins, destinations, k, threads=0, sto
     first route's length) x n / (n + 1). For a route as long as the first, the second raise adds up to
     `path_size_penalty` x (1 - the route's path size among the set and itself): a route the set covers entirely
     costs about `path_size_penalty` more, one it does not touch nothing more. The routes are then costed at their
-    own costs, cheapest first. With both 0 the set is the `k` cheapest routes.
+    own costs, cheapest first. With both 0 the set is the `k` cheapest routes. (A first route of length 0 gives
+    no raise by path size.) A penalty below about 0.05 can make the search slower than none: the routes already
+    in the set then cost little more and have to be stepped past (on Delft, `link_penalty` 0.001 takes about three
+    times as long as 0, and 0.2 less than 0).
     """
     arc_cost = np.where(np.isnan(arc_cost), np.inf, np.asarray(arc_cost, dtype=float))
     if (arc_cost < 0).any():
@@ -288,8 +291,8 @@ def skims_table(network, classes, graph, found, times):
 
 
 def routes(network, origin, destination, mode="car", k=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None):
-    """The `k` cheapest loopless routes from zone `origin` to zone `destination` by `mode` at free-flow times, as
-    a routes table: per route its `links`, `length_m`, `time_min`, `cost`, `path_size` and the `probability` the
+    """The route set of `k` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the
+    cheapest loopless route, then routes that differ by the penalties; see `route_set`), as a routes table: per route its `links`, `length_m`, `time_min`, `cost`, `path_size` and the `probability` the
     logit model gives it within this set at the scale `nest_scale`. The costs are those of `class_id` in `classes`
     (default: the first class; without classes, time-only). No row when there is no route, or from a zone to
     itself.

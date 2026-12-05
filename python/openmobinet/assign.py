@@ -83,6 +83,9 @@ def settings_of(mode, given):
         if run[name] not in words:
             raise ValueError(f"settings: {name} is '{run[name]}'; it is one of {', '.join(words)}")
     run["congestion"] = mode == "car" if run["congestion"] is None else bool(run["congestion"]) and mode == "car"
+    for name in ("link_penalty", "path_size_penalty"):
+        if isinstance(run[name], (bool, str)):
+            raise ValueError(f"settings: {name} is {run[name]!r}; it is a number, zero or more")
     for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent", "link_penalty", "path_size_penalty"):
         run[name] = float(run[name])
         if not run[name] >= 0:

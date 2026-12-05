@@ -21,8 +21,10 @@
 //! found take costs `link` times n times its cost more, and `path_size` times its share of the
 //! first route's length times n / (n + 1) more. (For a route as long as the first, the second
 //! raise adds up to `path_size` times one minus the route's path size among the routes found and
-//! itself.) It is found by Yen's method on the raised costs, which seldom goes past the first
-//! search: the routes found cost more there than any other. The backward tree of the plain costs
+//! itself; a first route of length 0 gives no such raise.) It is found by Yen's method on the
+//! raised costs. With a penalty that is not small that method seldom goes past its first search,
+//! because the routes found then cost clearly more than the others; with a very small one it must
+//! step past them, and the search can take longer than without a penalty. The backward tree of the plain costs
 //! bounds the raised cost to go from below, so every search stays exact. The routes come back
 //! cheapest first at their plain costs, ties by the smaller sequence of arcs. Without a penalty
 //! (both 0) they are Yen's.
@@ -723,6 +725,37 @@ mod tests {
             picked.sort_by(|a, b| plain(a).total_cmp(&plain(b)));
             assert_eq!(routes_of(&found), picked);
         }
+    }
+
+    #[test]
+    fn the_routes_that_differ_of_many_pairs_are_those_of_each_pair_alone() {
+        // The raised costs of one pair must not reach the next pair of the same thread.
+        let n = 30u32;
+        let (mut from, mut to, mut cost) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..n {
+            for (step, c) in [(1, 1.0), (2, 2.25), (5, 5.75)] {
+                from.push(i);
+                to.push((i + step) % n);
+                cost.push(c + f64::from(i % 7) / 16.0);
+            }
+        }
+        let graph = Graph::new(n as usize, from, to, vec![true; n as usize]).unwrap();
+        let length = vec![100.0; cost.len()];
+        let penalty = Penalty { link: 0.2, path_size: 0.5, length: &length };
+        let origins: Vec<u32> = (0..n).map(|i| (i * 11 + 4) % n).collect();
+        let destinations: Vec<u32> = (0..n).map(|i| (i * 3) % n).collect();
+        let together =
+            differing_routes(&graph, &cost, &origins, &destinations, 4, &penalty, 1).unwrap();
+        let mut alone = super::Routes::default();
+        for (&origin, &destination) in origins.iter().zip(&destinations) {
+            let one =
+                differing_routes(&graph, &cost, &[origin], &[destination], 4, &penalty, 1).unwrap();
+            alone.routes_per_pair.extend(one.routes_per_pair);
+            alone.cost.extend(one.cost);
+            alone.arcs_per_route.extend(one.arcs_per_route);
+            alone.arcs.extend(one.arcs);
+        }
+        assert_eq!(together, alone);
     }
 
     #[test]
