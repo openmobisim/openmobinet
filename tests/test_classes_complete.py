@@ -478,7 +478,7 @@ def sorted_table(table):
 
 @pytest.mark.parametrize(
     "settings, equal",
-    [({"congestion": False}, False), (FIXED, True), (FIXED, False), ({"routes": "logit", **FIXED}, False)],
+    [({"congestion": False}, False), ({**FIXED, "method": "frank_wolfe"}, True), (FIXED, False), ({"routes": "logit", **FIXED}, False)],
     ids=["all_or_nothing", "frank_wolfe", "successive_averages", "stochastic_equilibrium"],
 )
 def test_the_order_of_the_classes_changes_no_result(settings, equal):

@@ -171,7 +171,7 @@ def test_a_run_that_reaches_its_gap_at_its_last_iteration_does_not_warn():
 def test_the_record_of_an_equilibrium_holds_the_settings_of_the_congestion():
     settings = run(two_links(), max_iterations=7, threads=1).record["settings"]
     assert settings == {
-        "routes": "least_cost", "congestion": True, "method": "frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
+        "routes": "least_cost", "congestion": True, "method": "biconjugate_frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
         "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "max_seconds": 3600.0, "threads": 1,
     }  # fmt: skip
 
@@ -270,7 +270,7 @@ def test_classes_that_all_count_the_same_keep_frank_and_wolfes_method():
     # One class whose vehicles each count as 2 cars: 2 000 veh/h are 4 000 car equivalents on two equal links of
     # capacity 1 000 and 3 000, which split 1 000 and 3 000 car equivalents: 500 and 1 500 vehicles.
     classes = omn.Classes({"van": {"car_equivalent": 2.0}})
-    result = run(two_links(trips=2000.0, classes=classes, class_id="van"), gap=1e-12)
+    result = run(two_links(trips=2000.0, classes=classes, class_id="van"), method="frank_wolfe", gap=1e-12)
     assert result.record["settings"]["method"] == "frank_wolfe"
     assert flows(result).to_dict() == pytest.approx({"one": 500.0, "two": 1500.0}, rel=1e-6)
 
@@ -286,7 +286,7 @@ def test_classes_that_all_count_as_two_cars_split_by_frank_and_wolfe_where_the_t
     )
     base = cars_and_trucks()
     root = bisect(lambda x: bpr(10.0, 2 * x, 1000.0) - bpr(9.0, 2 * (1800.0 - x), 1000.0) - 2.0, 0.0, 1500.0)
-    result = run(omn.Case("twos", base.network, base.demand, classes), gap=1e-12)
+    result = run(omn.Case("twos", base.network, base.demand, classes), method="frank_wolfe", gap=1e-12)
     assert result.record["settings"]["method"] == "frank_wolfe"
     assert class_flows(result)[("one", "car")] == pytest.approx(root, rel=1e-6)
 
@@ -294,7 +294,7 @@ def test_classes_that_all_count_as_two_cars_split_by_frank_and_wolfe_where_the_t
 def test_a_class_without_car_trips_does_not_decide_the_method():
     # Trucks count as 3 cars but have no car trip here: the run keeps Frank and Wolfe's method.
     classes = omn.Classes({"everyone": {}, "truck": {"car_equivalent": 3.0}})
-    assert run(two_links(classes=classes), max_iterations=2).record["settings"]["method"] == "frank_wolfe"
+    assert run(two_links(classes=classes), method="frank_wolfe", max_iterations=2).record["settings"]["method"] == "frank_wolfe"
 
 
 def test_the_gap_counts_vehicles_not_car_equivalents():
