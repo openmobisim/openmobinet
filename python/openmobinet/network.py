@@ -53,10 +53,14 @@ class Network:
     """Nodes, links and zones, with the network's parameters `bike_speed` and `walk_speed` (km/h).
 
     Build one with `Network.from_tables`. `warnings` holds the count of each warning met while reading the tables.
+    `credit` is the credit its data's licence asks of every map drawn from it (for example "© OpenStreetMap
+    contributors"), or None: a built-in case gives its own, every changed copy of the network keeps it, and the
+    interactive map shows it in its footer unless its `source` is given.
     """
 
-    def __init__(self, nodes, links, zones=None, *, bike_speed=15.0, walk_speed=4.8):
+    def __init__(self, nodes, links, zones=None, *, bike_speed=15.0, walk_speed=4.8, credit=None):
         self.warnings = {}
+        self.credit = None if credit is None else str(credit)
         self.bike_speed = float(bike_speed)
         self.walk_speed = float(walk_speed)
         self._nodes, self._points = _read_nodes(nodes, self.warnings)
@@ -68,7 +72,8 @@ class Network:
         """A network from its nodes, links and (optionally) zones: DataFrames or paths of Parquet or CSV files.
 
         The parameters are `bike_speed` (default 15 km/h) and `walk_speed` (default 4.8 km/h), the speeds of a link
-        without its own `bike_speed_km_h` or `walk_speed_km_h`. Without zones, nothing can be assigned yet.
+        without its own `bike_speed_km_h` or `walk_speed_km_h`; `credit` is the credit the data's licence asks of
+        a map (default None). Without zones, nothing can be assigned yet.
         """
         return cls(nodes, links, zones, **parameters)
 
@@ -144,6 +149,7 @@ class Network:
             self._links if links is None else links,
             self._zones if zones is None else zones,
             **self.parameters,
+            credit=self.credit,
         )
         # What `connect` found stays counted on the networks made from this one.
         if "long_connectors" in self.warnings:
@@ -238,8 +244,8 @@ class Network:
         (`car`, `bike`, `walk`; default all) is a ribbon coloured and as wide as its value, and the page lets any
         column be chosen. Zones are outlines, centroids stars with their connectors (which can be hidden), zones on
         network nodes squares; with `transit`, its lines (width: vehicles per hour). Pointing at a link or a zone
-        shows its row. `title` defaults to the file's name; `source` is a credit for the footer (for example
-        "© OpenStreetMap contributors").
+        shows its row. `title` defaults to the file's name; `source` is the footer's credit, by default the
+        network's `credit` ("" for none).
         """
         from openmobinet import map as page
 

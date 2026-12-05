@@ -189,6 +189,21 @@ def test_with_column_aligns_a_series_on_link_id():
     )
 
 
+def test_a_network_holds_the_credit_it_is_given():
+    assert omn.Network.from_tables(nodes(), links(), zones(), credit="© the makers").credit == "© the makers"
+
+
+def test_a_network_without_a_credit_has_none():
+    assert network().credit is None
+
+
+def test_every_changed_copy_of_a_network_keeps_its_credit():
+    net = omn.Network.from_tables(nodes(), links(), zones().assign(node_id=[None, "c"], x_m=[10.0, 300.0], y_m=[20.0, 400.0]), credit="© the makers")
+    copies = [net.close(["ab"]), net.update(["ab"], lanes=2), net.add_links(links().assign(link_id=lambda t: t["link_id"] + "2")),
+              net.with_column("toll_eur", [0.0] * 4), net.replace(), net.connect()]  # fmt: skip
+    assert [copy.credit for copy in copies] == ["© the makers"] * 6
+
+
 def test_replace_swaps_one_table():
     after = network().replace(zones=pd.DataFrame({"zone_id": ["B"], "node_id": ["b"]}))
     assert after.zones["zone_id"].tolist() == ["B"] and len(after.links) == 4

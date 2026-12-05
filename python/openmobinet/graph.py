@@ -82,6 +82,13 @@ class ModeGraph:
         flow, least = _core.load(self._core, _values(cost), *pairs, thread_count(threads))
         return np.frombuffer(flow, "<f8"), np.frombuffer(least, "<f8")
 
+    def paths_arcs(self, arc_cost, origins, destinations, threads=0):
+        """As `paths`, on the mode's own links only, as `load_arcs` takes them: each pair's least-cost route (the
+        route `load_arcs` loads at the same costs: one tree per origin), as the number of its links and all the
+        routes' links laid end to end, each the place of its link in `link_rows`."""
+        lengths, arcs = _core.paths(self._core, _values(np.asarray(arc_cost, dtype=float)), _indices(origins), _indices(destinations), thread_count(threads))
+        return np.frombuffer(lengths, "<u4").astype(np.int64), np.frombuffer(arcs, "<u4").astype(np.int64)
+
     def per_link(self, arc_values, fill=0.0):
         """Values per link of the mode as values per link of the links table, `fill` on the other links."""
         return self._per_link(arc_values, fill)

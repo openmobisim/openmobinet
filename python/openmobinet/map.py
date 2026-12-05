@@ -22,15 +22,16 @@ latitude), y = R · Δlatitude, R = 6 371 008.8 m). The arrays (4 294 967 295 in
 | `rc` (u32) | link | only when every link has a road class: its class in `meta.road_classes` |
 | `L<i>` | link | the links table's column `meta.link_columns[i]`: f64 numbers, u32 categories, or u8 texts |
 | `M<mode>`, `M<mode>.<column>` | row of the result's links of the mode | the link (u32) and the row's values (f64) |
-| `zx`, `zy` (i32), `zn` (u32), `zk` (u8) | zone | its point, its node, 1 for a centroid |
+| `zx`, `zy` (i32), `zn` (u32), `zk` (u8) | zone | its point, its node, its kind: 0 on a network node, 1 a centroid, 2 an outside zone (a gateway or station at the study area's edge) on a network node |
 | `zs` (u32), `zpx`, `zpy` (i32) | zone + 1, outline point | the first of the zone's outline points; the points |
 | `Z<i>` | zone | the zones table's column `meta.zone_columns[i]`, as `L<i>` |
 | `tsx`, `tsy` (i32), `tsb` (f64) | stop | position; boardings per hour (NaN before a run) |
 | `ta`, `tb` (u32), `tk` (u8), `tl`, `tv` (f64) | hop | from stop, to stop, kind, riders per hour (NaN before a run), vehicles per hour |
 | `hs`, `hl` (u32) | hop + 1, line | the lines of each hop, as their place in `meta.lines` |
 | `qo`, `qd` (u32), `qn`, `qr` (f64), `qs` (u32) | pair | its zones, its trips per hour, of them on rows naming one mode, its first journey |
-| `om` (u8), `on`, `ot`, `oc` (f64), `ol` (u32) | journey, + 1 for `ol` | mode (0 car, 1 bike, 2 walk, 3 transit), trips per hour, time (min), cost, first link in `pl` |
+| `om` (u8), `on`, `ot`, `oc` (f64), `ol`, `os` (u32) | journey, + 1 for `ol`, `os` | mode (0 car, 1 bike, 2 walk, 3 transit), trips per hour, time (min), the mode's cost, first link in `pl`, first point in `xs` |
 | `pl` (u32) | — | the journeys' links in order |
+| `xs`, `xl` (u32), `xr` (u8) | point of a transit journey | its stop; 1 when ridden to from the point before (on the line `xl`), 0 when walked to (from the origin's point, for the first) |
 """
 
 import base64
@@ -248,7 +249,9 @@ def _add_zones(blob, network, put, origin):
     blob.add("zx", "i32", _decimetres(point[:, 0], origin[0]))
     blob.add("zy", "i32", _decimetres(point[:, 1], origin[1]))
     blob.add("zn", "u32", np.where(on_node, np.nan_to_num(at), NONE).astype(np.int64))
-    blob.add("zk", "u8", zones["node_id"].isin(network.centroids["node_id"]).to_numpy().astype(np.uint8))
+    centroid = zones["node_id"].isin(network.centroids["node_id"]).to_numpy()
+    outside = (zones["kind"] == "outside").to_numpy() if "kind" in zones.columns else np.zeros(len(zones), dtype=bool)
+    blob.add("zk", "u8", np.where(centroid, 1, np.where(outside & on_node, 2, 0)).astype(np.uint8))
     starts, xs, ys = [0], [], []
     for shape in zones["shape"] if "shape" in zones.columns else [None] * len(zones):
         points = _shape_points(shape)
@@ -365,39 +368,158 @@ def _pair_tables(result):
     return pairs, by_mode[["trips", "cost", "time"]]
 
 
-def _route_journeys(result, held):
-    """Of the pairs `held`, the routes of the `routes` table that are drawn on links, one per pair, mode and
-    sequence of links (the classes added): trips per hour and time."""
-    routes = getattr(result, "routes", None)
-    if routes is None or "links" not in routes.columns or len(routes) == 0:
-        return {}
-    keep = routes.set_index(["origin", "destination"]).index.isin(held)
-    routes = routes[keep & routes["mode"].isin(list(MODE_BITS))]
-    grouped = routes.groupby(["origin", "destination", "mode", "links"], sort=False).agg(trips=("flow", "sum"), time=("time_min", "mean"))
-    out = {}
-    for (origin, destination, mode, links), row in grouped.iterrows():
-        out.setdefault((origin, destination, mode), []).append((links, float(row["trips"]), float(row["time"])))
+def _least_cost_journeys(loads, held):
+    """Per pair held, a mode's routes found again from its loads (`openmobinet.loads`), the classes added: per
+    route its links' rows, its trips per hour and its time at the final times."""
+    found = loads.found([o for o, _ in held], [d for _, d in held])
+    out, place = {}, {}
+    for origin, destination, arcs, flow, time in zip(found["origin"], found["destination"], found["arcs"], found["flow"], found["time_min"]):
+        journeys = out.setdefault((origin, destination, loads.mode), [])
+        at = place.setdefault((origin, destination, arcs.tobytes()), len(journeys))
+        if at == len(journeys):
+            journeys.append([loads.graph.link_rows[arcs], 0.0, float(time), None])
+        journeys[at][1] += float(flow)
     return out
 
 
-def _add_pairs(blob, network, result, most):
+def _table_journeys(routes, network, held):
+    """Per pair held, the routes of the `routes` table drawn on links (one per mode and sequence of links, the
+    classes added): their links' rows, trips per hour and time."""
+    routes = routes[pd.MultiIndex.from_frame(routes[["origin", "destination"]]).isin(held) & routes["links"].notna()]
+    grouped = routes.groupby(["origin", "destination", "mode", "links"], sort=False).agg(trips=("flow", "sum"), time=("time_min", "mean"))
+    link_row = pd.Series(np.arange(len(network._links)), index=network._links["link_id"].to_numpy())
+    out = {}
+    for (origin, destination, mode, links), row in grouped.iterrows():
+        rows = link_row.reindex([link for link in links.split(";") if link]).dropna().to_numpy(dtype=np.int64)
+        out.setdefault((origin, destination, mode), []).append([rows, float(row["trips"]), float(row["time"]), None])
+    return out
+
+
+def _line_calls(transit):
+    """Per line: its calls' sequences, stops (their places in the stops table) and stop ids, in order, and the
+    line's place in the lines table."""
+    stop_row = pd.Series(np.arange(len(transit._stops)), index=transit._stops["stop_id"].to_numpy())
+    place = pd.Series(np.arange(len(transit._lines)), index=transit._lines["line_id"].to_numpy())
+    calls = transit._line_stops.sort_values(["line_id", "sequence"], kind="stable")
+    return {
+        line: (its["sequence"].to_numpy(dtype=np.int64), stop_row.reindex(its["stop_id"]).to_numpy(dtype=np.int64), its["stop_id"].astype(str).tolist(), int(place[line]))
+        for line, its in calls.groupby("line_id", sort=False)
+    }  # fmt: skip
+
+
+def _points(rides, calls):
+    """A transit journey's points: per ride the stop boarded (walked to) and every stop after it on the line up
+    to the stop left (ridden to), each as (stop, ridden, line)."""
+    points = []
+    for line, boarded, left in rides:
+        sequences, stops, _, place = calls[line]
+        first, last = np.searchsorted(sequences, boarded), np.searchsorted(sequences, left)
+        points.append((int(stops[first]), 0, NONE))
+        points.extend((int(stops[i]), 1, place) for i in range(first + 1, last + 1))
+    return points
+
+
+def _rides_of_legs(legs, calls):
+    """The rides of a route of the `routes` table, `line:stop boarded>stop left` joined by `;`, as (line, sequence
+    boarded, sequence left): the first call at the stop boarded and the first call after it at the stop left.
+    None when a ride names no call of a known line (the route is then not drawn)."""
+    rides = []
+    for leg in str(legs).split(";"):
+        ride = None
+        for i in (i for i, c in enumerate(leg) if c == ":"):
+            line, rest = leg[:i], leg[i + 1 :]
+            if line in calls and ride is None:
+                sequences, _, ids, _ = calls[line]
+                for j in (j for j, c in enumerate(rest) if c == ">"):
+                    on = [k for k, stop in enumerate(ids) if stop == rest[:j]]
+                    off = [k for k, stop in enumerate(ids) if stop == rest[j + 1 :] and on and k > on[0]]
+                    if on and off:
+                        ride = (line, int(sequences[on[0]]), int(sequences[off[0]]))
+                        break
+        if ride is None:
+            return None
+        rides.append(ride)
+    return tuple(rides)
+
+
+def _transit_journeys(found, calls):
+    """Per pair, its transit routes (rows of `found`: `origin`, `destination`, `rides`, `flow`, `time_min`), one
+    per sequence of rides, the classes added: their points, trips per hour and time."""
+    out, place = {}, {}
+    for origin, destination, rides, flow, time in zip(found["origin"], found["destination"], found["rides"], found["flow"], found["time_min"]):
+        if rides is None:
+            continue
+        journeys = out.setdefault((origin, destination, "transit"), [])
+        at = place.setdefault((origin, destination, rides), len(journeys))
+        if at == len(journeys):
+            journeys.append([None, 0.0, float(time), _points(rides, calls)])
+        journeys[at][1] += float(flow)
+    return out
+
+
+#: What the page says of each mode's routes, by where they come from.
+NOTES = {
+    "user equilibrium": "{Mode}: the routes of the user equilibrium, each the least-cost route of one or more of its iterations, carrying their weight of the pair's trips.",
+    "system optimum": "{Mode}: the routes of the system optimum, each the least-cost route of one or more of its iterations (at the time a vehicle adds to all), carrying their weight of the pair's trips.",
+    "least cost": "{Mode}: the pair's least-cost route, carrying all its trips.",
+    "logit": "{Mode}: the routes of the logit, each with its share of the pair's trips.",
+    "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's cost in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
+    "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips. Rides along their lines; walks dotted.",
+    "not kept": "{Mode}: its routes are not kept (a result opened from a folder keeps none): not drawn.",
+    "no lines": "Transit: its routes are not drawn without the transit lines.",
+}
+
+
+def _journeys(result, transit, network, held, modes):
+    """Every mode's journeys of the pairs `held`, drawn: per (origin, destination, mode) a list of [links' rows or
+    None, trips per hour, time, transit points or None]; and per mode in `modes` what the page says of them."""
+    kept, routes = getattr(result, "loads", None) or {}, getattr(result, "routes", None)
+    routes = routes if routes is not None and len(routes) else pd.DataFrame(columns=["origin", "destination", "mode"])
+    out, notes = {}, {}
+    for mode in modes:
+        word = mode[0].upper() + mode[1:]
+        tabled = routes[routes["mode"] == mode]
+        if mode != "transit" and mode in kept:
+            out.update(_least_cost_journeys(kept[mode], held))
+            notes[mode] = NOTES[kept[mode].kind].format(Mode=word)
+        elif mode != "transit" and "links" in tabled.columns and tabled["links"].notna().any():
+            out.update(_table_journeys(tabled, network, held))
+            notes[mode] = NOTES["logit"].format(Mode=word)
+        elif mode == "transit" and transit is None and (mode in kept or len(tabled)):
+            notes[mode] = NOTES["no lines"]
+        elif mode == "transit" and mode in kept:
+            choice = kept[mode]
+            out.update(_transit_journeys(choice.found([o for o, _ in held], [d for _, d in held]), _line_calls(transit)))
+            notes[mode] = NOTES["strategies"].format(routes=choice.run["max_routes"]) if choice.kind == "strategies" else NOTES["transit logit"]
+        elif mode == "transit" and "legs" in tabled.columns and tabled["legs"].notna().any():
+            calls = _line_calls(transit)
+            tabled = tabled[pd.MultiIndex.from_frame(tabled[["origin", "destination"]]).isin(held)]
+            found = tabled.assign(rides=[_rides_of_legs(legs, calls) for legs in tabled["legs"]], time_min=np.nan)
+            out.update(_transit_journeys(found, calls))
+            notes[mode] = NOTES["transit logit"]
+        else:
+            notes[mode] = NOTES["not kept"].format(Mode=word)
+    return out, notes
+
+
+def _add_pairs(blob, network, transit, result, most):
     """The `most` busiest pairs of zones of a run (most trips first, then by origin and destination), each with
-    its journeys, most trips first: a route of the `routes` table on its links, or a mode without one (no links).
-    Returns the pairs held and the pairs in all."""
-    names = ("qo", "qd", "qn", "qr", "qs", "om", "on", "ot", "oc", "ol", "pl")
-    kinds = dict(zip(names, ("u32", "u32", "f64", "f64", "u32", "u8", "f64", "f64", "f64", "u32", "u32")))
+    its journeys, most trips first: every mode's routes (`_journeys`), or a mode without routes drawn (no links,
+    no points). Returns the pairs held, the pairs in all, and what the page says of each mode's routes."""
+    names = ("qo", "qd", "qn", "qr", "qs", "om", "on", "ot", "oc", "ol", "pl", "os", "xs", "xr", "xl")
+    kinds = dict(zip(names, ("u32", "u32", "f64", "f64", "u32", "u8", "f64", "f64", "f64", "u32", "u32", "u32", "u32", "u8", "u32")))
     if result is None or getattr(result, "modes", None) is None or len(result.modes) == 0:
         for name in names:
-            blob.add(name, kinds[name], [0] if name in ("qs", "ol") else [])
-        return 0, 0
+            blob.add(name, kinds[name], [0] if name in ("qs", "ol", "os") else [])
+        return 0, 0, {}
     pairs, by_mode = _pair_tables(result)
     order = pairs.reset_index().sort_values(["trips", "origin", "destination"], ascending=[False, True, True], kind="stable")
     held = order.head(int(most))
     zone_row = pd.Series(np.arange(len(network._zones)), index=network._zones["zone_id"].to_numpy())
-    link_row = pd.Series(np.arange(len(network._links)), index=network._links["link_id"].to_numpy())
-    routes = _route_journeys(result, list(zip(held["origin"], held["destination"])))
+    modes = [mode for mode in MODES if mode in set(result.modes["mode"])]
+    drawn_of, notes = _journeys(result, transit, network, list(zip(held["origin"], held["destination"])), modes)
     arrays = {name: [] for name in names}
-    arrays["qs"], arrays["ol"] = [0], [0]
+    arrays["qs"], arrays["ol"], arrays["os"] = [0], [0], [0]
     by_mode_rows = by_mode.to_dict("index")
     for origin, destination, trips, alone in held[["origin", "destination", "trips", "alone"]].itertuples(index=False):
         journeys = []
@@ -405,20 +527,21 @@ def _add_pairs(blob, network, result, most):
             of_mode = by_mode_rows.get((origin, destination, mode))
             if of_mode is None:
                 continue
-            drawn = routes.get((origin, destination, mode))
-            for links, n, time in drawn or [("", of_mode["trips"], of_mode["time"])]:
-                rows = link_row.reindex([link for link in links.split(";") if link]).dropna().to_numpy(dtype=np.int64)
-                journeys.append((-n, m, rows, n, time, of_mode["cost"]))
+            for rows, n, time, points in drawn_of.get((origin, destination, mode)) or [(None, of_mode["trips"], of_mode["time"], None)]:
+                journeys.append((-n, m, rows, points, n, time, of_mode["cost"]))
         journeys.sort(key=lambda j: (j[0], j[1]))
-        for _, m, rows, n, time, cost in journeys:
+        for _, m, rows, points, n, time, cost in journeys:
             arrays["om"].append(m), arrays["on"].append(n), arrays["ot"].append(time), arrays["oc"].append(cost)
-            arrays["pl"].extend(rows)
+            arrays["pl"].extend([] if rows is None else rows)
             arrays["ol"].append(len(arrays["pl"]))
+            for stop, ridden, line in points or []:
+                arrays["xs"].append(stop), arrays["xr"].append(ridden), arrays["xl"].append(line)
+            arrays["os"].append(len(arrays["xs"]))
         arrays["qo"].append(zone_row.get(origin, NONE)), arrays["qd"].append(zone_row.get(destination, NONE))
         arrays["qn"].append(trips), arrays["qr"].append(alone), arrays["qs"].append(len(arrays["om"]))
     for name in names:
         blob.add(name, kinds[name], np.asarray(arrays[name], dtype=float if kinds[name] == "f64" else np.int64))
-    return len(held), len(order)
+    return len(held), len(order), notes
 
 
 def _bands(ramp):
@@ -449,6 +572,13 @@ def _provenance(network, result):
     return " · ".join(parts)
 
 
+def _transit_routes(result):
+    """How the run assigned transit, from its record: `strategies`, `logit`, or None."""
+    settings = ((result.record or {}).get("settings") or {}) if result is not None else {}
+    of_transit = settings.get("transit") if isinstance(settings.get("transit"), dict) else settings
+    return of_transit.get("routes") if of_transit.get("routes") in ("strategies", "logit") else None
+
+
 def _page(network, transit, result, title, show, source, max_pairs):
     """The page's text."""
     plane, put = _plane(network)
@@ -460,15 +590,15 @@ def _page(network, transit, result, title, show, source, max_pairs):
     zone_columns = _add_columns(blob, "Z", _zone_trips(network, result), {"zone_id", "shape"})
     lines = _add_transit(blob, network, transit, put, origin, result)
     results = _add_results(blob, network, result)
-    held, total = _add_pairs(blob, network, result, max_pairs)
+    held, total, notes = _add_pairs(blob, network, transit, result, max_pairs)
     tokens = {name: {**theme, "bands": _bands(theme["ramp_delay"])} for name, theme in THEMES.items()}
     meta = {
         "version": _core.version(), "title": title, "kind": "network" if result is None else "result",
         "origin": list(origin), "n_nodes": len(network._nodes), "n_links": len(network._links), "n_zones": len(network._zones),
         "road_classes": road_classes, **RULES, "kinds": list(KINDS), **lines, "modes": list(MODES), "tokens": tokens,
         "link_columns": link_columns, "zone_columns": zone_columns, "results": results, "transit": transit is not None,
-        "n_pairs": held, "pairs_total": total, "show": show, "provenance": _provenance(network, result),
-        "source": source or "", "megabytes": 0.0, "arrays": blob.table,
+        "n_pairs": held, "pairs_total": total, "route_notes": notes, "transit_routes": _transit_routes(result), "show": show, "provenance": _provenance(network, result),
+        "source": (network.credit or "") if source is None else source, "megabytes": 0.0, "arrays": blob.table,
     }  # fmt: skip
     files = {name: resources.files("openmobinet").joinpath("page").joinpath(name).read_text(encoding="utf-8") for name in PAGE_FILES}
     script = "".join(files[name] for name in ("data.js", "draw.js", "panels.js", "start.js")).replace("__LOGO__", LOGO)

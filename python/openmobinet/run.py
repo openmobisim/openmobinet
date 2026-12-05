@@ -39,6 +39,7 @@ from openmobinet.assign import DEFAULTS as ROAD_DEFAULTS, assign, settings_of as
 from openmobinet.classes import Classes
 from openmobinet.demand import Demand
 from openmobinet.graph import mode_graph, thread_count
+from openmobinet.loads import TransitChoice
 from openmobinet.result import Result
 from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, settings_of as transit_settings, settings_used as transit_settings_used
 
@@ -357,5 +358,12 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         iterations=iterations,
     )
     result.network, result.transit = network, transit
+    # What each mode's routes are found again from: the last car assignment's loads, those of a mode on its
+    # least-cost route, and the transit routes the choice of mode costs transit by (`openmobinet.loads`).
+    result.loads = {mode: one.loads[mode] for mode, one in results.items() if mode in one.loads}
+    by_transit = named[:, MODES.index("transit")]
+    if transit is not None and by_transit.any():
+        transit_rows = rows[by_transit].assign(trips_per_h=flows[by_transit, MODES.index("transit")])
+        result.loads["transit"] = TransitChoice(network, transit, classes, by_mode["transit"], transit_rows)
     result.record["seconds"] = time.perf_counter() - started
     return result

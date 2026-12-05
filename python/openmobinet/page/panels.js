@@ -99,9 +99,9 @@ function tipItem(it, ev) {
 }
 // A zone's row: its columns (all, in the panel; those that say most, in the hover).
 function zoneRows(z, all) {
-  const rows = [["Node", A.zn[z] === NONE ? "none" : nodeId(A.zn[z]) + (A.zk[z] ? " (centroid)" : " (network node)")]];
+  const rows = [["Node", A.zn[z] === NONE ? "none" : nodeId(A.zn[z]) + [" (network node)", " (centroid)", " (network node, at the edge)"][A.zk[z]]]];
   for (const c of ZCOL) {
-    if (!all && !(c.name === S.zfill || c.name === "kind" || c.name === "name" || /^trips_(from|to)_per_h$/.test(c.name))) continue;
+    if (!all && !(c.name === "kind" || c.name === "name" || /^trips_(from|to)_per_h$/.test(c.name))) continue;
     const v = cellOf(c, z); if (v !== "") rows.push([c.name, num(v)]);
   }
   return rows;
@@ -178,14 +178,11 @@ function placeName(p, end) { const z = end ? A.qd[p] : A.qo[p]; return z === NON
 function pairText(p) { return "#" + (p + 1) + " · " + placeName(p, 0) + " → " + placeName(p, 1) + " · " + num(A.qn[p]) + " trips/h"; }
 function selectPair(k, fit) {
   if (!HAS_ROUTES || !(Number.isInteger(k) && k >= -1 && k < NP)) return;
-  S.pair = k; S.hoverOpt = -1; LEGPTS = new Map();
+  S.pair = k; S.hoverOpt = -1; JLEGS = new Map();
   if (k >= 0) {
-    let x0 = Math.min(ZX[A.qo[k]], ZX[A.qd[k]]), x1 = Math.max(ZX[A.qo[k]], ZX[A.qd[k]]), y0 = Math.min(ZY[A.qo[k]], ZY[A.qd[k]]), y1 = Math.max(ZY[A.qo[k]], ZY[A.qd[k]]);
-    for (const o of pairOptions(k)) {
-      const pts = journeyPoints(o); LEGPTS.set(o, pts);
-      for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]); }
-    }
-    if (fit !== false) { fitTo(x0, y0, x1, y1, 0.22); S.mpp = Math.max(MIN_MPP, Math.min(MAX_MPP, S.mpp)); }
+    const box = [Math.min(ZX[A.qo[k]], ZX[A.qd[k]]), Math.min(ZY[A.qo[k]], ZY[A.qd[k]]), Math.max(ZX[A.qo[k]], ZX[A.qd[k]]), Math.max(ZY[A.qo[k]], ZY[A.qd[k]])];
+    for (const o of pairOptions(k)) { const legs = journeyLegs(o); JLEGS.set(o, legs); legsBox(legs, box); }
+    if (fit !== false) { fitTo(box[0], box[1], box[2], box[3], 0.22); S.mpp = Math.max(MIN_MPP, Math.min(MAX_MPP, S.mpp)); }
   }
   $("pairpick").value = String(k); tripPanel(); renderLegend(); if (S.sel) linkPanel(); redraw(false); levelButtons(); writeHash();
 }
@@ -211,7 +208,7 @@ function tripPanel() {
   for (const o of opts) {
     if (!listedOption(o)) continue;
     const n = A.on[o], drawn = !S.hidden.has(A.om[o]) && isDrawn(o);
-    const more = MODES[A.om[o]] + " · " + num(n) + " trips/h" + (isFinite(A.oc[o]) ? " · the mode's cost " + num(A.oc[o]) : "") + (isDrawn(o) ? (drawn ? "" : " · not drawn") : " · its routes are not in the run's routes table: not drawn");
+    const more = MODES[A.om[o]] + " · " + num(n) + " trips/h" + (isFinite(A.oc[o]) ? " · the mode's cost " + num(A.oc[o]) : "") + (isDrawn(o) ? (drawn ? "" : " · not drawn") : " · not drawn: " + (ROUTE_NOTES[MODES[A.om[o]]] || "no routes"));
     h += '<div class="opt' + (drawn ? "" : " off") + (S.hoverOpt === o ? " hl" : "") + '" data-o="' + o + '" title="' + escHtml(more) + '"><i class="dot" style="background:' + journeyColour(o) + '"></i><b>' + escHtml(optionTitle(o)) + "</b>" +
       '<span class="pc">' + (n / all * 100).toFixed(n / all < 0.1 ? 1 : 0) + '%</span><span class="t">' + (isFinite(A.ot[o]) ? minutes(A.ot[o]) : "") + "</span></div>";
   }
@@ -219,7 +216,10 @@ function tripPanel() {
   if (opts.length > MAX_SHOWN) links.push('<a id="toggleall">' + (S.allOpts ? "Top " + MAX_SHOWN + " only" : "All " + opts.length + " journeys") + "</a>");
   if (A.qr[p] > 0) links.push("<span>" + num(A.qr[p]) + " trips/h without an alternative</span>");
   if (links.length) h += '<div class="more">' + links.join(" · ") + "</div>";
-  box.title = "Shares of the pair's trips per hour, all classes; a route's time at the run's final times, a mode's without routes from the skims (the mean over classes, weighted by trips). Hover a journey to see it alone; click it to zoom to it.";
+  // What each of the pair's modes' routes are (the routes of the equilibrium, of the logit, the transit routes of the
+  // choice of mode) or why they are not drawn.
+  for (const [m] of modes) if (ROUTE_NOTES[MODES[m]]) h += '<div class="more">' + escHtml(ROUTE_NOTES[MODES[m]]) + "</div>";
+  box.title = "Shares of the pair's trips per hour, all classes; a route's time at the run's final times (a transit route's with its waits), a mode's without routes drawn from the skims (the mean over classes, weighted by trips). Hover a journey to see it alone; click it to zoom to it.";
   box.innerHTML = h;
   box.querySelectorAll(".chip input").forEach((c) => c.addEventListener("change", () => { const m = +c.dataset.m; if (c.checked) S.hidden.delete(m); else S.hidden.add(m); S.hoverOpt = -1; tripPanel(); renderLegend(); redraw(false); writeHash(); }));
   box.querySelectorAll(".opt").forEach((row) => {
@@ -227,8 +227,7 @@ function tripPanel() {
     row.addEventListener("pointerenter", () => { if (S.hidden.has(A.om[o]) || !isDrawn(o)) return; S.hoverOpt = o; redraw(false); });
     row.addEventListener("pointerleave", () => { S.hoverOpt = -1; redraw(false); });
     row.addEventListener("click", () => {
-      const pts = LEGPTS.get(o) || []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]); }
+      const [x0, y0, x1, y1] = legsBox(JLEGS.get(o) || [], [Infinity, Infinity, -Infinity, -Infinity]);
       if (isFinite(x0)) { fitTo(x0, y0, x1, y1, 0.25); S.mpp = Math.max(MIN_MPP, Math.min(MAX_MPP, S.mpp)); redraw(false); levelButtons(); writeHash(); }
     });
   });
@@ -267,13 +266,16 @@ function linkPanel() {
   }
   let h = '<div class="lname"><b>' + escHtml(name) + '</b><a id="linkclose" title="Close">×</a></div>' + (facts.length ? '<div class="lfacts">' + escHtml(facts.join(" · ")) + "</div>" : "");
   if (users && HAS_ROUTES) {
+    // The pairs whose routes use the link, per pair and mode: every mode with routes drawn on links.
     const byPair = new Map(); let n = 0;
-    for (const o of users) { byPair.set(OPT_PAIR[o], (byPair.get(OPT_PAIR[o]) || 0) + A.on[o]); n += A.on[o]; }
-    const list = [...byPair.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]), top = list.length ? list[0][1] : 1;
-    h += '<div class="lsum" title="Counted over the ' + fmt(NP) + ' busiest pairs, the ones this page holds, on the routes of the run\'s routes table">' + (list.length ? "<b>" + num(n) + "</b> trips/h · <b>" + fmt(list.length) + "</b> pair" + (list.length === 1 ? "" : "s") : "No pairs held on its routes") + "</div>";
-    for (const [k, c] of list.slice(0, S.allPairs ? list.length : LINK_ROWS))
-      h += '<div class="prow' + (S.pair === k ? " on" : "") + '" data-k="' + k + '" title="' + escHtml(pairText(k)) + '"><b>Pair ' + (k + 1) + '</b><i><u style="width:' + (100 * c / top).toFixed(0) + '%"></u></i><span>' + num(c) + "</span></div>";
-    if (list.length > LINK_ROWS) h += '<div class="more"><a id="allpairs">' + (S.allPairs ? "Top " + LINK_ROWS + " only" : "All " + list.length + " pairs") + "</a></div>";
+    for (const o of users) { const key = OPT_PAIR[o] * 4 + A.om[o]; byPair.set(key, (byPair.get(key) || 0) + A.on[o]); n += A.on[o]; }
+    const list = [...byPair.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]), top = list.length ? list[0][1] : 1, pairs = new Set(list.map(([key]) => key >> 2));
+    h += '<div class="lsum" title="Counted over the ' + fmt(NP) + ' busiest pairs, the ones this page holds, on the routes of every mode drawn on links">' + (list.length ? "<b>" + num(n) + "</b> trips/h · <b>" + fmt(pairs.size) + "</b> pair" + (pairs.size === 1 ? "" : "s") : "No pairs held on its routes") + "</div>";
+    for (const [key, c] of list.slice(0, S.allPairs ? list.length : LINK_ROWS)) {
+      const k = key >> 2;
+      h += '<div class="prow' + (S.pair === k ? " on" : "") + '" data-k="' + k + '" title="' + escHtml(pairText(k) + " · by " + MODES[key & 3]) + '"><b><s>' + escHtml(placeName(k, 0) + " → " + placeName(k, 1)) + "</s><em>" + MODES[key & 3] + '</em></b><i><u style="width:' + (100 * c / top).toFixed(0) + '%"></u></i><span>' + num(c) + "</span></div>";
+    }
+    if (list.length > LINK_ROWS) h += '<div class="more"><a id="allpairs">' + (S.allPairs ? "Top " + LINK_ROWS + " only" : "All " + list.length + " pairs and modes") + "</a></div>";
   }
   if (rows.length) h += rowsHtml(rows);
   box.innerHTML = h;
@@ -298,7 +300,7 @@ function linksLegend() {
 }
 function bandGradient(c) { const n = c.length; return "linear-gradient(90deg," + c.map((x, i) => x + " " + (100 * i / n).toFixed(2) + "% " + (100 * (i + 1) / n).toFixed(2) + "%").join(",") + ")"; }
 function tripLegendItems() {
-  const has = new Set(); for (const o of pairOptions(S.pair).filter((q) => shownOption(q) && isDrawn(q))) has.add(journeyStyle(o));
+  const has = new Set(); for (const o of pairOptions(S.pair).filter((q) => shownOption(q) && isDrawn(q))) for (const leg of JLEGS.get(o) || []) has.add(leg.style);
   return Object.keys(LEG_STYLE_NAMES).filter((st) => has.has(st)).map((st) => [LEG_STYLE_NAMES[st], TH.ink2, st]);
 }
 function tripJourneyItems() { return pairOptions(S.pair).filter((o) => shownOption(o) && isDrawn(o)).map((o) => [optionTitle(o), journeyColour(o), journeyStyle(o)]); }
@@ -318,11 +320,14 @@ function legendSections(forExport) {
   }
   if (S.ly.bike && FLOWS.bike && S.mode !== "bike") out.push({ title: "Cyclists", rows: [[["cyclists", TH.modes[1], "bike"]]], note: "width = cyclists per hour, full at " + num(FLOWS.bike.full) + " and more; faint = the bike network" });
   if (S.ly.walk && FLOWS.walk && S.mode !== "walk") out.push({ title: "Walkers", rows: [[["walkers", TH.modes[2], "walk"]]], note: "width = walkers per hour, full at " + num(FLOWS.walk.full) + " and more; faint = the walk network" });
-  if (S.ly.transit && HAS_TRANSIT) out.push({ title: "Transit lines", rows: [transitKinds().map(([name, k]) => [name, TH.kinds[k], "drive"])], note: (HAS_RIDERS ? "width = riders per hour on board" : "width = vehicles per hour") + "; ○ stops" + (HAS_RIDERS ? ", size = boardings" : "") });
-  if (HAS_ZONES && (S.ly.zones || S.ly.connectors)) {
-    const zv = S.ly.zones && zoneValues();
-    out.push({ title: "Zones", sub: zv ? S.zfill : null, ramp: zv ? { low: "0", mid: num(ZMAX / 4), high: num(ZMAX), stops: TABLES.volume } : null, note: (S.ly.zones ? "outline = zone; ■ zone on a network node" : "") + (S.ly.connectors && HAS_CONNECTORS ? (S.ly.zones ? "; " : "") + "★ centroid, dashed = connector" : "") });
-  }
+  if (S.ly.transit && HAS_TRANSIT) out.push({ title: "Transit lines", rows: [transitKinds().map(([name, k]) => [name, TH.kinds[k], "drive"])], note: (HAS_RIDERS ? "width = riders per hour on board" + (META.transit_routes === "strategies" ? " (by the optimal strategies)" : "") : "width = vehicles per hour") + "; ○ stops" + (HAS_RIDERS ? ", size = boardings" : "") });
+  // The zones: each kind present on its own line, with its mark.
+  const kinds = [];
+  if (S.ly.zones && HAS_OUTLINES) kinds.push(["mark:outline", "zone outline"]);
+  if (S.ly.connectors && ZONE_KINDS.has(1)) kinds.push(["mark:zone1", "centroid: an artificial node where a zone's trips start and end, joined to the network by connectors (dashed)"]);
+  if (S.ly.zones && ZONE_KINDS.has(0)) kinds.push(["mark:zone0", "zone on a network node: its trips start and end at that node"]);
+  if (S.ly.zones && ZONE_KINDS.has(2)) kinds.push(["mark:zone2", "gateway or station at the edge of the study area: an outside zone on a network node"]);
+  if (HAS_ZONES && kinds.length) out.push({ title: "Zones", items: kinds });
   out.push({ title: "Network", sub: "links: " + LINK_COUNTS.map(([name, n]) => fmt(n) + " " + name).join(" · ") + (NZ ? " · " + fmt(NZ) + " zones" : "") });
   return out;
 }
@@ -332,13 +337,13 @@ function renderLegend() {
     ? '<div class="bar" style="background:' + bandGradient(r.stops) + '"></div><div class="bands">' + r.bands.map((t) => "<span>" + t + "</span>").join("") + "</div>"
     : '<div class="bar" style="background:linear-gradient(90deg,' + r.stops.join(",") + ')"></div><div class="ends"><span>' + r.low + "</span><span>" + r.mid + "</span><span>" + r.high + "</span></div>";
   const cats = (c) => '<div class="cats">' + c.map(([n, col]) => '<span><i style="background:' + col + '"></i>' + escHtml(n) + "</span>").join("") + "</div>";
-  $("legendbody").innerHTML = legendSections(false).map((s) => '<div class="lg"><h3>' + escHtml(s.title) + "</h3>" + (s.sub ? '<div class="sub">' + escHtml(s.sub) + "</div>" : "") + (s.ramp ? ramp(s.ramp) : "") + (s.cats ? cats(s.cats) : "") +
+  const items = (list) => '<div class="items">' + list.map(([st, text]) => "<div>" + svgOf(24, 18, (rec) => drawMark(rec, st.slice(5), 12, 9)) + "<span>" + escHtml(text) + "</span></div>").join("") + "</div>";
+  $("legendbody").innerHTML = legendSections(false).map((s) => '<div class="lg"><h3>' + escHtml(s.title) + "</h3>" + (s.sub ? '<div class="sub">' + escHtml(s.sub) + "</div>" : "") + (s.ramp ? ramp(s.ramp) : "") + (s.cats ? cats(s.cats) : "") + (s.items ? items(s.items) : "") +
     (s.rows || []).map((row) => '<div class="kinds">' + row.map(item).join("") + "</div>").join("") + (s.note ? '<div class="note">' + escHtml(s.note) + "</div>" : "") + "</div>").join("");
 }
-// The view (theme, mode, colour, width, layers, zones' fill, pair, link or zone, and zoom) after # in the address.
+// The view (theme, mode, colour, width, layers, pair, link or zone, and zoom) after # in the address.
 function writeHash() {
   const p = new URLSearchParams(); p.set("t", S.theme); p.set("m", S.mode); p.set("c", S.colour); p.set("w", S.width);
-  if (S.zfill) p.set("zf", S.zfill);
   if (S.pair >= 0) p.set("p", S.pair); if (S.sel) p.set("li", S.sel.kind[0] + S.sel.id);
   if (S.hidden.size) p.set("hm", [...S.hidden].join(".")); if (S.allOpts) p.set("ao", "1");
   p.set("ly", Object.keys(LAYER_KEY).filter((k) => S.ly[k]).map((k) => LAYER_KEY[k]).join("") || "-");
@@ -349,7 +354,7 @@ function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.get("t") && TOK[p.get("t")]) S.theme = p.get("t");
   if (p.get("m") && (p.get("m") === "all" || p.get("m") in MODE_BIT)) S.mode = p.get("m");
-  if (p.get("c")) S.colour = p.get("c"); if (p.get("w")) S.width = p.get("w"); if (p.get("zf") !== null) S.zfill = p.get("zf");
+  if (p.get("c")) S.colour = p.get("c"); if (p.get("w")) S.width = p.get("w");
   if (p.get("ly") !== null) for (const k of Object.keys(LAYER_KEY)) S.ly[k] = p.get("ly").includes(LAYER_KEY[k]);
   if (p.get("hm")) for (const m of p.get("hm").split(".")) if (/^[0-3]$/.test(m)) S.hidden.add(+m);
   if (p.get("ao") === "1") S.allOpts = true;

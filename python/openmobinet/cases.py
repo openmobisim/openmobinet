@@ -1,7 +1,8 @@
 """A case: a network, its demand, its classes and the run settings it fixes, read from and written to a folder.
 
 A case folder holds `nodes.parquet`, `links.parquet`, `zones.parquet`, `demand.parquet` and `case.toml`. The file
-`case.toml` holds `format = 1`, `name`, `[parameters]` (the network's `bike_speed` and `walk_speed`, and any run
+`case.toml` holds `format = 1`, `name`, optionally `credit` (the credit the data's licence asks of a map, read
+into the network's `credit`), `[parameters]` (the network's `bike_speed` and `walk_speed`, and any run
 setting the case fixes), one `[classes."<class_id>"]` table per class with its `coefficients`, and `[source]`, a
 sentence per table saying where it comes from. A folder may also hold the transit lines (`stops.parquet`,
 `lines.parquet` and `line_stops.parquet`, the three together), `zone_points.parquet` (the zone of each point where
@@ -91,7 +92,7 @@ def read_case(folder):
     settings = dict(document.get("parameters", {}))
     parameters = {name: settings.pop(name) for name in NETWORK_PARAMETERS if name in settings}
     network = Network.from_tables(
-        folder / "nodes.parquet", folder / "links.parquet", folder / "zones.parquet", **parameters
+        folder / "nodes.parquet", folder / "links.parquet", folder / "zones.parquet", **parameters, credit=document.get("credit")
     )
     demand = Demand.from_table(folder / "demand.parquet", network)
     classes = Classes(document["classes"]) if "classes" in document else Classes()
@@ -126,6 +127,7 @@ def write_case(case, folder):
     document = {
         "format": FORMAT,
         "name": case.name,
+        "credit": case.network.credit,
         "parameters": {**case.network.parameters, **limits, **case.settings},
         "classes": case.classes.to_dict(),
         "source": case.source,

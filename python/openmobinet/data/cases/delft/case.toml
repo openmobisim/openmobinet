@@ -1,5 +1,6 @@
 format = 1
 name = "delft"
+credit = "© OpenStreetMap contributors"
 
 [parameters]
 bike_speed = 15.0

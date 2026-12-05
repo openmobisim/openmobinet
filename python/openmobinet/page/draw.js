@@ -197,22 +197,25 @@ function draw() {
   highlightItem(S.hoverItem);
   drawScale();
 }
-// ---- the zones: outlines (filled by a value when one is chosen), their points, their ids ----
-let ZMAX = 1;
-function zoneValues() { const c = ZCOL.find((x) => x.name === S.zfill); return c && c.kind === "num" ? c.values : null; }
+// ---- the zones: outlines, their points, their ids ----
 function zonePath(z) { const p = ZONE_POLY[z], path = new Path2D(); if (p.length < 6) return null; path.moveTo(sx(p[0]), sy(p[1])); for (let i = 2; i < p.length; i += 2) path.lineTo(sx(p[i]), sy(p[i + 1])); path.closePath(); return path; }
-function zoneColour(z) { const v = zoneValues()[z]; return Number.isNaN(v) ? TH.base : TABLES.volume[Math.max(0, Math.min(NCOL - 1, Math.round(Math.sqrt(Math.max(v, 0) / ZMAX) * (NCOL - 1))))]; }
 function drawZones() {
-  const values = zoneValues();
-  if (values) { ZMAX = 1e-9; for (const v of values) if (v > ZMAX) ZMAX = v; }
   for (let z = 0; z < NZ; z++) {
     const path = zonePath(z); if (!path) continue;
-    ctx.globalAlpha = values ? 0.55 : 0.2; ctx.fillStyle = values ? zoneColour(z) : TH.base; ctx.fill(path);
+    ctx.globalAlpha = 0.2; ctx.fillStyle = TH.base; ctx.fill(path);
     ctx.globalAlpha = 1; ctx.strokeStyle = TH.muted; ctx.lineWidth = 0.8; ctx.stroke(path);
   }
 }
-// A zone on a network node is a square, a centroid a star (as the figures draw them); the ids where few or zoomed in.
-function star(x, y, r) { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; i ? ctx.lineTo(x + q * Math.cos(a), y + q * Math.sin(a)) : ctx.moveTo(x + q * Math.cos(a), y + q * Math.sin(a)); } ctx.closePath(); }
+// A zone's mark by its kind (A.zk), as the figures draw them: a zone on a network node a square, a centroid a star, an
+// outside zone on a network node (a gateway or station at the study area's edge) a diamond; the ids where few or
+// zoomed in. Drawn on any context, the map's or a legend's.
+function zoneShape(c2d, kind, x, y) {
+  c2d.beginPath();
+  if (kind === 1) { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? 7 * 0.45 : 7; i ? c2d.lineTo(x + q * Math.cos(a), y + q * Math.sin(a)) : c2d.moveTo(x + q * Math.cos(a), y + q * Math.sin(a)); } }
+  else if (kind === 2) { c2d.moveTo(x, y - 6); c2d.lineTo(x + 6, y); c2d.lineTo(x, y + 6); c2d.lineTo(x - 6, y); }
+  else { c2d.moveTo(x - 3.5, y - 3.5); c2d.lineTo(x + 3.5, y - 3.5); c2d.lineTo(x + 3.5, y + 3.5); c2d.lineTo(x - 3.5, y + 3.5); }
+  c2d.closePath(); c2d.fillStyle = TH.ink; c2d.fill(); c2d.strokeStyle = TH.surface; c2d.lineWidth = 1; c2d.stroke();
+}
 function drawZoneMarks() {
   const label = S.ly.zones && (NZ <= 60 || S.mpp < 3);
   ctx.font = "10.5px " + FONT; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
@@ -221,8 +224,7 @@ function drawZoneMarks() {
     if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
     const centroid = A.zk[z] === 1;
     if (centroid ? !S.ly.connectors : !S.ly.zones) continue;
-    if (centroid) star(x, y, 7); else { ctx.beginPath(); ctx.moveTo(x - 3.5, y - 3.5); ctx.lineTo(x + 3.5, y - 3.5); ctx.lineTo(x + 3.5, y + 3.5); ctx.lineTo(x - 3.5, y + 3.5); ctx.closePath(); }
-    ctx.fillStyle = TH.ink; ctx.fill(); ctx.strokeStyle = TH.surface; ctx.lineWidth = 1; ctx.stroke();
+    zoneShape(ctx, A.zk[z], x, y);
     if (label && LAYER_ALPHA === 1) { ctx.lineWidth = 3; ctx.strokeStyle = TH.surface; ctx.strokeText(ZONE_IDS[z], x + 7, y - 6); ctx.fillStyle = TH.ink2; ctx.fillText(ZONE_IDS[z], x + 7, y - 6); }
   }
 }
@@ -343,8 +345,14 @@ function strokeLeg(c2d, path, style, colour, lw, pass) {
 function drawSwatch(c2d, x, y, len, style, colour) {
   for (const pass of [0, 1]) { c2d.beginPath(); c2d.moveTo(x, y); c2d.lineTo(x + len, y); strokeLeg(c2d, null, style, colour, 3, pass); }
 }
-// A place's mark at (x, y): "A", "B" (dark discs) or "stop" (a small ring).
+// A place's mark at (x, y): "A", "B" (dark discs), "stop" (a small ring), "zone<kind>" (a zone's mark, `zoneShape`) or
+// "outline" (a piece of a zone's outline).
 function drawMark(c2d, kind, x, y) {
+  if (kind.startsWith("zone")) { zoneShape(c2d, +kind.slice(4), x, y); return; }
+  if (kind === "outline") {
+    c2d.beginPath(); c2d.moveTo(x - 8, y + 6); c2d.lineTo(x - 6, y - 6); c2d.lineTo(x + 7, y - 4); c2d.lineTo(x + 8, y + 6); c2d.closePath();
+    c2d.globalAlpha = 0.2; c2d.fillStyle = TH.base; c2d.fill(); c2d.globalAlpha = 1; c2d.strokeStyle = TH.muted; c2d.lineWidth = 0.8; c2d.stroke(); return;
+  }
   const disc = (r, fill, line, lw) => { c2d.beginPath(); c2d.arc(x, y, r, 0, 6.2832); c2d.fillStyle = fill; c2d.fill(); c2d.strokeStyle = line; c2d.lineWidth = lw; c2d.stroke(); };
   if (kind === "stop") { disc(3.6, TH.surface, TH.ink2, 1.6); return; }
   disc(9, TH.ink, TH.surface, 1.6);
@@ -352,7 +360,30 @@ function drawMark(c2d, kind, x, y) {
 }
 function svgOf(w, h, draw) { const rec = svgRecorder(); draw(rec); return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '" style="vertical-align:middle;margin-right:5px;overflow:visible">' + rec.out.join("") + "</svg>"; }
 function journeyStyle(o) { return STYLE_OF_MODE[A.om[o]]; }
-// A journey's points in metres, along its links' shapes; none for a mode without routes on links.
+// A journey's legs, each {style, pts} with its points in metres: a route on links is one leg in its mode's style; a
+// transit route is its rides along their lines' stops and its walks as dotted straight lines (from the origin's point to
+// the first stop, between two stops, from the last stop to the destination's point); a mode without routes has none.
+function journeyLegs(o) {
+  if (A.ol[o + 1] > A.ol[o]) return [{ style: journeyStyle(o), pts: journeyPoints(o) }];
+  const p = OPT_PAIR[o], legs = [];
+  if (!(A.os[o + 1] > A.os[o])) return legs;
+  let at = [ZX[A.qo[p]], ZY[A.qo[p]]], ride = null;
+  const walk = (a, b) => { if (a[0] !== b[0] || a[1] !== b[1]) legs.push({ style: "walk", pts: [a[0], a[1], b[0], b[1]] }); };
+  for (let i = A.os[o]; i < A.os[o + 1]; i++) {
+    const pt = [A.tsx[A.xs[i]] * 0.1, A.tsy[A.xs[i]] * 0.1];
+    if (A.xr[i]) { if (!ride) { ride = { style: "bus", pts: [at[0], at[1]], line: A.xl[i] }; legs.push(ride); } ride.pts.push(pt[0], pt[1]); }
+    else { ride = null; walk(at, pt); }
+    at = pt;
+  }
+  walk(at, [ZX[A.qd[p]], ZY[A.qd[p]]]);
+  return legs;
+}
+// The box (x0, y0, x1, y1, metres) around a journey's legs.
+function legsBox(legs, box) {
+  for (const leg of legs) for (let i = 0; i < leg.pts.length; i += 2) { box[0] = Math.min(box[0], leg.pts[i]); box[2] = Math.max(box[2], leg.pts[i]); box[1] = Math.min(box[1], leg.pts[i + 1]); box[3] = Math.max(box[3], leg.pts[i + 1]); }
+  return box;
+}
+// A route's points in metres, along its links' shapes.
 function journeyPoints(o) {
   const out = []; let wx = NaN, wy = NaN;
   for (let i = A.ol[o]; i < A.ol[o + 1]; i++) {
@@ -361,12 +392,12 @@ function journeyPoints(o) {
   }
   return out;
 }
-let LEGPTS = new Map();
+let JLEGS = new Map();
 function pairOptions(p) { const out = []; for (let o = A.qs[p]; o < A.qs[p + 1]; o++) out.push(o); return out; }
 const MAX_SHOWN = 6;
 function listedOption(o) { return S.allOpts || o - A.qs[OPT_PAIR[o]] < MAX_SHOWN; }
 function shownOption(o) { return !S.hidden.has(A.om[o]) && listedOption(o); }
-function isDrawn(o) { return A.ol[o + 1] > A.ol[o]; }
+function isDrawn(o) { return A.ol[o + 1] > A.ol[o] || A.os[o + 1] > A.os[o]; }
 // A journey's n points in PX/PY moved `off` px to the right of travel, mitred at a bend, bevelled at a sharp one.
 function offsetJourney(n, off) {
   if (off === 0 || n < 2) return n;
@@ -422,16 +453,23 @@ function drawTrips() {
   for (const group of groups) for (const pass of [0, 1]) for (const o of group) {
     const hl = S.hoverOpt === o, dim = S.hoverOpt >= 0 && !hl, w = width + (hl ? 1 : 0), c = journeyColour(o);
     ctx.globalAlpha = dim ? 0.16 : 1;
-    const pts = LEGPTS.get(o); if (!pts || pts.length < 4) continue;
-    // From the zone's point to where the journey meets the network, when apart: a thin dotted straight line.
-    if (pass === 1) for (const [door, at] of [[doors[0], [pts[0], pts[1]]], [doors[1], [pts[pts.length - 2], pts[pts.length - 1]]]]) {
+    const legs = JLEGS.get(o); if (!legs || !legs.length) continue;
+    // A route on links, from the zone's point to where it meets the network, when apart: a thin dotted straight line
+    // (a transit route's walks are legs of its own).
+    const pts = legs[0].pts, last = legs[legs.length - 1].pts;
+    if (pass === 1 && A.ol[o + 1] > A.ol[o]) for (const [door, at] of [[doors[0], [pts[0], pts[1]]], [doors[1], [last[last.length - 2], last[last.length - 1]]]]) {
       if (Math.hypot(door[0] - at[0], door[1] - at[1]) < 25) continue;
       const path = new Path2D(); path.moveTo(sx(door[0]), sy(door[1])); path.lineTo(sx(at[0]), sy(at[1]));
       strokeLeg(ctx, path, "walk", c, w, 1);
     }
-    const sp = screenPath(pts, lane.get(o) * fit); if (sp.n < 2) continue;
-    strokeLeg(ctx, sp.path, journeyStyle(o), c, w, pass);
-    if (pass === 1 && hl && sp.len > 40) badges.push([sp.mid, String(modeRank(o)), c]);
+    let longest = null;
+    for (const leg of legs) {
+      if (leg.pts.length < 4) continue;
+      const sp = screenPath(leg.pts, lane.get(o) * fit); if (sp.n < 2) continue;
+      strokeLeg(ctx, sp.path, leg.style, c, w, pass);
+      if (!longest || sp.len > longest.len) longest = sp;
+    }
+    if (pass === 1 && hl && longest && longest.len > 40) badges.push([longest.mid, String(modeRank(o)), c]);
   }
   ctx.globalAlpha = 1;
   for (const [at, text, fill] of badges) badge(at[0], at[1], text, fill);

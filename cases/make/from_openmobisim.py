@@ -26,7 +26,8 @@ How the published trips become zones and a demand table:
 7. The published nodes and links stay unchanged and in their order; the centroids and connectors follow them.
 8. The demand counts the trips (one trip each, all departing within one hour) per origin zone, destination zone,
    class and set of modes.
-9. `case.toml` takes the speeds and the classes' coefficients from `run.toml`, and its sources from `LICENCE.md`.
+9. `case.toml` takes the speeds and the classes' coefficients from `run.toml`, its sources from `LICENCE.md`, and
+   the credit the network's licence asks of a map (`CREDITS`).
 
 How the published timetable (`gtfs.zip`, one service day) becomes transit lines by frequency:
 10. A line is one route with one sequence of stops. Its departures are those from its first stop inside the
@@ -76,6 +77,9 @@ FROM_STREET_M = 100.0  # else it stands this far from the nearest street node, t
 OFF_NODES_M = 1.0  # a centroid nearer than this to any node stops the script, metres
 HOUR_S = (27_000, 30_600)  # every departure is in [07:30, 08:30), seconds after midnight
 SOURCE = "openmobisim example cases, version 2 (Zenodo, doi:10.5281/zenodo.24585967)"
+#: The credit each case's network licence asks of a map drawn from it: Delft's network is OpenStreetMap data (ODbL
+#: 1.0), DOTNET's a synthetic city (CC BY 4.0).
+CREDITS = {"dotnet": "DOTNET, a synthetic city, CC BY 4.0", "delft": "© OpenStreetMap contributors"}
 METHOD = (
     "The trip-end points of the published trips are grouped into at most 50 zones: a point where only travellers "
     "from outside the area start or end (at least 100 of them) is a zone of its own; the others are grouped by "
@@ -425,6 +429,7 @@ def case_toml(name, run, licence, added):
     document = {
         "format": 1,
         "name": name,
+        "credit": CREDITS[name],
         "parameters": {"bike_speed": parameters["bike_speed"], "walk_speed": parameters["walk_speed"]},
         "classes": {c: {"coefficients": dict(v)} for c, v in parameters["coefficients"].items()},
         "source": source,
