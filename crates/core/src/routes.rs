@@ -15,8 +15,19 @@
 //!
 //! As for the trees: an arc of infinite cost does not exist for the call, and no route passes
 //! through a node closed to through routes.
+//!
+//! With a `Penalty`, the routes after a pair's first are made to differ. The next route is the
+//! cheapest at raised costs that is not one of the routes found: every arc that n of the routes
+//! found take costs `link` times n times its cost more, and `path_size` times its share of the
+//! first route's length times n / (n + 1) more. (For a route as long as the first, the second
+//! raise adds up to `path_size` times one minus the route's path size among the routes found and
+//! itself.) It is found by Yen's method on the raised costs, which seldom goes past the first
+//! search: the routes found cost more there than any other. The backward tree of the plain costs
+//! bounds the raised cost to go from below, so every search stays exact. The routes come back
+//! cheapest first at their plain costs, ties by the smaller sequence of arcs. Without a penalty
+//! (both 0) they are Yen's.
 
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use crate::graph::Graph;
 use crate::trees::{BLOCK, Direction, Label, Tree, check_costs, check_pairs};
@@ -46,6 +57,9 @@ struct Search {
     arc: Vec<u32>,
     barred_node: Vec<bool>,
     heap: BinaryHeap<Label>,
+    /// The raised costs of a search with a penalty (made at its first pair, then kept plain
+    /// between pairs).
+    raised: Vec<f64>,
 }
 
 impl Search {
@@ -58,6 +72,7 @@ impl Search {
             arc: vec![0; n_nodes],
             barred_node: vec![false; n_nodes],
             heap: BinaryHeap::new(),
+            raised: Vec::new(),
         }
     }
 
@@ -156,8 +171,9 @@ pub(crate) fn route_cost(cost: &[f64], arcs: &[u32]) -> f64 {
     arcs.iter().map(|&arc| cost[arc as usize]).sum()
 }
 
-/// The at most `k` cheapest loopless routes from `origin` to `destination`, cheapest first, with
-/// their costs.
+/// The at most `k` cheapest loopless routes from `origin` to `destination` that are not in `skip`,
+/// cheapest first, with their costs.
+#[allow(clippy::too_many_arguments)]
 fn k_routes(
     graph: &Graph,
     cost: &[f64],
@@ -165,6 +181,7 @@ fn k_routes(
     origin: u32,
     destination: u32,
     k: usize,
+    skip: &HashSet<Vec<u32>>,
     search: &mut Search,
 ) -> Vec<(f64, Vec<u32>)> {
     let mut found: Vec<Candidate> = Vec::new();
@@ -176,8 +193,9 @@ fn k_routes(
     };
     let mut known: HashSet<Vec<u32>> = HashSet::from([first.clone()]);
     let mut waiting: BinaryHeap<Candidate> = BinaryHeap::new();
+    let mut new = usize::from(!skip.contains(&first));
     found.push(Candidate { cost: route_cost(cost, &first), arcs: first, shared: 0 });
-    while found.len() < k {
+    while new < k {
         let last = &found[found.len() - 1];
         // The root grows arc by arc; its nodes but the spur node are barred from the search.
         for node in last.arcs[..last.shared].iter().map(|&arc| graph.from(arc)) {
@@ -206,12 +224,119 @@ fn k_routes(
             search.barred_node[node as usize] = false;
         }
         match waiting.pop() {
-            Some(next) => found.push(next),
+            Some(next) => {
+                new += usize::from(!skip.contains(&next.arcs));
+                found.push(next);
+            }
             None => break,
         }
     }
+    found.retain(|route| !skip.contains(&route.arcs));
     found.sort_by(|a, b| b.cmp(a)); // cheapest first, ties by the smaller sequence of arcs
     found.into_iter().map(|route| (route.cost, route.arcs)).collect()
+}
+
+/// How the routes after a pair's first are made to differ (see the module's text). With both
+/// numbers 0 the routes are the k cheapest.
+#[derive(Debug, Clone, Copy)]
+pub struct Penalty<'a> {
+    /// For each route found that takes an arc, the arc costs this share of its cost more.
+    pub link: f64,
+    /// The cost added to a route as long as the first that the routes found cover entirely, less
+    /// as they cover less of it.
+    pub path_size: f64,
+    /// The length of every arc: read only with a path-size penalty.
+    pub length: &'a [f64],
+}
+
+impl Penalty<'_> {
+    /// No penalty: the k cheapest routes.
+    pub const NONE: Penalty<'static> = Penalty { link: 0.0, path_size: 0.0, length: &[] };
+
+    fn is_none(&self) -> bool {
+        self.link == 0.0 && self.path_size == 0.0
+    }
+
+    fn check(&self, graph: &Graph) -> Result<()> {
+        for (name, value) in [("link", self.link), ("path_size", self.path_size)] {
+            if !(value.is_finite() && value >= 0.0) {
+                return Err(Error::new(format!("the {name} penalty is {value}; it is 0 or more")));
+            }
+        }
+        if self.path_size > 0.0 {
+            if self.length.len() != graph.n_arcs() {
+                return Err(Error::new(format!(
+                    "length has {} values for {} arcs",
+                    self.length.len(),
+                    graph.n_arcs()
+                )));
+            }
+            if let Some(arc) = self.length.iter().position(|&l| !(l.is_finite() && l >= 0.0)) {
+                return Err(Error::new(format!("the length of arc {arc} is not 0 or more")));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// At most `k` routes from `origin` to `destination` that differ by `penalty`: the cheapest first,
+/// then each the cheapest at the costs the routes found raise (the module's text); cheapest first
+/// at their plain costs.
+#[allow(clippy::too_many_arguments)]
+fn penalised_routes(
+    graph: &Graph,
+    cost: &[f64],
+    to_go: &[f64],
+    origin: u32,
+    destination: u32,
+    k: usize,
+    penalty: &Penalty,
+    search: &mut Search,
+) -> Vec<(f64, Vec<u32>)> {
+    let mut found: HashSet<Vec<u32>> = HashSet::new();
+    let mut routes: Vec<Vec<u32>> =
+        k_routes(graph, cost, to_go, origin, destination, 1, &found, search)
+            .into_iter()
+            .map(|(_, arcs)| arcs)
+            .collect();
+    if search.raised.len() != cost.len() {
+        search.raised = cost.to_vec();
+    }
+    let first_length: f64 = match (penalty.path_size > 0.0, routes.first()) {
+        (true, Some(first)) => first.iter().map(|&arc| penalty.length[arc as usize]).sum(),
+        _ => 0.0,
+    };
+    // How many of the routes found take each arc.
+    let mut taken: HashMap<u32, u32> = HashMap::new();
+    while !routes.is_empty() && routes.len() < k {
+        let last = &routes[routes.len() - 1];
+        for &arc in last {
+            let times = taken.entry(arc).or_insert(0);
+            *times += 1;
+            let n = f64::from(*times);
+            let a = arc as usize;
+            let mut raised = cost[a] * (1.0 + penalty.link * n);
+            if first_length > 0.0 {
+                raised += penalty.path_size * penalty.length[a] / first_length * n / (n + 1.0);
+            }
+            search.raised[a] = raised;
+        }
+        found.insert(last.clone());
+        let raised = std::mem::take(&mut search.raised);
+        let next = k_routes(graph, &raised, to_go, origin, destination, 1, &found, search);
+        search.raised = raised;
+        match next.into_iter().next() {
+            Some((_, arcs)) => routes.push(arcs),
+            None => break,
+        }
+    }
+    for &arc in taken.keys() {
+        search.raised[arc as usize] = cost[arc as usize];
+    }
+    let mut out: Vec<(f64, Vec<u32>)> =
+        routes.into_iter().map(|arcs| (route_cost(cost, &arcs), arcs)).collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    out
 }
 
 /// The `k` cheapest loopless routes of each pair, cheapest first, ties by the smaller sequence of
@@ -237,7 +362,38 @@ pub fn shortest_routes(
         threads,
         || Search::new(graph.n_nodes()),
         |to_go, origin, destination, search| {
-            k_routes(graph, cost, to_go, origin, destination, k, search)
+            k_routes(graph, cost, to_go, origin, destination, k, &HashSet::new(), search)
+        },
+    )
+}
+
+/// At most `k` loopless routes of each pair that differ by `penalty` (the module's text), cheapest
+/// first; with `Penalty::NONE` those of `shortest_routes`.
+///
+/// # Errors
+/// As `shortest_routes`, and when a penalty is negative or not a number, or (with a path-size
+/// penalty) `penalty.length` has not one length of 0 or more per arc.
+pub fn differing_routes(
+    graph: &Graph,
+    cost: &[f64],
+    od_origin: &[u32],
+    od_destination: &[u32],
+    k: usize,
+    penalty: &Penalty,
+    threads: usize,
+) -> Result<Routes> {
+    penalty.check(graph)?;
+    if penalty.is_none() {
+        return shortest_routes(graph, cost, od_origin, od_destination, k, threads);
+    }
+    routes_of_pairs(
+        graph,
+        cost,
+        (od_origin, od_destination),
+        threads,
+        || Search::new(graph.n_nodes()),
+        |to_go, origin, destination, search| {
+            penalised_routes(graph, cost, to_go, origin, destination, k, penalty, search)
         },
     )
 }
@@ -300,7 +456,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::shortest_routes;
+    use super::{Penalty, differing_routes, shortest_routes};
     use crate::graph::Graph;
 
     /// Nodes 0 to 3. Arcs: 0: 0->1 (1), 1: 0->2 (4), 2: 1->2 (2), 3: 1->3 (7), 4: 2->3 (1).
@@ -389,5 +545,208 @@ mod tests {
         assert!(one.routes_per_pair.iter().all(|&count| count == 4));
         assert_eq!(one, shortest_routes(&graph, &cost, &origins, &destinations, 4, 2).unwrap());
         assert_eq!(one, shortest_routes(&graph, &cost, &origins, &destinations, 4, 8).unwrap());
+    }
+
+    // Routes that differ by a penalty. Nodes 0 to 3. Arcs: 0: 0->1 (5, 500 m), 1: 1->3 (5, 500 m),
+    // 2: 0->2 (2.6, 260 m), 3: 2->1 (2.6, 260 m), 4: 0->3 (11, 1 100 m). By hand: route A, arcs
+    // 0, 1, costs 10 and is 1 000 m long; route B, arcs 2, 3, 1, a side-step off A, costs 10.2 and
+    // shares A's arc 1; route C, arc 4, costs 11 and shares nothing.
+    fn side_step() -> (Graph, Vec<f64>, Vec<f64>) {
+        let graph = Graph::new(4, vec![0, 1, 0, 2, 0], vec![1, 3, 2, 1, 3], vec![true; 4]).unwrap();
+        (graph, vec![5.0, 5.0, 2.6, 2.6, 11.0], vec![500.0, 500.0, 260.0, 260.0, 1100.0])
+    }
+
+    fn routes_of(found: &super::Routes) -> Vec<Vec<u32>> {
+        let mut at = 0;
+        found
+            .arcs_per_route
+            .iter()
+            .map(|&n| {
+                at += n as usize;
+                found.arcs[at - n as usize..at].to_vec()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn without_a_penalty_the_routes_are_the_cheapest() {
+        let (graph, cost, length) = side_step();
+        let none = Penalty { link: 0.0, path_size: 0.0, length: &length };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &none, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![2, 3, 1]]);
+    }
+
+    #[test]
+    fn a_small_link_penalty_keeps_the_side_step() {
+        // After A, arcs 0 and 1 cost 10 % more: B costs 2.6 + 2.6 + 5.5 = 10.7 < C's 11.
+        let (graph, cost, _) = side_step();
+        let penalty = Penalty { link: 0.1, path_size: 0.0, length: &[] };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &penalty, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![2, 3, 1]]);
+    }
+
+    #[test]
+    fn a_larger_link_penalty_takes_the_route_that_shares_nothing() {
+        // After A, arcs 0 and 1 cost 30 % more: B costs 2.6 + 2.6 + 6.5 = 11.7 > C's 11.
+        let (graph, cost, _) = side_step();
+        let penalty = Penalty { link: 0.3, path_size: 0.0, length: &[] };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &penalty, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![4]]);
+        assert_eq!(found.cost, vec![10.0, 11.0]);
+    }
+
+    #[test]
+    fn the_routes_that_differ_come_cheapest_first_at_their_own_costs() {
+        // With 3 routes at a link penalty of 0.3: A, then C (as above), then B at 11.7; at their
+        // own costs B (10.2) comes before C (11).
+        let (graph, cost, _) = side_step();
+        let penalty = Penalty { link: 0.3, path_size: 0.0, length: &[] };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 3, &penalty, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![2, 3, 1], vec![4]]);
+        assert_eq!(found.cost, vec![10.0, 10.2, 11.0]);
+    }
+
+    #[test]
+    fn a_path_size_penalty_raises_a_shared_link_by_its_share_of_the_first_route() {
+        // After A, arc 1 (500 m of A's 1 000 m, taken once) costs q * 0.5 * 1/2 more: B costs
+        // 10.2 + q / 4. At q = 2, 10.7 < 11: B; at q = 4, 11.2 > 11: C.
+        let (graph, cost, length) = side_step();
+        let two = Penalty { link: 0.0, path_size: 2.0, length: &length };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &two, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![2, 3, 1]]);
+        let four = Penalty { link: 0.0, path_size: 4.0, length: &length };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &four, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![4]]);
+    }
+
+    #[test]
+    fn a_negative_penalty_and_a_missing_length_are_refused() {
+        let (graph, cost, length) = side_step();
+        let negative = Penalty { link: -0.1, path_size: 0.0, length: &length };
+        assert!(differing_routes(&graph, &cost, &[0], &[3], 2, &negative, 1).is_err());
+        let missing = Penalty { link: 0.0, path_size: 1.0, length: &length[..4] };
+        assert!(differing_routes(&graph, &cost, &[0], &[3], 2, &missing, 1).is_err());
+    }
+
+    /// A small generator of numbers that look random (a linear congruential generator).
+    struct Numbers(u64);
+
+    impl Numbers {
+        fn below(&mut self, n: u32) -> u32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            u32::try_from((self.0 >> 33) % u64::from(n)).unwrap()
+        }
+    }
+
+    /// Every loopless route from `at` to `destination` not through `passed`, by trying every arc.
+    fn every_route(
+        graph: &Graph,
+        at: u32,
+        destination: u32,
+        passed: &mut Vec<u32>,
+    ) -> Vec<Vec<u32>> {
+        if at == destination {
+            return vec![Vec::new()];
+        }
+        passed.push(at);
+        let mut all = Vec::new();
+        for &arc in graph.out_arcs(at) {
+            let next = graph.to(arc);
+            if !passed.contains(&next) {
+                for mut rest in every_route(graph, next, destination, passed) {
+                    rest.insert(0, arc);
+                    all.push(rest);
+                }
+            }
+        }
+        passed.pop();
+        all
+    }
+
+    #[test]
+    fn the_routes_that_differ_are_those_a_brute_force_picks_one_by_one() {
+        // On 200 small graphs with costs and lengths without ties: the first route is the
+        // cheapest of all; each next the cheapest of the others at the costs the routes picked
+        // raise, by the rule of the module's text, tried on every loopless route.
+        let mut numbers = Numbers(7);
+        for _ in 0..200 {
+            let n_nodes = 5 + numbers.below(4);
+            let n_arcs = 10 + numbers.below(16) as usize;
+            let (mut from, mut to) = (Vec::new(), Vec::new());
+            while from.len() < n_arcs {
+                let (a, b) = (numbers.below(n_nodes), numbers.below(n_nodes));
+                if a != b {
+                    from.push(a);
+                    to.push(b);
+                }
+            }
+            let cost: Vec<f64> =
+                (0..n_arcs).map(|_| 1.0 + f64::from(numbers.below(1000)) / 97.0).collect();
+            let length: Vec<f64> =
+                (0..n_arcs).map(|_| 50.0 + f64::from(numbers.below(1000))).collect();
+            let link = f64::from(numbers.below(5)) / 10.0;
+            let path_size = f64::from(numbers.below(5));
+            let graph =
+                Graph::new(n_nodes as usize, from, to, vec![true; n_nodes as usize]).unwrap();
+            let penalty = Penalty { link, path_size, length: &length };
+            let found = differing_routes(&graph, &cost, &[0], &[1], 4, &penalty, 1).unwrap();
+            let mut left = every_route(&graph, 0, 1, &mut Vec::new());
+            let plain = |route: &Vec<u32>| route.iter().map(|&a| cost[a as usize]).sum::<f64>();
+            let mut picked: Vec<Vec<u32>> = Vec::new();
+            while picked.len() < 4 && !left.is_empty() {
+                let first_length: f64 =
+                    picked.first().map_or(0.0, |r| r.iter().map(|&a| length[a as usize]).sum());
+                let raised = |route: &Vec<u32>| {
+                    route
+                        .iter()
+                        .map(|&a| {
+                            let n = f64::from(
+                                u32::try_from(picked.iter().filter(|r| r.contains(&a)).count())
+                                    .unwrap(),
+                            );
+                            let mut c = cost[a as usize] * (1.0 + link * n);
+                            if first_length > 0.0 {
+                                c += path_size * length[a as usize] / first_length * n / (n + 1.0);
+                            }
+                            c
+                        })
+                        .sum::<f64>()
+                };
+                let best = (0..left.len())
+                    .min_by(|&i, &j| raised(&left[i]).total_cmp(&raised(&left[j])))
+                    .unwrap();
+                picked.push(left.swap_remove(best));
+            }
+            picked.sort_by(|a, b| plain(a).total_cmp(&plain(b)));
+            assert_eq!(routes_of(&found), picked);
+        }
+    }
+
+    #[test]
+    fn the_routes_that_differ_are_the_same_at_1_2_and_8_threads() {
+        let n = 40u32;
+        let (mut from, mut to, mut cost) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..n {
+            for (step, c) in [(1, 1.0), (3, 2.5), (7, 6.25)] {
+                from.push(i);
+                to.push((i + step) % n);
+                cost.push(c + f64::from(i) / 64.0);
+            }
+        }
+        let graph = Graph::new(n as usize, from, to, vec![true; n as usize]).unwrap();
+        let length = vec![100.0; cost.len()];
+        let penalty = Penalty { link: 0.2, path_size: 0.5, length: &length };
+        let origins: Vec<u32> = (0..n).map(|i| (i * 7 + 3) % n).collect();
+        let destinations: Vec<u32> = (0..n).collect();
+        let one = differing_routes(&graph, &cost, &origins, &destinations, 4, &penalty, 1).unwrap();
+        for threads in [2, 8] {
+            let other =
+                differing_routes(&graph, &cost, &origins, &destinations, 4, &penalty, threads)
+                    .unwrap();
+            assert_eq!(one, other);
+        }
     }
 }

@@ -35,6 +35,8 @@ DEFAULTS = {
     "max_seconds": 3600.0,
     "nest_scale": 0.5,
     "max_routes": 6,
+    "link_penalty": 0.2,
+    "path_size_penalty": 0.0,
     "step_exponent": 0.75,
     "threads": 0,
 }
@@ -62,7 +64,9 @@ def settings_of(mode, given):
     all-or-nothing flows) or `msa` (successive averages); `objective` is `user` (the user equilibrium) or `system`
     (the system optimum); `bpr_alpha` and `bpr_beta` are the delay function's parameters on links without their
     own; the run stops at the relative gap `gap` or after `max_iterations`. Under logit routes: `max_routes` is
-    the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often written theta), and with
+    the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often written theta),
+    `link_penalty` (0.2 by default) and `path_size_penalty` (0 by default) make the routes after a pair's first
+    differ (both 0: its `max_routes` cheapest routes; see `logit.route_set`), and with
     congestion the route flows move by 1 / (n + 1) ** `step_exponent` until their residual is `gap` (0.75 by
     default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1 the steps
     die out before the equilibrium is reached). `threads` is
@@ -79,10 +83,13 @@ def settings_of(mode, given):
         if run[name] not in words:
             raise ValueError(f"settings: {name} is '{run[name]}'; it is one of {', '.join(words)}")
     run["congestion"] = mode == "car" if run["congestion"] is None else bool(run["congestion"]) and mode == "car"
-    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent"):
+    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent", "link_penalty", "path_size_penalty"):
         run[name] = float(run[name])
         if not run[name] >= 0:
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
+    for name in ("link_penalty", "path_size_penalty"):
+        if not np.isfinite(run[name]):
+            raise ValueError(f"settings: {name} is {run[name]}; it is a number, zero or more")
     if not (run["nest_scale"] > 0 and np.isfinite(run["nest_scale"])):
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is a number above zero")
     if run["routes"] == "logit" and run["congestion"] and run["objective"] == "system":
@@ -101,7 +108,7 @@ def settings_used(run):
     only under logit routes."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
-        used += ["nest_scale", "max_routes"]
+        used += ["nest_scale", "max_routes", "link_penalty", "path_size_penalty"]
         if run["congestion"]:
             used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent"]
     elif run["congestion"]:

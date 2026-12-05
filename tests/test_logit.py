@@ -526,14 +526,18 @@ def test_the_route_flows_of_sioux_falls_add_up_to_its_trips(sioux_falls):
 
 def test_the_record_of_a_logit_loading_holds_the_settings_of_the_logit():
     settings = run(three_routes(), "bike", threads=1).record["settings"]
-    assert settings == {"routes": "logit", "congestion": False, "nest_scale": 0.5, "max_routes": 6, "threads": 1}
+    assert settings == {
+        "routes": "logit", "congestion": False, "nest_scale": 0.5, "max_routes": 6, "link_penalty": 0.2, "path_size_penalty": 0.0,
+        "threads": 1,
+    }  # fmt: skip
 
 
 def test_the_record_of_a_stochastic_equilibrium_holds_its_settings():
     settings = stochastic(3, threads=1).record["settings"]
     assert settings == {
-        "routes": "logit", "congestion": True, "nest_scale": 1.0, "max_routes": 6, "bpr_alpha": 0.15, "bpr_beta": 4.0,
-        "max_iterations": 3, "gap": 0.0, "max_seconds": 3600.0, "step_exponent": 0.75, "threads": 1,
+        "routes": "logit", "congestion": True, "nest_scale": 1.0, "max_routes": 6, "link_penalty": 0.2, "path_size_penalty": 0.0,
+        "bpr_alpha": 0.15, "bpr_beta": 4.0, "max_iterations": 3, "gap": 0.0, "max_seconds": 3600.0, "step_exponent": 0.75,
+        "threads": 1,
     }  # fmt: skip
 
 

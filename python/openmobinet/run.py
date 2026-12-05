@@ -52,7 +52,7 @@ LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3}
 #: The settings a run takes: the mode loop's, those of the assignments (`routes` is a dict per mode), the transit's.
 DEFAULTS = {**LOOP_DEFAULTS, **ROAD_DEFAULTS, "wait_factor": TRANSIT_DEFAULTS["wait_factor"]}
 #: The settings of the assignment of bikes and of walkers (no congestion).
-UNCONGESTED = ("routes", "nest_scale", "max_routes", "threads")
+UNCONGESTED = ("routes", "nest_scale", "max_routes", "link_penalty", "path_size_penalty", "threads")
 
 
 def settings_of(given):
@@ -134,7 +134,7 @@ def road_costs(network, classes, mode, run, rows, times, set_times=None, store=N
         other = costs.other_cost(network, classes, class_id, mode, True)[graph.link_rows]  # infinite on a barred link
         routes = logit.route_set(
             network, graph, per_minute * set_times + other, rows["origin_node"].to_numpy()[mine], rows["destination_node"].to_numpy()[mine],
-            run["max_routes"], run["threads"], store,
+            run["max_routes"], run["threads"], store, (run["link_penalty"], run["path_size_penalty"]),
         )  # fmt: skip
         route_cost = routes.sum(per_minute * times + np.where(np.isfinite(other), other, 0.0))
         _, logsum = routes.probabilities(route_cost, run["nest_scale"], coefficients[f"{mode}_ln_path_size"])
