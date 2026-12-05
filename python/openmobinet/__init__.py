@@ -8,6 +8,7 @@ from openmobinet.demand import Demand
 from openmobinet.logit import routes
 from openmobinet.network import Network
 from openmobinet.result import Result
+from openmobinet.run import run
 from openmobinet.skim import shortest_route, skim
 from openmobinet.tables import TableWarning
 from openmobinet.transit import Transit, assign_transit
@@ -31,6 +32,7 @@ __all__ = [
     "plot",
     "read_case",
     "routes",
+    "run",
     "shortest_route",
     "skim",
     "write_case",
