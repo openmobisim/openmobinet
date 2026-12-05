@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use openmobinet_core::{graph, routes, strategies as transit, trees};
+use openmobinet_core::{distinct, graph, routes, strategies as transit, trees};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
@@ -258,7 +258,7 @@ fn distinct_routes<'py>(
     let od_destination = indices("od_destination", od_destination)?;
     let found = py
         .detach(move || {
-            routes::distinct_routes(
+            distinct::distinct_routes(
                 &graph,
                 &cost,
                 &arc_group,
