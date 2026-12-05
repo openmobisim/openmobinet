@@ -11,7 +11,7 @@ use std::sync::Arc;
 use openmobinet_core::{graph, routes, strategies as transit, trees};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyList, PyTuple};
 
 /// The indices held in `bytes`, named `name` in the error raised when they are not whole.
 fn indices(name: &str, bytes: &[u8]) -> PyResult<Vec<u32>> {
@@ -278,10 +278,17 @@ fn distinct_routes<'py>(
 }
 
 /// `strategies(graph, arc_cost, arc_frequency, node_wait, od_origin, od_destination, od_flow,
-/// threads) -> (arc_volume, expected_cost)`: the optimal strategies of transit travellers (Spiess
-/// and Florian 1989). An arc's frequency is per unit of time, infinite when nothing is waited
-/// for; `node_wait` is the waiting constant of each node (one value per node).
+/// threads, extras=None, extra_waits=None) -> (arc_volume, expected_cost)`: the optimal strategies
+/// of transit travellers (Spiess and Florian 1989). An arc's frequency is per unit of time,
+/// infinite when nothing is waited for; `node_wait` is the waiting constant of each node (one
+/// value per node).
+///
+/// With `extras` (a list of bytes, one value per arc) and `extra_waits` (a list of as many, one
+/// value per node, taken at a waiting node as its waiting constant is) it returns `(arc_volume,
+/// expected_cost, expected_extras)`: each pair's expected value of each extra along its strategy,
+/// one bytes per extra.
 #[pyfunction]
+#[pyo3(signature = (graph, arc_cost, arc_frequency, node_wait, od_origin, od_destination, od_flow, threads, extras=None, extra_waits=None))]
 #[allow(clippy::too_many_arguments)]
 fn strategies<'py>(
     py: Python<'py>,
@@ -293,7 +300,9 @@ fn strategies<'py>(
     od_destination: &[u8],
     od_flow: &[u8],
     threads: usize,
-) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    extras: Option<Vec<Bound<'py, PyBytes>>>,
+    extra_waits: Option<Vec<Bound<'py, PyBytes>>>,
+) -> PyResult<Bound<'py, PyTuple>> {
     let graph = Arc::clone(&graph.inner);
     let arc_cost = values("arc_cost", arc_cost)?;
     let arc_frequency = values("arc_frequency", arc_frequency)?;
@@ -301,9 +310,17 @@ fn strategies<'py>(
     let od_origin = indices("od_origin", od_origin)?;
     let od_destination = indices("od_destination", od_destination)?;
     let od_flow = values("od_flow", od_flow)?;
-    let (arc_volume, expected_cost) = py
+    let with_extras = extras.is_some() || extra_waits.is_some();
+    let read = |name: &str, arrays: Option<Vec<Bound<'py, PyBytes>>>| -> PyResult<Vec<Vec<f64>>> {
+        arrays.unwrap_or_default().iter().map(|array| values(name, array.as_bytes())).collect()
+    };
+    let extras = read("extras", extras)?;
+    let extra_waits = read("extra_waits", extra_waits)?;
+    let (arc_volume, expected_cost, expected_extras) = py
         .detach(move || {
-            transit::strategies(
+            let extras: Vec<&[f64]> = extras.iter().map(Vec::as_slice).collect();
+            let extra_waits: Vec<&[f64]> = extra_waits.iter().map(Vec::as_slice).collect();
+            transit::strategies_with_extras(
                 &graph,
                 &arc_cost,
                 &arc_frequency,
@@ -311,11 +328,19 @@ fn strategies<'py>(
                 &od_origin,
                 &od_destination,
                 &od_flow,
+                &extras,
+                &extra_waits,
                 threads,
             )
         })
         .map_err(|error| refuse(&error))?;
-    Ok((value_bytes(py, &arc_volume), value_bytes(py, &expected_cost)))
+    let mut out =
+        vec![value_bytes(py, &arc_volume).into_any(), value_bytes(py, &expected_cost).into_any()];
+    if with_extras {
+        let expected: Vec<_> = expected_extras.iter().map(|extra| value_bytes(py, extra)).collect();
+        out.push(PyList::new(py, expected)?.into_any());
+    }
+    PyTuple::new(py, out)
 }
 
 /// The compiled part of openmobinet.

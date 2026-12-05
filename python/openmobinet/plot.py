@@ -550,24 +550,36 @@ def mode_shares(result, by=None, ax=None, path=None):
 
 
 def _tree_rows(result, origin, destination, class_id):
-    """The pair's trips per mode (trips, the trip-weighted cost) and, per mode with routes, its routes (trips,
-    probability within the mode, time), the classes added unless `class_id` names one."""
+    """The pair's trips per mode (trips, the trip-weighted cost and time; the time from the skims) and, per mode
+    with routes, its routes (trips, probability within the mode, time; a transit route is its rides), the classes
+    added unless `class_id` names one."""
     modes = result.modes
     mine = modes[(modes["origin"] == str(origin)) & (modes["destination"] == str(destination))]
     if class_id is not None:
         mine = mine[mine["class_id"] == str(class_id)]
     if len(mine) == 0 or mine["trips_per_h"].sum() <= 0:
         raise ValueError(f"plot: the run has no trips from zone {origin} to zone {destination}" + (f" of class {class_id}" if class_id is not None else ""))
-    by_mode = mine.assign(weighted=mine["trips_per_h"] * mine["cost"].where(np.isfinite(mine["cost"]), np.nan)).groupby("mode", sort=False).agg(trips=("trips_per_h", "sum"), weighted=("weighted", "sum"))
+    skims, keys = getattr(result, "skims", None), ["origin", "destination", "class_id", "mode"]
+    if skims is not None and "time_min" in skims.columns:
+        mine = mine.merge(skims[keys + ["time_min"]].astype({key: str for key in keys}), on=keys, how="left")
+    else:
+        mine = mine.assign(time_min=np.nan)
+    weighted = mine.assign(weighted=mine["trips_per_h"] * mine["cost"].where(np.isfinite(mine["cost"]), np.nan), timed=mine["trips_per_h"] * mine["time_min"])
+    by_mode = weighted.groupby("mode", sort=False).agg(trips=("trips_per_h", "sum"), weighted=("weighted", "sum"), timed=("timed", lambda t: t.sum(min_count=1)))
     by_mode["cost"] = by_mode["weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)
+    by_mode["time"] = by_mode["timed"] / by_mode["trips"].where(by_mode["trips"] > 0)
     by_mode = by_mode.reindex([m for m in MODES if m in by_mode.index] + sorted(set(by_mode.index) - set(MODES)))
     routes, of_mode = getattr(result, "routes", None), {}
-    if routes is not None and len(routes) and "links" in routes.columns:
+    if routes is not None and len(routes) and ({"links", "legs"} & set(routes.columns)):
         pair = routes[(routes["origin"] == str(origin)) & (routes["destination"] == str(destination))]
         if class_id is not None:
             pair = pair[pair["class_id"] == str(class_id)]
+        drawn = pair["links"] if "links" in pair.columns else pd.Series(np.nan, index=pair.index, dtype=object)
+        if "legs" in pair.columns:  # a transit route is its rides
+            drawn = drawn.fillna(pair["legs"])
+        pair = pair.assign(drawn=drawn, time_min=pair["time_min"] if "time_min" in pair.columns else np.nan)
         for mode, rows in pair.groupby("mode", sort=False):
-            grouped = rows.groupby("links", sort=False).agg(trips=("flow", "sum"), time=("time_min", "mean")).sort_values("trips", ascending=False)
+            grouped = rows.groupby("drawn", sort=False).agg(trips=("flow", "sum"), time=("time_min", "mean")).sort_values("trips", ascending=False)
             grouped["probability"] = grouped["trips"] / max(grouped["trips"].sum(), 1e-12)
             of_mode[mode] = grouped.reset_index(drop=True)
     return by_mode, of_mode
@@ -577,8 +589,9 @@ def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=Non
     """The choice of one pair of zones as a tree: its trips per hour, split by mode (each mode's share of the trips
     and its cost, the logsum plus its constant, from the `modes` table), then, for the modes with routes in the
     `routes` table, by route (each route's probability within its mode and its time; the `max_routes` likeliest,
-    the others together). The classes are added (the cost a trip-weighted mean) unless `class_id` names one. A
-    branch is as thick as its trips."""
+    the others together). A mode without routes there shows its time from the `skims` (for transit by optimal
+    strategies, the strategy's expected minutes ridden, waited and walked). The classes are added (the cost and
+    the time trip-weighted means) unless `class_id` names one. A branch is as thick as its trips."""
     by_mode, of_mode = _tree_rows(result, origin, destination, class_id)
     total = float(by_mode["trips"].sum())
     leaves = {mode: min(len(of_mode.get(mode, [])), max_routes + 1) or 1 for mode in by_mode.index}
@@ -611,6 +624,7 @@ def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=Non
     for mode, row in by_mode.iterrows():
         branch(0.0, root, 1.5, at[mode], row["trips"], colors[mode])
         cost = "" if not np.isfinite(row["cost"]) else f" · cost {row['cost']:.2f}"
+        cost += f" · {row['time']:.1f} min" if not len(of_mode.get(mode, [])) and np.isfinite(row["time"]) else ""
         ax.text(1.5, at[mode], f"{mode}: {row['trips'] / max(total, 1e-12):.1%}{cost}", ha="center", va="center", fontsize=8.5, color=INK, bbox={**box, "edgecolor": colors[mode]}, zorder=3)
         for (key_mode, text), (leaf, trips) in [(k, v) for k, v in at.items() if isinstance(k, tuple) and k[0] == mode]:
             branch(1.5, at[mode], 3.2, leaf, trips, colors[mode])
