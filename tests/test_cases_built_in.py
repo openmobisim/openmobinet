@@ -503,6 +503,18 @@ def test_the_limit_on_a_stops_distance_is_not_among_a_read_cases_run_settings(tm
     assert "stop_gap_max" not in omn.read_case(tmp_path / "dotnet").settings
 
 
+#: The credit each case's network licence asks of a map: Delft's network is OpenStreetMap data (ODbL 1.0, its
+#: LICENCE.md), DOTNET's a synthetic city under CC BY 4.0 (the user, 2026-12-05).
+CREDITS = {"delft": "© OpenStreetMap contributors", "dotnet": "DOTNET, a synthetic city, CC BY 4.0"}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_built_in_cases_network_carries_the_credit_its_licence_asks(name):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        assert omn.case(name).network.credit == CREDITS[name]
+
+
 @pytest.mark.parametrize("name", NAMES)
 def test_every_file_of_a_case_has_the_sha_256_its_folder_lists(name):
     listed = dict(reversed(line.split("  ")) for line in (CASES / name / "SHA256SUMS").read_text().splitlines())

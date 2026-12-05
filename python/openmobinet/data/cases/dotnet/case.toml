@@ -1,5 +1,6 @@
 format = 1
 name = "dotnet"
+credit = "DOTNET, a synthetic city, CC BY 4.0"
 
 [parameters]
 bike_speed = 15.0

@@ -123,10 +123,12 @@ function widths(mode) {
   out.push({ key: "none", label: "One width" });
   return out;
 }
-// The zones: each one's point, its outline (absolute points, metres), whether it is a centroid, its node.
+// The zones: each one's point, its outline (absolute points, metres), its kind (0 on a network node, 1 a centroid, 2 an
+// outside zone on a network node: a gateway or station at the study area's edge), its node.
 const ZX = Float64Array.from(A.zx, (v) => v * 0.1), ZY = Float64Array.from(A.zy, (v) => v * 0.1);
 const ZONE_POLY = Array.from({ length: NZ }, (_, z) => { const out = []; for (let i = A.zs[z]; i < A.zs[z + 1]; i++) out.push(A.zpx[i] * 0.1, A.zpy[i] * 0.1); return out; });
-const HAS_ZONES = NZ > 0, HAS_CONNECTORS = CON.some((c) => c > 0) || A.zk.some((c) => c > 0);
+const HAS_ZONES = NZ > 0, HAS_CONNECTORS = CON.some((c) => c > 0) || A.zk.some((c) => c === 1);
+const ZONE_KINDS = new Set(A.zk), HAS_OUTLINES = ZONE_POLY.some((p) => p.length >= 6);
 const zoneName = (z) => { const c = ZCOL.find((x) => x.name === "name"); const n = c ? cellOf(c, z) : ""; return n ? ZONE_IDS[z] + " · " + n : ZONE_IDS[z]; };
 // Transit: the stops' names, the kinds of service, the lines and each hop's lines.
 const HAS_TRANSIT = A.ta.length > 0, STOPS = META.stops, KINDS = META.kinds, LINES = META.lines;
@@ -171,8 +173,9 @@ function candidates(x0, y0, x1, y1) {
 }
 function percentile(values, p) { if (!values.length) return 1; const s = Float64Array.from(values).sort(); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
 
-// The trips between two zones of a run: each pair's journeys (a route on its links, or a mode without routes).
-const NP = META.n_pairs, HAS_ROUTES = NP > 0;
+// The trips between two zones of a run: each pair's journeys (a route on its links, a transit route by its stops, or a
+// mode without routes drawn), and what the page says of each mode's routes.
+const NP = META.n_pairs, HAS_ROUTES = NP > 0, ROUTE_NOTES = META.route_notes || {};
 const MODES = META.modes;
 const OPT_PAIR = new Uint32Array(A.om.length);
 for (let p = 0; p < NP; p++) for (let o = A.qs[p]; o < A.qs[p + 1]; o++) OPT_PAIR[o] = p;
@@ -209,7 +212,7 @@ function categoryColours(names) {
   let i = 0;
   return names.map((n) => (n in modeColour ? modeColour[n] : free[i++ % free.length]));
 }
-const S = { theme: "paper", mode: "all", colour: "none", width: "none", zfill: "", pair: -1, link: -1, zone: -1, sel: null, hover: -1, hoverItem: null, hoverOpt: -1, allOpts: false, allPairs: false, hidden: new Set(), picking: 0, pickFrom: null, cx: 0, cy: 0, mpp: 1, ly: { links: true, bike: false, walk: false, transit: false, zones: true, connectors: true } };
+const S = { theme: "paper", mode: "all", colour: "none", width: "none", pair: -1, link: -1, zone: -1, sel: null, hover: -1, hoverItem: null, hoverOpt: -1, allOpts: false, allPairs: false, hidden: new Set(), picking: 0, pickFrom: null, cx: 0, cy: 0, mpp: 1, ly: { links: true, bike: false, walk: false, transit: false, zones: true, connectors: true } };
 let TH = TOK[S.theme], TABLES = {};
 // What the links are drawn by now: Q the colour's quantity (null: one colour), WQ the width's, and their scales.
 let Q = null, WQ = null, QLO = 0, QHI = 1, WMAX = 1, CATS = [];

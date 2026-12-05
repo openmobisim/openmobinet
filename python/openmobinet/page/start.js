@@ -87,6 +87,13 @@ function legendCard(c, x0, y0) {
       }
       y += height;
     }
+    // One line per item, its mark then its words, wrapped beside the mark (the zones' kinds).
+    for (const [style, words] of s.items || []) {
+      const font = "12px " + FONT, lines = wrapText(m, words, font, inner - 26), top = y + 4;
+      ops.push(() => exportItem(c, left, top + 8, TH.ink, style));
+      lines.forEach((line, i) => say(line, font, TH.ink2, left + 26, top + 8 + i * 16));
+      y = top + Math.max(18, lines.length * 16);
+    }
     if (s.note) { y += 4; text(s.note, "11", TH.muted, 15); }
     y += 12;
   }
@@ -190,8 +197,9 @@ function choices() {
   options($("colour"), [["none", "One colour"]].concat(qs.map((q) => [q.key, q.label])), S.colour);
   options($("width"), ws.map((q) => [q.key, q.label]), S.width);
 }
+// The layers; the first is named after the mode shown ("Car links", "All links").
 const LAYER_ROWS = [
-  ["links", "Links of the mode", "ribbons: width and colour as chosen below"],
+  ["links", "", "ribbons: width and colour as chosen below"],
   ["bike", "Cyclists", "the bike flows over the links shown"],
   ["walk", "Walkers", "the walk flows over the links shown"],
   ["transit", "Transit lines", "width = riders per hour (before a run, vehicles per hour), colour = kind of service"],
@@ -201,8 +209,8 @@ const LAYER_ROWS = [
 function layerRows() {
   const present = { links: true, bike: !!FLOWS.bike && S.mode !== "bike", walk: !!FLOWS.walk && S.mode !== "walk", transit: HAS_TRANSIT, zones: HAS_ZONES, connectors: HAS_CONNECTORS };
   const mark = { links: '<i class="sw ramp" style="background:linear-gradient(90deg,' + TH.ramp_delay.join(",") + ')"></i>', bike: '<i class="sw" style="border-top:3px dashed ' + TH.modes[1] + '"></i>', walk: '<i class="sw" style="border-top:3px dotted ' + TH.modes[2] + '"></i>', transit: '<i class="sw" style="border-top:3px solid ' + TH.modes[3] + '"></i>', zones: '<i class="sw" style="border-top:2px solid ' + TH.muted + '"></i>', connectors: '<i class="sw" style="border-top:2px dashed ' + TH.muted + '"></i>' };
-  $("layerrows").innerHTML = LAYER_ROWS.filter(([k]) => present[k]).map(([k, name, hint]) => `<label title="${hint}"><input type="checkbox" data-layer="${k}"${S.ly[k] ? " checked" : ""}> ${mark[k]} ${name}</label>`).join("");
-  $("zonefillrow").hidden = !HAS_ZONES || !ZCOL.some((c) => c.kind === "num");
+  const named = (k, name) => (k === "links" ? (S.mode === "all" ? "All" : S.mode[0].toUpperCase() + S.mode.slice(1)) + " links" : name);
+  $("layerrows").innerHTML = LAYER_ROWS.filter(([k]) => present[k]).map(([k, name, hint]) => `<label title="${hint}"><input type="checkbox" data-layer="${k}"${S.ly[k] ? " checked" : ""}> ${mark[k]} ${named(k, name)}</label>`).join("");
   document.querySelectorAll("#layerrows input").forEach((box) => box.addEventListener("change", (e) => {
     S.ly[e.target.dataset.layer] = e.target.checked;
     $("trafficgroup").hidden = !S.ly.links; refresh(); subtitle();
@@ -214,7 +222,6 @@ function wire() {
   $("mode").addEventListener("change", (e) => { S.mode = e.target.value; choices(); refresh(); layerRows(); subtitle(); redraw(false); writeHash(); });
   $("colour").addEventListener("change", (e) => { S.colour = e.target.value; refresh(); subtitle(); redraw(false); writeHash(); });
   $("width").addEventListener("change", (e) => { S.width = e.target.value; refresh(); subtitle(); redraw(false); writeHash(); });
-  $("zonefill").addEventListener("change", (e) => { S.zfill = e.target.value; renderLegend(); redraw(false); writeHash(); });
   document.querySelectorAll("#levels button").forEach((b, i) => b.addEventListener("click", () => goLevel(i)));
   $("zin").addEventListener("click", () => zoomAt(W / 2, H / 2, 0.5)); $("zout").addEventListener("click", () => zoomAt(W / 2, H / 2, 2));
   $("fit").addEventListener("click", () => { fitTo(EX0, EY0, EX1, EY1, 0.06); redraw(false); levelButtons(); writeHash(); });
@@ -250,8 +257,6 @@ function start() {
   const modes = IS_RESULT ? RESULT_MODES : ["all"].concat(LINK_COUNTS.map(([name]) => name));
   if (!modes.includes(S.mode)) S.mode = modes[0];
   options($("mode"), modes.map((m) => [m, m === "all" ? "All links" : m[0].toUpperCase() + m.slice(1) + (IS_RESULT ? " (" + UNIT[m] + ")" : " links")]), S.mode);
-  options($("zonefill"), [["", "none"]].concat(ZCOL.filter((c) => c.kind === "num").map((c) => [c.name, c.name])), S.zfill);
-  S.zfill = $("zonefill").value;
   setTheme(S.theme); resize(); choices(); refresh();
   fitTo(EX0, EY0, EX1, EY1, 0.06); FIT.mpp = S.mpp; MAX_MPP = FIT.mpp * 1.6; MIN_MPP = Math.max(0.25, Math.min(0.5, FIT.mpp / 200));
   subtitle(); layerRows(); wire(); $("trafficgroup").hidden = !S.ly.links;

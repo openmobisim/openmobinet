@@ -4,6 +4,7 @@ them (`openmobinet.map.read_blob`: base64, zlib, little-endian arrays at the off
 The page's behaviour in a browser (the clicks, the panels, the exports) is not tested here."""
 
 import math
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -257,3 +258,126 @@ def test_a_mode_the_map_does_not_know_is_refused(tmp_path):
 def test_what_the_page_opens_on_is_the_writers_choice(tmp_path):
     meta, _ = read(network().map(tmp_path / "net.html", color="capacity_veh_h", mode="car"))
     assert meta["show"] == {"mode": "car", "colour": "capacity_veh_h", "width": None}
+
+
+# Every mode's routes of a pair, read back from the page as the page reads them: per pair its journeys (`qs`), each
+# with its mode (`om`), trips (`on`), time (`ot`), links (`ol`, `pl`) or transit points (`os`, `xs`, `xr`, `xl`).
+def journeys(arrays, origin, destination):
+    """The journeys of one pair: (mode, trips, time, link ids, stops and how each was reached)."""
+    zones, links, stops = texts(arrays["zid"]), texts(arrays["lid"]), texts(arrays["sid"])
+    out = []
+    for p in range(len(arrays["qo"])):
+        if (zones[arrays["qo"][p]], zones[arrays["qd"][p]]) != (origin, destination):
+            continue
+        for o in range(arrays["qs"][p], arrays["qs"][p + 1]):
+            path = [links[i] for i in arrays["pl"][arrays["ol"][o] : arrays["ol"][o + 1]]]
+            points = [(stops[s], int(r)) for s, r in zip(arrays["xs"][arrays["os"][o] : arrays["os"][o + 1]], arrays["xr"][arrays["os"][o] : arrays["os"][o + 1]])]
+            out.append((int(arrays["om"][o]), float(arrays["on"][o]), float(arrays["ot"][o]), path, points))
+    return out
+
+
+def car_run(net):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.run(net, demand(net))
+
+
+def test_the_car_routes_of_the_equilibrium_are_read_back_from_the_page(tmp_path):
+    """From S the two ways to T, by n1 and by n3, are alike link for link: at equilibrium each carries half of the
+    300 trips (symmetry)."""
+    _, arrays = read(car_run(network()).map(tmp_path / "run.html"))
+    routes = {tuple(path): trips for mode, trips, _, path, _ in journeys(arrays, "S", "T") if mode == 0}
+    assert routes == pytest.approx({("centroid_S-n1", "n1-n2"): 150.0, ("centroid_S-n3", "n3-n2"): 150.0}, rel=1e-6)
+
+
+def test_a_result_opened_from_a_folder_draws_no_car_route(tmp_path):
+    net = network()
+    car_run(net).save(tmp_path / "saved")
+    _, arrays = read(omn.Result.open(tmp_path / "saved").map(tmp_path / "run.html", net))
+    assert [path for mode, _, _, path, _ in journeys(arrays, "S", "T") if mode == 0] == [[]]
+
+
+def test_a_result_opened_from_a_folder_says_its_car_routes_are_not_kept(tmp_path):
+    net = network()
+    car_run(net).save(tmp_path / "saved")
+    meta, _ = read(omn.Result.open(tmp_path / "saved").map(tmp_path / "run.html", net))
+    assert "not kept" in meta["route_notes"]["car"]
+
+
+def line_case():
+    """Four nodes 1 km apart on a line, a walk link each way between neighbours; zones A on node a and D on node d;
+    a stop on each node; line L calls at them from a to d every 10 min, 2 min apart, line M back."""
+    nodes = pd.DataFrame({"node_id": list("abcd"), "x_m": [0.0, 1000.0, 2000.0, 3000.0], "y_m": 0.0})
+    links = [{"link_id": f"{u}{v}", "upstream": u, "downstream": v, "modes": "walk"} for a, b in ("ab", "bc", "cd") for u, v in ((a, b), (b, a))]
+    net = omn.Network.from_tables(nodes, pd.DataFrame(links), pd.DataFrame({"zone_id": ["A", "D"], "node_id": ["a", "d"]}))
+    stops = pd.DataFrame({"stop_id": [f"s{n}" for n in "abcd"], "x_m": [0.0, 1000.0, 2000.0, 3000.0], "y_m": 0.0})
+    lines = pd.DataFrame({"line_id": ["L", "M"], "kind": ["tram", "tram"], "headway_min": [10.0, 10.0]})
+    calls = pd.DataFrame({"line_id": ["L"] * 4 + ["M"] * 4, "sequence": [0, 1, 2, 3] * 2, "stop_id": ["sa", "sb", "sc", "sd", "sd", "sc", "sb", "sa"], "time_to_next_min": [2.0, 2.0, 2.0, None] * 2})
+    table = pd.DataFrame({"origin": ["A"], "destination": ["D"], "class_id": ["everyone"], "modes": ["transit"], "trips_per_h": [100.0]})
+    return net, omn.Transit.from_tables(lines, calls, stops, net), omn.Demand.from_table(table, net)
+
+
+def transit_run(**settings):
+    net, transit, trips = line_case()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return net, transit, omn.run(net, trips, transit=transit, **settings)
+
+
+# From A to D the cheapest transit route boards L at stop sa and rides it to sd: a wait of 0.5 x 10 min and three
+# rides of 2 min, 11 min; any other walks at least 1 km (12.5 min at 4.8 km/h) more. Its points: sa walked to (from
+# A's point, 0 m away), then sb, sc and sd ridden to.
+def test_a_transit_route_is_drawn_along_its_lines_stops(tmp_path):
+    _, _, result = transit_run()
+    _, arrays = read(result.map(tmp_path / "run.html"))
+    busiest = max((j for j in journeys(arrays, "A", "D") if j[0] == 3), key=lambda j: j[1])
+    assert busiest[4] == [("sa", 0), ("sb", 1), ("sc", 1), ("sd", 1)]
+
+
+def test_a_transit_routes_time_is_its_waits_and_rides_by_hand(tmp_path):
+    _, _, result = transit_run()
+    _, arrays = read(result.map(tmp_path / "run.html"))
+    busiest = max((j for j in journeys(arrays, "A", "D") if j[0] == 3), key=lambda j: j[1])
+    assert busiest[2] == pytest.approx(11.0, rel=1e-12)
+
+
+def test_a_transit_route_of_a_saved_routes_table_is_drawn_along_its_lines_stops(tmp_path):
+    """Under logit routes the routes table holds each route's rides as text (`L:sa>sd`); a result opened from a
+    folder is drawn from it."""
+    net, transit, result = transit_run(routes={"transit": "logit"})
+    result.save(tmp_path / "saved")
+    _, arrays = read(omn.Result.open(tmp_path / "saved").map(tmp_path / "run.html", net, transit))
+    busiest = max((j for j in journeys(arrays, "A", "D") if j[0] == 3), key=lambda j: j[1])
+    assert busiest[4] == [("sa", 0), ("sb", 1), ("sc", 1), ("sd", 1)]
+
+
+def test_an_outside_zone_on_a_network_node_is_told_apart(tmp_path):
+    """Zone T, on node n2, made an outside zone (a gateway or station at the study area's edge): kind 2."""
+    net = network()
+    zones = net.zones.assign(kind=["inside", "outside"])
+    _, arrays = read(net.replace(zones=zones).map(tmp_path / "net.html"))
+    assert list(arrays["zk"]) == [1, 2]
+
+
+def test_the_page_has_no_zone_filter(tmp_path):
+    assert 'id="zonefill"' not in network().map(tmp_path / "net.html").read_text(encoding="utf-8")
+
+
+def with_credit(net):
+    return omn.Network.from_tables(net.nodes, net.links, net.zones, credit="© the makers of the ring")
+
+
+def test_the_page_shows_the_networks_credit(tmp_path):
+    meta, _ = read(with_credit(network()).map(tmp_path / "net.html"))
+    assert meta["source"] == "© the makers of the ring"
+
+
+def test_a_source_given_replaces_the_networks_credit(tmp_path):
+    meta, _ = read(with_credit(network()).map(tmp_path / "net.html", source="drawn for a lecture"))
+    assert meta["source"] == "drawn for a lecture"
+
+
+def test_a_result_page_shows_the_credit_of_the_network_it_was_run_on(tmp_path):
+    net = with_credit(network())
+    meta, _ = read(car_run(net).map(tmp_path / "run.html"))
+    assert meta["source"] == "© the makers of the ring"

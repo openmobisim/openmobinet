@@ -89,3 +89,11 @@ def test_case_toml_has_the_documented_layout(tmp_path):
     assert document["classes"]["truck"]["barred"] == "no_trucks"
     assert document["classes"]["car user"]["coefficients"]["bike.stress_m"] == 0.25
     assert document["source"]["links"] == 'Typed by hand, "two" links'
+
+
+def test_the_credit_comes_back(tmp_path):
+    case = connected_case()
+    case.network = case.network.replace()
+    case.network.credit = "© the makers"
+    omn.write_case(case, tmp_path / "case")
+    assert omn.read_case(tmp_path / "case").network.credit == "© the makers"

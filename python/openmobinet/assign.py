@@ -18,6 +18,7 @@ from openmobinet import _core, costs, tables
 from openmobinet.classes import Classes
 from openmobinet import logit
 from openmobinet.graph import mode_graph, stopped_by, thread_count
+from openmobinet.loads import Loads
 from openmobinet.result import Result
 from openmobinet.skim import pairs_table, zone_costs
 
@@ -215,6 +216,35 @@ def points_kept(point, plain, previous):
     return point, (None if plain else previous)
 
 
+class Mix:
+    """The weight of each all-or-nothing load in the flows of an equilibrium, followed move by move.
+
+    The flows start as the first load, x = y_0. Iteration n loads y_n and moves the flows a step s towards a point
+    p: x = x + s * (p - x). Under successive averages and Frank and Wolfe p = y_n; under the biconjugate method p
+    mixes y_n with the two points the moves before went towards (`conjugate_point`), each itself a mix of loads.
+    So the flows, and every point, are a mix of the loads, x = sum over k of w_k * y_k, and making each move on
+    the weights w instead of on the flows gives them. Every weight is zero or more and they add up to 1. `felt`
+    holds the times (minutes, per link of the mode) each load was made at; `other` each class's other costs in
+    minutes, added to them."""
+
+    def __init__(self, other, felt):
+        self.other, self.felt = other, [felt]
+        self.weights, self.previous, self.before = np.ones(1), None, None
+
+    def move(self, felt, step, shares):
+        """One iteration's move: its load made at the times `felt`, its point the mix `shares` of that load, the
+        point before and the one before that ((1, 0, 0): the load alone), its step `step`."""
+        self.felt.append(felt)
+        weights, previous, before = (None if w is None else np.append(w, 0.0) for w in (self.weights, self.previous, self.before))
+        load = np.zeros(len(weights))
+        load[-1] = 1.0
+        of_load, of_previous, of_before = shares
+        plain = not (of_previous > 0.0 or of_before > 0.0)
+        point = load if plain else of_load * load + of_previous * previous + (of_before * before if before is not None else 0.0)
+        self.weights = weights + step * (point - weights)
+        self.previous, self.before = points_kept(point, plain, previous)
+
+
 def method_used(classes, rows, run):
     """The method an equilibrium of cars runs by: the one asked, but successive averages when the classes that
     have car trips count as different numbers of cars. Then a link's cost for one class depends on the other
@@ -268,9 +298,10 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     class weighted by its car equivalent. The times returned are the real ones.
 
     Returns the flow of each class on the mode's links (in the order of `graph.link_rows`), the links' real times
-    at those flows, and the rows of the `iterations` table (the `objective` is given when every class counts as
-    one car). `watch(n, x, numbers)` is called at every iteration with the flows and a dict of `gap`,
-    `objective`, `cost_of_flows` (sum x * m) and `cost_of_least` (sum y * m).
+    at those flows, the rows of the `iterations` table (the `objective` is given when every class counts as
+    one car) and the `Mix`: the weight of each load in the flows and the times it was made at, from which a
+    pair's routes are found again (`openmobinet.loads`). `watch(n, x, numbers)` is called at every iteration
+    with the flows and a dict of `gap`, `objective`, `cost_of_flows` (sum x * m) and `cost_of_least` (sum y * m).
     """
     started = time.perf_counter()
     system = run["objective"] == "system"
@@ -330,6 +361,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
         return float(on_links.sum()) + other_costs(flows)
 
     x = load(felt_time(0.0))
+    mix = Mix(other, felt_time(0.0))
     iterations = []
     previous, before, last_step = None, None, 1.0  # the points of the two iterations before, for the conjugate moves
     for n in range(1, run["max_iterations"] + 1):
@@ -344,7 +376,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
         done = stopped_by(gap, n, time.perf_counter() - started, run) is not None
         step = np.nan  # the iteration that stops takes no step: its gap belongs to the flows returned
         if not done:
-            towards = y
+            towards, shares = y, (1.0, 0.0, 0.0)
             if method == "biconjugate_frank_wolfe":
                 of_y, of_previous, of_before = conjugate_point(
                     total,
@@ -356,6 +388,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
                 )
                 if of_previous > 0.0 or of_before > 0.0:
                     towards = {c: of_y * y[c] + of_previous * previous[c] + (of_before * before[c] if before is not None else 0.0) for c in classes.ids}
+                    shares = (of_y, of_previous, of_before)
 
             def best_step(point):
                 """The move from x towards `point`, and Frank and Wolfe's step on it."""
@@ -372,6 +405,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
             else:
                 move, step = best_step(towards)
             x = {c: x[c] + step * move[c] for c in classes.ids}
+            mix.move(felt, step, shares)
             previous, before = points_kept(towards, towards is y, previous)
             last_step = step
         iterations.append(
@@ -379,7 +413,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
         )
         if done:
             break
-    return x, costs.link_time(free_flow, car_equivalents(x), capacity, alpha, beta), iterations
+    return x, costs.link_time(free_flow, car_equivalents(x), capacity, alpha, beta), iterations, mix
 
 
 def assign(network, demand, classes=None, mode="car", **settings):
@@ -406,7 +440,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     graph = mode_graph(network, mode)
     rows, lost, intrazonal_trips = demand_rows(demand, classes, mode, graph, counts)
     free_flow = costs.free_flow_min(network, mode)
-    time_min, iterations, routes, skims = free_flow, None, None, None
+    time_min, iterations, routes, skims, mix = free_flow, None, None, None, None
     if run["routes"] == "logit":
         chosen, arc_times, iterations = logit.logit_assignment(network, classes, graph, rows, run)
         flows = {c: graph.per_link(one["set"].arc_flows(one["flow"])) for c, one in chosen.items()}
@@ -415,7 +449,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
         skims = logit.skims_table(network, classes, graph, chosen, arc_times)
     elif run["congestion"]:
         run["method"] = method_used(classes, rows, run)  # the record holds the method the run used
-        arc_flows, arc_times, iterations = equilibrium(network, classes, graph, rows, run)
+        arc_flows, arc_times, iterations, mix = equilibrium(network, classes, graph, rows, run)
         flows = {class_id: graph.per_link(flow) for class_id, flow in arc_flows.items()}
         time_min = graph.per_link(arc_times, fill=np.nan)
     stop = None
@@ -459,9 +493,20 @@ def assign(network, demand, classes=None, mode="car", **settings):
         iterations=iterations,
         routes=routes,
     )
-    result.network = network
+    result.network, result.loads = network, loads_of(network, mode, graph, rows, run, mix, class_costs, time_min)
     result.record["seconds"] = time.perf_counter() - started
     return result
+
+
+def loads_of(network, mode, graph, rows, run, mix, class_costs, time_min):
+    """What the routes behind an assignment to least-cost routes are found again from (`Result.routes_between`):
+    the loads of its equilibrium (`mix`), or its one loading at the classes' final costs; none under the logit."""
+    if run["routes"] != "least_cost":
+        return {}
+    if not run["congestion"]:
+        return {mode: Loads.one(network, graph, rows, class_costs, time_min)}
+    kind = "system optimum" if run["objective"] == "system" else "user equilibrium"
+    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind)}
 
 
 def link_costs(network, classes, mode, time_min, with_trips):

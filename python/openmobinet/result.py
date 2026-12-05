@@ -34,6 +34,11 @@ class Result:
     """The tables of a run (`links`, `link_classes`, `iterations`, `routes`, `skims`, `modes`, `lines`; None for
     a table the model does not make) and its `record`: the version, the settings the run used, the classes, the
     counts of the network and the demand, every warning with its count, then what the run found and its run time.
+
+    Kept in memory only, so that a result opened from a folder has none of them: `network` and `transit`, what
+    the model ran on, and `loads`, per mode what its routes are found again from (`openmobinet.loads`): for a
+    mode assigned to least-cost routes the loads its flows are made of (`routes_between`), and after `omn.run`
+    with transit lines the transit routes of the choice of mode.
     """
 
     def __init__(self, record, **tables):
@@ -44,6 +49,7 @@ class Result:
         #: The network and the transit lines the model ran on, kept in memory only (a result opened from a folder
         #: has neither): `map` draws on them when no other is given.
         self.network, self.transit = None, None
+        self.loads = {}
         for name in TABLES:
             setattr(self, name, tables.get(name))
 
@@ -75,6 +81,28 @@ class Result:
         # The type `object` keeps counts as whole numbers and words beside real numbers.
         return pd.DataFrame(rows, columns=["quantity", "mode", "value", "unit"], dtype=object)
 
+    def routes_between(self, origin, destination, class_id=None, mode="car"):
+        """The routes the trips of a mode assigned to least-cost routes take from zone `origin` to zone
+        `destination`, per class with trips (or of the class `class_id` alone), the default mode car.
+
+        At a user equilibrium (or a system optimum) the flows are a weighted sum of the all-or-nothing loads of
+        the iterations; each load sends the pair's trips on its least-cost route at the costs of that load. The
+        pair's route is found again for each load (one least-cost tree from the origin), and the distinct routes
+        are returned with the summed weights of the loads that took them. Without congestion there is one load,
+        at the final costs. Columns: `origin`, `destination`, `class_id`, `mode`, `route` (0 the route of most
+        weight), `links` (ids joined by `;`), `length_m`, `time_min` and `cost` (the class's cost, at the final
+        times), `weight` (a pair's weights add up to 1) and `flow` (the pair's trips times the weight; they add up
+        to the pair's trips). A pair without trips of the mode has no rows.
+
+        The loads are kept in memory only: a result opened from a folder has none. A mode assigned by the logit
+        has its routes in the `routes` table.
+        """
+        if mode not in self.loads or not hasattr(self.loads[mode], "routes"):
+            if self.routes is not None and mode in set(self.routes["mode"]):
+                raise ValueError(f"routes_between: {mode} was assigned by the logit; its routes are in the result's routes table")
+            raise ValueError(f"routes_between: this result keeps no loads of {mode} (a result opened from a folder keeps none; a mode not assigned to least-cost routes has none)")
+        return self.loads[mode].routes([origin], [destination], class_id)
+
     def map(self, path, network=None, transit=None, mode=None, color=None, width=None, title=None, source=None, max_pairs=2000):
         """Write an interactive map of the result: one self-contained HTML page at `path`. Prints the page's
         address as a clickable link and returns its path. It is drawn on the network and the transit lines the
@@ -84,8 +112,13 @@ class Result:
         ribbons by flow, volume over capacity, time or any link column (default: cars by volume over capacity,
         width by flow); `mode`, `color` and `width` set what it opens on. With transit lines, they are drawn
         with their riders per hour (the `lines` table). Zones, centroids and connectors can be hidden; pointing at
-        a link or a zone shows its row. The `max_pairs` busiest pairs of zones are held with their trips per
-        mode and, for the modes with a `routes` table, their routes drawn on the map.
+        a link or a zone shows its row and the pairs whose routes use it. The `max_pairs` busiest pairs of zones
+        are held with their trips per mode and every mode's routes drawn on the map: the routes of the car
+        equilibrium and of a mode on its least-cost route (found again from the result's `loads`, as
+        `routes_between` finds them), those of a logit (the `routes` table), and transit's: under the logit its
+        routes, under optimal strategies the cheapest routes whose logsum is transit's cost in the choice of mode,
+        each ride along its line's stops. A result opened from a folder keeps no loads: the page says so. The
+        footer shows the network's `credit` unless `source` is given.
         """
         from openmobinet import map as page
 

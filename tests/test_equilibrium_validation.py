@@ -66,6 +66,30 @@ def test_braess_with_the_bridge_costs_1200_thirteenths():
     assert braess().skims["cost"].tolist() == pytest.approx([1200 / 13], rel=1e-6)
 
 
+# The routes behind the equilibrium (`Result.routes_between`): the same hand values, route by route. Each method makes
+# the equilibrium from its own loads (successive averages from 26 of them, whose weights are 9, 9 and 8 of 26).
+@pytest.mark.parametrize("method", ["msa", "frank_wolfe", "biconjugate_frank_wolfe"])
+def test_braess_routes_carry_27_27_and_24_thirteenths(method):
+    routes = braess(method=method, gap=1e-10, max_iterations=20_000).routes_between("s", "t")
+    expected = {"s-a;a-t": 27 / 13, "s-b;b-t": 27 / 13, "s-a;bridge;b-t": 24 / 13}
+    assert routes.set_index("links")["flow"].to_dict() == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize("method", ["msa", "frank_wolfe", "biconjugate_frank_wolfe"])
+def test_braess_routes_each_cost_1200_thirteenths(method):
+    routes = braess(method=method, gap=1e-10, max_iterations=20_000).routes_between("s", "t")
+    assert routes["cost"].tolist() == pytest.approx([1200 / 13] * 3, rel=1e-6)
+
+
+def test_braess_routes_at_the_system_optimum_are_the_outer_two_with_3_each():
+    """At the system optimum the loads are made at the time a vehicle adds to all, on which the bridge's route costs
+    132 against 117 (above): its routes are the outer two. At the real times the bridge's route would be the
+    cheapest (72 against 84), so routes found at the real times would be wrong."""
+    routes = braess(objective="system", method="biconjugate_frank_wolfe").routes_between("s", "t")
+    flows = routes.set_index("links")["flow"]
+    assert flows[["s-a;a-t", "s-b;b-t"]].tolist() == pytest.approx([3.0, 3.0], rel=1e-6)
+
+
 # At the system optimum the bridge ends unused, but the first loading (at the times a vehicle adds on empty links:
 # 1 + 10 + 1 = 12 by the bridge) puts everything on it, and neither method ever takes a flow fully off a link: a
 # step s leaves (1 - s) of it. The bridge's flow falls as one over the number of iterations (measured with Frank
