@@ -372,13 +372,10 @@ impl Pair<'_> {
     /// search proper end with fewer than `k` routes under a limit (the first search's k-th cost
     /// was below the plain search's, which a graph of stops does not do), it is run again
     /// without a limit.
-    ///
-    /// The first search only saves work, so it is given up like the plain one when it makes more
-    /// ways than `most`: the sharper costs do not hold this pair's ways back, and the search
-    /// proper then runs once, without a limit.
     fn bounded(&self, without: &mut Without) -> Vec<(f64, Vec<u32>)> {
-        let limit = match self.search(Some(without), true, f64::INFINITY, self.most()) {
-            Some(first) if first.len() == self.k => first[self.k - 1].0 * (1.0 + ROUNDING),
+        let first = self.search(Some(without), true, f64::INFINITY, usize::MAX).unwrap_or_default();
+        let limit = match first.last() {
+            Some((cost, _)) if first.len() == self.k => cost * (1.0 + ROUNDING),
             _ => f64::INFINITY,
         };
         let found = self.search(Some(without), false, limit, usize::MAX).unwrap_or_default();
