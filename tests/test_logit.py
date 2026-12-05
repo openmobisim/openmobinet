@@ -273,7 +273,7 @@ def test_the_stochastic_equilibrium_nears_the_fixed_point_with_more_iterations()
     """Two tiers: the difference from the root after 50 iterations, and a smaller one after 2 000 that is under
     0.001 of the root."""
     root = stochastic_root()
-    after_50, after_2000 = (abs(by_links(stochastic(n).routes, "flow")["one"] - root) / root for n in (50, 2000))
+    after_50, after_2000 = (abs(by_links(stochastic(n, step_exponent=1.0).routes, "flow")["one"] - root) / root for n in (50, 2000))
     print(f"stochastic equilibrium, relative error of link one: {after_50:.2e} after 50, {after_2000:.2e} after 2 000 iterations")
     assert after_2000 < after_50 and after_2000 < 1e-3
 
@@ -288,7 +288,19 @@ def test_the_first_residual_is_the_formula_by_hand():
 
 
 def test_the_route_flows_move_by_one_over_n_plus_one():
-    assert stochastic(4).iterations["step"].tolist()[:3] == [1 / 2, 1 / 3, 1 / 4]
+    assert stochastic(4, step_exponent=1.0).iterations["step"].tolist()[:3] == [1 / 2, 1 / 3, 1 / 4]
+
+
+def test_by_default_the_steps_are_one_over_n_plus_one_to_the_power_three_quarters():
+    assert stochastic(3).iterations["step"].tolist()[:2] == pytest.approx([2**-0.75, 3**-0.75], rel=1e-12)
+
+
+def test_the_stochastic_equilibrium_nears_the_fixed_point_with_more_iterations_at_the_default_step():
+    """Two tiers at the default step exponent: the difference from the root after 5 iterations, and a smaller one
+    after 20 that is under 1e-9 of the root."""
+    root = stochastic_root()
+    after_5, after_20 = (abs(by_links(stochastic(n).routes, "flow")["one"] - root) / root for n in (5, 20))
+    assert after_20 < after_5 and after_20 < 1e-9
 
 
 def test_the_step_exponent_bends_the_steps():
@@ -318,7 +330,7 @@ def test_a_run_of_one_iteration_returns_the_first_loading():
 def test_the_first_step_moves_the_flows_halfway_to_their_target():
     # The second iteration's flows are f1 + (g1 - f1) / 2.
     f1, g1 = first_loading()
-    assert by_links(stochastic(2).routes, "flow")["one"] == pytest.approx(0.5 * (f1 + g1), rel=1e-12)
+    assert by_links(stochastic(2, step_exponent=1.0).routes, "flow")["one"] == pytest.approx(0.5 * (f1 + g1), rel=1e-12)
 
 
 def test_the_links_times_after_a_stochastic_equilibrium_are_the_delay_function_at_the_flows_returned():
@@ -521,7 +533,7 @@ def test_the_record_of_a_stochastic_equilibrium_holds_its_settings():
     settings = stochastic(3, threads=1).record["settings"]
     assert settings == {
         "routes": "logit", "congestion": True, "nest_scale": 1.0, "max_routes": 6, "bpr_alpha": 0.15, "bpr_beta": 4.0,
-        "max_iterations": 3, "gap": 0.0, "max_seconds": 3600.0, "step_exponent": 1.0, "threads": 1,
+        "max_iterations": 3, "gap": 0.0, "max_seconds": 3600.0, "step_exponent": 0.75, "threads": 1,
     }  # fmt: skip
 
 
