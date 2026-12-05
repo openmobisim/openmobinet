@@ -92,16 +92,18 @@ class RouteSet:
         return weight / total[self.pair], logsum
 
 
-def route_set(network, graph, arc_cost, origins, destinations, k, threads=0):
+def route_set(network, graph, arc_cost, origins, destinations, k, threads=0, store=None):
     """The `k` cheapest loopless routes of each pair of nodes at the link costs `arc_cost` (one per link of the
     mode), as a `RouteSet`. The routes found are kept with the network, by mode, `k` and cost: a loop does not
     make them again, classes with the same costs share them, and a changed network (a new network) has its own.
+    `store` is a dict to keep them in instead, for costs that are not met again (those of one iteration).
     """
     arc_cost = np.where(np.isnan(arc_cost), np.inf, np.asarray(arc_cost, dtype=float))
     if (arc_cost < 0).any():
         link = graph.link_ids[np.flatnonzero(arc_cost < 0)[0]]
         raise ValueError(f"costs: the {graph.mode} cost of link '{link}' is negative; a cost is zero or more")
-    kept = network.__dict__.setdefault("_route_sets", {}).setdefault((graph.mode, int(k), arc_cost.tobytes()), {})
+    store = network.__dict__.setdefault("_route_sets", {}) if store is None else store
+    kept = store.setdefault((graph.mode, int(k), arc_cost.tobytes()), {})
     pairs = list(zip((int(o) for o in origins), (int(d) for d in destinations)))
     missing = sorted({pair for pair in pairs if pair not in kept})
     if missing:

@@ -1,0 +1,360 @@
+"""The choice of mode and the assignment of every mode: a nested logit around the assignment of each mode.
+
+Each demand row names the modes its travellers may use. Within a mode a traveller chooses among the pair's routes;
+among the modes they choose by the cost of each mode, the logsum of its routes (a nested logit: the modes are the
+nests, the routes the options inside a nest):
+
+    C_m = -mu * ln sum over the pair's `max_routes` routes r of exp(-c_r / mu - b * ln PS_r)  +  is_m
+    P_m = exp(-C_m) / sum over the row's modes k of exp(-C_k)
+
+with mu the `nest_scale` and b the class's coefficient `<mode>_ln_path_size`. A mode with logit routes uses its
+route set; a mode assigned to least cost its `max_routes` cheapest loopless routes at the assignment's final
+costs; transit its `max_routes` cheapest transit routes, whichever way assigned its travellers. With one route a
+mode's cost is the cost of its cheapest route.
+
+Car times depend on the car flows, so the shares and the flows are found together, by successive averages on the
+trips of each row and mode (the mode demands D):
+
+    D = trips * P at free-flow times
+    repeat for n = 1, 2, ...:
+        assign each mode its trips D, by its own method (cars to their own gap)
+        target = trips * P at the costs found
+        mode gap = sum |D - target| / sum of all trips             over the rows and their modes
+        stop when the mode gap <= `mode_gap`, n = `mode_iterations`, or `max_seconds` have passed
+        D = D + (target - D) / (n + 1)
+
+Bike, walk and transit times do not depend on flow: their costs are found once, and they are assigned once, with
+the last D (their loading is in proportion to the trips, so assigning them at every iteration would change
+nothing).
+"""
+
+import time
+import warnings
+
+import numpy as np
+import pandas as pd
+
+from openmobinet import _core, costs, logit, tables, transit_routes
+from openmobinet.assign import DEFAULTS as ROAD_DEFAULTS, assign, settings_of as road_settings, settings_used as road_settings_used
+from openmobinet.classes import Classes
+from openmobinet.demand import Demand
+from openmobinet.graph import mode_graph, thread_count
+from openmobinet.result import Result
+from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, settings_of as transit_settings, settings_used as transit_settings_used
+
+#: The modes, in the order of every table.
+MODES = ("car", "bike", "walk", "transit")
+#: The settings of the mode loop itself and their defaults.
+#: The default gap stops the loop where its fall slows (on the two built-in cases after 1 to 5 iterations, the shares
+#: then within 0.2 percentage points of those after 100); a smaller `mode_gap` and more `mode_iterations` go further.
+LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3}
+#: The settings a run takes: the mode loop's, those of the assignments (`routes` is a dict per mode), the transit's.
+DEFAULTS = {**LOOP_DEFAULTS, **ROAD_DEFAULTS, "wait_factor": TRANSIT_DEFAULTS["wait_factor"]}
+#: The settings of the assignment of bikes and of walkers (no congestion).
+UNCONGESTED = ("routes", "nest_scale", "max_routes", "threads")
+
+
+def settings_of(given):
+    """The settings of each part of a run: of the mode loop, of each road mode's assignment, of transit's.
+
+    `routes` is a dict that may name each mode's way of choosing routes (`{"car": "logit"}`; the others at their
+    defaults); `mode_iterations` and `mode_gap` end the mode loop, `max_seconds` ends it and each car
+    equilibrium; every other setting is an assignment's (`omn.assign`, `omn.assign_transit`)."""
+    unknown = set(given) - set(DEFAULTS)
+    if unknown:
+        raise ValueError(f"settings: {sorted(unknown)} are not settings of a run; they are {', '.join(DEFAULTS)}")
+    routes = given.get("routes") or {}
+    if not isinstance(routes, dict) or set(routes) - set(MODES):
+        raise ValueError(f"settings: routes is {routes!r}; for a run it is a dict from a mode ({', '.join(MODES)}) to its way of choosing routes")
+    loop = {**LOOP_DEFAULTS, **{name: given[name] for name in LOOP_DEFAULTS if name in given}}
+    whole = isinstance(loop["mode_iterations"], (int, np.integer)) and not isinstance(loop["mode_iterations"], bool)
+    if not whole or loop["mode_iterations"] < 1:
+        raise ValueError(f"settings: mode_iterations is {loop['mode_iterations']!r}; it is a whole number, 1 or more")
+    loop["mode_gap"] = float(loop["mode_gap"])
+    if not loop["mode_gap"] >= 0:
+        raise ValueError(f"settings: mode_gap is {loop['mode_gap']}; it is zero or more")
+    shared = {name: value for name, value in given.items() if name in ROAD_DEFAULTS and name != "routes"}
+    by_mode = {"car": road_settings("car", {**shared, "routes": routes.get("car")})}
+    for mode in ("bike", "walk"):
+        by_mode[mode] = road_settings(mode, {name: value for name, value in shared.items() if name in UNCONGESTED} | {"routes": routes.get(mode)})
+    taken = {name: given[name] for name in ("wait_factor", "max_routes", "nest_scale", "threads") if name in given}
+    by_mode["transit"] = transit_settings({**taken, "routes": routes.get("transit", TRANSIT_DEFAULTS["routes"])})
+    loop["max_seconds"] = by_mode["car"]["max_seconds"]
+    loop["threads"] = thread_count(given.get("threads", 0))
+    return loop, by_mode
+
+
+def demand_of_run(demand, network, classes, transit, counts):
+    """The demand rows the mode loop works on, with each end's node and the modes each row may use (a boolean per
+    mode): rows of a known class, with trips, between two zones with a node. A row's mode that no link or line
+    serves is taken out of its choice and counted (`modes_removed`). Also returns the trips inside one zone (kept
+    out of every mode) and the rows left out because a zone has no node."""
+    table = demand._table
+    rows = table[table["trips_per_h"].to_numpy() > 0]
+    unknown = ~rows["class_id"].isin(classes.ids)
+    tables.warn(counts, "rows_of_unknown_class", [f"class '{one}'" for one in rows["class_id"][unknown]], "demand row(s) of a class the run does not have, left out")
+    rows = rows[~unknown]
+    inside = rows["origin"] == rows["destination"]
+    intrazonal_trips = float(rows["trips_per_h"][inside].sum())
+    rows = rows[~inside]
+    zone_node = mode_graph(network, "walk").zone_node  # a zone's node is the same for every mode
+    placed = rows["origin"].isin(list(zone_node)) & rows["destination"].isin(list(zone_node))
+    lost = rows[~placed]
+    rows = rows[placed].reset_index(drop=True)
+    rows["origin_node"] = rows["origin"].map(zone_node).to_numpy(dtype=np.int64)
+    rows["destination_node"] = rows["destination"].map(zone_node).to_numpy(dtype=np.int64)
+    served = {mode: (transit is not None) if mode == "transit" else bool(network._serves(mode).any()) for mode in MODES}
+    named = np.column_stack([tables.has_mode(rows["modes"], mode) for mode in MODES]) if len(rows) else np.zeros((0, len(MODES)), bool)
+    for m, mode in enumerate(MODES):
+        removed = named[:, m] & (not served[mode])
+        example = [f"{mode} from {o} to {d}" for o, d in zip(rows["origin"][removed], rows["destination"][removed])]
+        tables.warn(counts, "modes_removed", example, "demand row(s) naming a mode that no link or line serves: it is left out of their choice")
+        named[:, m] &= served[mode]
+    return rows, named, intrazonal_trips, lost
+
+
+def road_costs(network, classes, mode, run, rows, times, set_times=None, store=None):
+    """Each row's cost of a road mode: the logsum over its pair's `max_routes` cheapest loopless routes, plus the
+    mode's constant; infinite for a row whose pair the mode does not join.
+
+    The routes are those cheapest at the times `set_times` (per link of the mode; default `times`) and are costed
+    at `times`: under least-cost routes both are the assignment's final times, under logit routes the route set is
+    the one found at free-flow times (the assignment's own). `store`: where the routes found are kept (`route_set`).
+    """
+    graph = mode_graph(network, mode)
+    set_times = times if set_times is None else set_times
+    cost = np.full(len(rows), np.inf)
+    for class_id in classes.ids:
+        mine = np.flatnonzero((rows["class_id"] == class_id).to_numpy())
+        if len(mine) == 0:
+            continue
+        coefficients = classes[class_id]["coefficients"]
+        per_minute = coefficients[costs.TIME_COEFFICIENT[mode]]
+        other = costs.other_cost(network, classes, class_id, mode, True)[graph.link_rows]  # infinite on a barred link
+        routes = logit.route_set(
+            network, graph, per_minute * set_times + other, rows["origin_node"].to_numpy()[mine], rows["destination_node"].to_numpy()[mine],
+            run["max_routes"], run["threads"], store,
+        )  # fmt: skip
+        route_cost = routes.sum(per_minute * times + np.where(np.isfinite(other), other, 0.0))
+        _, logsum = routes.probabilities(route_cost, run["nest_scale"], coefficients[f"{mode}_ln_path_size"])
+        cost[mine] = logsum + costs.mode_constant(classes, class_id, mode)
+    return cost
+
+
+def transit_costs(network, transit, classes, run, rows):
+    """Each row's cost of transit: the logsum over its pair's `max_routes` cheapest transit routes, plus the mode's
+    constant (infinite without a route), whichever way transit is assigned."""
+    with_trips = rows.assign(trips_per_h=1.0)  # the costs do not depend on the trips
+    return transit_routes.load(network, transit, with_trips, classes, {**run, "routes": "logit"})[2]
+
+
+def shares(cost):
+    """The logit shares of the modes of every row, P_m = exp(-C_m) / sum over the row's modes of exp(-C_k), from a
+    table of costs (rows by modes; infinite for a mode the row cannot use). A row with no usable mode has none."""
+    best = np.min(cost, axis=1, initial=np.inf)
+    usable = np.isfinite(cost)
+    weight = np.zeros_like(cost)
+    row, _ = np.nonzero(usable)  # each usable cost against its row's best: no infinity is taken from another
+    weight[usable] = np.exp(-(cost[usable] - best[row]))
+    total = weight.sum(axis=1)
+    return np.divide(weight, total[:, None], out=np.zeros_like(weight), where=total[:, None] > 0)
+
+
+def mode_demand(rows, trips, mode):
+    """The demand of one mode: each row's trips `trips` by that mode alone, rows without trips left out."""
+    table = rows[["origin", "destination", "class_id"]].assign(modes=mode, trips_per_h=trips)
+    return table[trips > 0].reset_index(drop=True)
+
+
+def quietly(model, *arguments, **settings):
+    """Run an assignment inside the loop without showing its warnings: they are counted in its record, and the run
+    shows them once."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", tables.TableWarning)
+        return model(*arguments, **settings)
+
+
+def assign_mode(network, transit, classes, rows, trips, mode, run):
+    """The assignment of one mode's trips `trips` (one value per row) by its own method."""
+    demand = Demand(mode_demand(rows, trips, mode), network)
+    if mode == "transit":
+        return quietly(assign_transit, network, transit, demand, classes, **run)
+    return quietly(assign, network, demand, classes, mode, **run)
+
+
+def car_costs(network, classes, rows, run, result):
+    """Each row's cost of car at the times of the car assignment `result`."""
+    graph = mode_graph(network, "car")
+    times = result.links["time_min"].to_numpy(dtype=float)  # one per link of the mode, in the graph's order
+    if run["routes"] == "logit":
+        free_flow = costs.free_flow_min(network, "car")[graph.link_rows]
+        return road_costs(network, classes, "car", run, rows, times, set_times=free_flow)
+    return road_costs(network, classes, "car", run, rows, times, store={})  # new costs each time: kept for this call only
+
+
+def run(network, demand, classes=None, transit=None, **settings):
+    """The choice of mode and the assignment of every mode (see the module's description).
+
+    Each demand row's trips are shared among the modes it names by the nested logit of their costs; each mode is
+    assigned its share by its own method (`routes` per mode: cars at user equilibrium by default, bikes by logit,
+    walkers on their least-cost route, transit by optimal strategies); the loop on the shares is successive
+    averages until the mode gap is `mode_gap` or `mode_iterations` have passed. Settings: those of `omn.assign`
+    and of `omn.assign_transit` (`routes` a dict per mode), and `mode_iterations`, `mode_gap`.
+
+    Returns a `Result` with the tables of every mode (`links`, `link_classes`, `skims`, `routes`, `lines`), `modes`
+    (per demand row and mode: its cost, its share and its trips per hour) and `iterations` (the rows of the mode
+    loop, `model = "modes"`, with the car's relative gap of each, `car_gap`; then those of the last car
+    assignment). Its record holds the car's relative gap (`found.gap`) and the mode gap (`found.mode_gap`).
+    """
+    started = time.perf_counter()
+    classes = Classes() if classes is None else classes
+    loop, by_mode = settings_of(settings)
+    counts = {}
+    rows, named, intrazonal_trips, lost = demand_of_run(demand, network, classes, transit, counts)
+    trips = rows["trips_per_h"].to_numpy(dtype=float)
+    cost = np.full(named.shape, np.inf)
+    for m, mode in enumerate(MODES):
+        mine = named[:, m]
+        if not mine.any():
+            continue
+        if mode == "transit":
+            cost[mine, m] = transit_costs(network, transit, classes, by_mode[mode], rows[mine])
+        else:
+            free_flow = costs.free_flow_min(network, mode)[mode_graph(network, mode).link_rows]
+            cost[mine, m] = road_costs(network, classes, mode, by_mode[mode], rows[mine], free_flow)
+    for m, mode in enumerate(MODES):
+        cut = named[:, m] & ~np.isfinite(cost[:, m])
+        example = [f"{o} to {d}" for o, d in zip(rows["origin"][cut], rows["destination"][cut])]
+        tables.warn(counts, "trips_without_route", example, f"demand row(s) whose {mode} has no route: it is left out of their choice")
+    flows = trips[:, None] * shares(cost)  # D, per row and mode
+    car, by_car = MODES.index("car"), named[:, MODES.index("car")]
+    iterations, car_result, stop, short = [], None, None, []
+    for n in range(1, loop["mode_iterations"] + 1):
+        if by_car.any():
+            car_result = assign_mode(network, transit, classes, rows[by_car], flows[by_car, car], "car", by_mode["car"])
+            cost[by_car, car] = car_costs(network, classes, rows[by_car], by_mode["car"], car_result)
+        target = trips[:, None] * shares(cost)
+        mode_gap = float(np.abs(flows - target).sum() / trips.sum()) if trips.sum() > 0 else 0.0
+        stop = mode_stop(mode_gap, n, time.perf_counter() - started, loop)
+        step = np.nan if stop else 1.0 / (n + 1)  # the iteration that stops takes no step: its gap is the result's
+        if not stop:
+            flows = flows + step * (target - flows)
+        car_gap = car_result.record["found"].get("gap", np.nan) if car_result is not None else np.nan
+        if car_result is not None and car_result.record["found"].get("stopped_by") not in (None, "gap"):
+            short.append(f"mode iteration {n}, at a car gap of {car_gap:.3g}")
+        iterations.append({"model": "modes", "iteration": n, "gap": mode_gap, "step": step, "objective": np.nan, "seconds": time.perf_counter() - started, "car_gap": car_gap})
+        if stop:
+            break
+    tables.warn(counts, "gap_not_reached", short, f"car equilibrium(s) stopped above the gap {by_mode['car']['gap']:g}")
+    if stop in ("mode_iterations", "max_seconds"):
+        limit = f"{loop['mode_iterations']} iterations" if stop == "mode_iterations" else f"{loop['max_seconds']:g} s"
+        tables.warn(counts, "gap_not_reached", [f"modes, at a mode gap of {iterations[-1]['gap']:.3g}"], f"mode loop stopped at {limit} above the mode gap {loop['mode_gap']:g}")
+    results = {"car": car_result} if car_result is not None else {}
+    for m, mode in enumerate(MODES[1:], start=1):
+        if named[:, m].any():
+            results[mode] = assign_mode(network, transit, classes, rows[named[:, m]], flows[named[:, m], m], mode, by_mode[mode])
+    return result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, flows, iterations, results, stop, intrazonal_trips, lost, started)
+
+
+def mode_stop(mode_gap, iteration, seconds, loop):
+    """What ends the mode loop, the first of three that holds: `mode_gap`, `mode_iterations`, `max_seconds`."""
+    if mode_gap <= loop["mode_gap"]:
+        return "mode_gap"
+    if iteration >= loop["mode_iterations"]:
+        return "mode_iterations"
+    if seconds >= loop["max_seconds"]:
+        return "max_seconds"
+    return None
+
+
+def modes_table(rows, named, cost, flows):
+    """The result's `modes` table: one row per demand row and mode it may use, with the mode's cost, its share of
+    the row's trips and its trips per hour, as assigned."""
+    row, m = np.nonzero(named)
+    trips = rows["trips_per_h"].to_numpy(dtype=float)
+    return pd.DataFrame(
+        {
+            "origin": rows["origin"].to_numpy()[row],
+            "destination": rows["destination"].to_numpy()[row],
+            "class_id": rows["class_id"].to_numpy()[row],
+            "modes": rows["modes"].to_numpy()[row],
+            "mode": np.asarray(MODES, dtype=object)[m],
+            "cost": cost[row, m],
+            "share": flows[row, m] / trips[row],
+            "trips_per_h": flows[row, m],
+        }
+    )
+
+
+def joined(results, name):
+    """One table of every mode's results: their tables `name` one after the other (None when none has one)."""
+    parts = [getattr(one, name) for one in results.values() if getattr(one, name) is not None and len(getattr(one, name)) > 0]
+    return pd.concat(parts, ignore_index=True) if parts else None
+
+
+def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, flows, iterations, results, stop, intrazonal_trips, lost, started):
+    """The `Result` of a run: every mode's tables, the `modes` table, the iterations and the record."""
+    iterations = pd.DataFrame(iterations, columns=["model", "iteration", "gap", "step", "objective", "seconds", "car_gap"])
+    if "car" in results:
+        iterations = pd.concat([iterations, results["car"].iterations.assign(car_gap=np.nan)], ignore_index=True)
+    trips = rows["trips_per_h"].to_numpy(dtype=float)
+    routed = named & np.isfinite(cost)
+    without = ~routed.any(axis=1)
+    warnings_of = dict(network.warnings)
+    for name, count in [*demand.warnings.items(), *counts.items()]:
+        warnings_of[name] = warnings_of.get(name, 0) + count
+    if transit is not None:
+        for name, count in transit.warnings.items():
+            warnings_of[name] = warnings_of.get(name, 0) + count
+    of_modes = {}
+    for m, mode in enumerate(MODES):
+        if mode not in results:
+            continue
+        found = dict(results[mode].record["found"]["modes"][mode])
+        for name in ("trips_inside_one_zone_per_h", "trips_without_route_per_h"):
+            found.pop(name, None)
+        found["share"] = float(flows[:, m].sum() / flows.sum()) if flows.sum() > 0 else 0.0  # of the trips assigned
+        if mode == "car" and "stopped_by" in results[mode].record["found"]:
+            found["gap"], found["stopped_by"] = results[mode].record["found"]["gap"], results[mode].record["found"]["stopped_by"]
+        of_modes[mode] = found
+    mode_rows = iterations[iterations["model"] == "modes"]
+    found = {
+        "iterations": int(len(mode_rows)),
+        "mode_gap": float(mode_rows["gap"].iloc[-1]) if len(mode_rows) else 0.0,
+        "gap": of_modes.get("car", {}).get("gap", np.nan),
+        "stopped_by": stop,
+        "trips_per_h": float(trips.sum()),
+        "trips_inside_one_zone_per_h": intrazonal_trips,
+        "trips_without_route_per_h": float(trips[without].sum() + lost["trips_per_h"].sum()),
+        "modes": of_modes,
+    }
+    table = demand._table
+    record = {
+        "version": _core.version(),
+        "model": "run",
+        "settings": {
+            **{name: loop[name] for name in ("mode_iterations", "mode_gap", "max_seconds", "threads")},
+            **{mode: road_settings_used(by_mode[mode]) for mode in ("car", "bike", "walk")},
+            "transit": transit_settings_used(by_mode["transit"]),
+        },
+        "parameters": network.parameters,
+        "classes": classes.to_dict(),
+        "network": {"nodes": len(network._nodes), "links": len(network._links), "zones": len(network._zones)},
+        "demand": {"rows": len(table), "trips_per_h": float(table["trips_per_h"].sum())},
+        "warnings": warnings_of,
+        "found": found,
+    }
+    if transit is not None:
+        record["transit"] = {"lines": len(transit._lines), "stops": len(transit._stops)}
+    result = Result(
+        record,
+        links=joined(results, "links"),
+        link_classes=joined(results, "link_classes"),
+        skims=joined(results, "skims"),
+        routes=joined(results, "routes"),
+        lines=results["transit"].lines if "transit" in results else None,
+        modes=modes_table(rows, named, cost, flows),
+        iterations=iterations,
+    )
+    result.record["seconds"] = time.perf_counter() - started
+    return result
