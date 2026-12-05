@@ -238,7 +238,8 @@ def relative_gap(cost_of_flows, cost_of_least):
 
 def equilibrium(network, classes, graph, rows, run, watch=None):
     """The user equilibrium of cars (`objective = "user"`) or their system optimum (`"system"`), by successive
-    averages (`method = "msa"`) or by Frank and Wolfe's method (`"frank_wolfe"`).
+    averages (`method = "msa"`), by Frank and Wolfe's method (`"frank_wolfe"`) or by its biconjugate form
+    (`"biconjugate_frank_wolfe"`, the default).
 
     Each class c has its own flow x_c on every link. The links' times depend on the flow of all classes in car
     equivalents, X = sum of car_equivalent_c * x_c. A class chooses its routes on its cost in minutes,
