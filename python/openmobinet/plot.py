@@ -647,6 +647,11 @@ def run_convergence(result, axes=None, path=None):
         ax.set_ylabel("gap (no unit)")
         _style(ax, grid=True)
         _legend(ax, fontsize=8)
+    import matplotlib as mpl
+
+    for ax, rows in ((left, loop), (right, car)):  # iterations are whole numbers, even when the loop stops after one
+        ax.set_xlim(0.5, max(len(rows), 1) + 0.5)
+        ax.xaxis.set_major_locator(mpl.ticker.MaxNLocator(integer=True, min_n_ticks=1))
     left.set_xlabel("mode iteration")
     right.set_xlabel("iteration of the last car equilibrium")
     _title(left, "the mode loop")

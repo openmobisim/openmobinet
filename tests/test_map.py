@@ -76,6 +76,21 @@ def test_the_page_names_no_file_and_no_address(tmp_path):
     assert str(tmp_path) not in text and str(tmp_path.resolve()) not in text
 
 
+def test_a_result_is_drawn_on_the_network_it_was_run_on_when_none_is_given(tmp_path):
+    net = network()
+    result = omn.assign(net, demand(net), mode="car", congestion=False)
+    (tmp_path / "given").mkdir(), (tmp_path / "kept").mkdir()
+    given = result.map(tmp_path / "given" / "run.html", net).read_bytes()
+    assert result.map(tmp_path / "kept" / "run.html").read_bytes() == given
+
+
+def test_a_result_opened_from_a_folder_is_drawn_only_on_a_network_given(tmp_path):
+    net = network()
+    omn.assign(net, demand(net), mode="car", congestion=False).save(tmp_path / "saved")
+    with pytest.raises(ValueError, match="network"):
+        omn.Result.open(tmp_path / "saved").map(tmp_path / "run.html")
+
+
 def test_the_flows_read_back_from_the_page_equal_the_result_table(tmp_path):
     net = network()
     result = omn.assign(net, demand(net), mode="car", congestion=False)

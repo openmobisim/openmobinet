@@ -463,4 +463,6 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         "found": {"iterations": 1, "modes": {"transit": of_mode}},
         "seconds": time.perf_counter() - started,
     }
-    return Result(record, lines=lines, skims=skims, iterations=iterations, routes=routes)
+    result = Result(record, lines=lines, skims=skims, iterations=iterations, routes=routes)
+    result.network, result.transit = network, transit
+    return result
