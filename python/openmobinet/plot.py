@@ -1,5 +1,13 @@
 """Figures (matplotlib): a network by any column as colour and width, zones as areas with their centroids and
-connectors, zones filled by a value, desire lines, routes, the convergence of a run, volume over capacity.
+connectors, zones filled by a value, desire lines, routes, the convergence of a run, volume over capacity; and of a
+run: one mode's flows, the transit lines with their riders, an origin-destination matrix, the mode shares, the
+choice of one pair of zones as a tree, and the convergence of the mode loop beside the car's.
+
+Where the figures show: in a Jupyter notebook (also in VS Code's and PyCharm's notebooks) each one shows below its
+cell; in a script, they all show when it calls `matplotlib.pyplot.show()` (PyCharm shows them in its plots pane, VS
+Code's interactive window below the cell). No function shows a figure by itself, so several can be drawn on one
+set of axes first. With `path`, the figure is also saved there (the suffix gives the format: .png, .svg, .pdf) and
+the file's address is printed as a clickable link.
 
 Each function draws on the axes `ax` (new axes when none is given) and returns them. Positions in longitude and
 latitude are drawn with the aspect 1 / cos(mean latitude), so that a metre is as long east as north; positions in
@@ -177,7 +185,7 @@ def _colors(values, cmap):
 
 
 def network(network, color=None, width=None, mode=None, values=None, zones=False, connectors=True, ax=None,
-            cmap=None, max_width=0.012, label=None):  # fmt: skip
+            cmap=None, max_width=0.012, label=None, path=None):  # fmt: skip
     """Draw a network's links, each beside its own centre line so that the two directions lie side by side.
 
     `color` and `width` are each a link column's name or a Series whose index is `link_id` (for example a result's
@@ -188,7 +196,7 @@ def network(network, color=None, width=None, mode=None, values=None, zones=False
     square. Numbers are coloured by `cmap`: by default `openmobinet_delay` for `volume_capacity` and
     `openmobinet_volume` for any other column; links without a value, and all links without `color`, are grey.
     """
-    return _network(network, color, width, mode, values, zones, connectors, ax, cmap, max_width, label)
+    return _saved(_network(network, color, width, mode, values, zones, connectors, ax, cmap, max_width, label), path)
 
 
 def _network(net, color=None, width=None, mode=None, values=None, zones=False, connectors=True, ax=None,
@@ -258,7 +266,7 @@ def _draw_zones(ax, net):
     ax.plot(points[~is_centroid, 0], points[~is_centroid, 1], "s", markersize=5, label="zone on a node", **ring)
 
 
-def zones(network, values, ax=None, cmap="openmobinet_volume", label=None):
+def zones(network, values, ax=None, cmap="openmobinet_volume", label=None, path=None):
     """Fill each zone's outline by a value; a zone without an outline is a coloured square at its point.
 
     `values` is a Series whose index is `zone_id`, or the name of a column of the zones table. `cmap` is a colour
@@ -281,10 +289,10 @@ def zones(network, values, ax=None, cmap="openmobinet_volume", label=None):
     ax.scatter(points[:, 0], points[:, 1], c=colors[~has_area], marker="s", s=60, edgecolors=INK, linewidths=0.5)
     _colorbar(ax, mappable, label or "")
     ax.update_datalim(_zone_points(net)[np.isfinite(_zone_points(net)).all(axis=1)])
-    return _finish(ax, net)
+    return _saved(_finish(ax, net), path)
 
 
-def desire_lines(demand, network, ax=None, max_width=8.0, color=DESIRE_COLOR):
+def desire_lines(demand, network, ax=None, max_width=8.0, color=DESIRE_COLOR, path=None):
     """One straight line per pair of zones with trips, both directions added, its width in proportion to the
     trips per hour (the widest `max_width` points); trips inside one zone are not drawn."""
     import matplotlib as mpl
@@ -302,10 +310,10 @@ def desire_lines(demand, network, ax=None, max_width=8.0, color=DESIRE_COLOR):
     lines = mpl.collections.LineCollection(np.stack([a, b], axis=1), linewidths=widths, colors=color, alpha=0.5)
     ax.add_collection(lines)
     ax.plot(position[0], position[1], "s", color=INK, markersize=4, linestyle="none")
-    return _finish(ax, network)
+    return _saved(_finish(ax, network), path)
 
 
-def routes(network, routes, ax=None):
+def routes(network, routes, ax=None, path=None):
     """Draw the routes of a routes table (its `links` column: link ids joined by `;`) over the network in grey,
     one colour per route (openmobisim's colours of kinds, in order)."""
     import matplotlib as mpl
@@ -318,10 +326,10 @@ def routes(network, routes, ax=None):
         ids = [link for link in str(route["links"]).split(";") if link]
         lines = _link_lines(network, row_of.reindex(ids).to_numpy(dtype=int))
         ax.add_collection(mpl.collections.LineCollection(lines, colors=[CATEGORIES[i % len(CATEGORIES)]], linewidths=3.5, alpha=0.8))
-    return ax
+    return _saved(ax, path)
 
 
-def convergence(result, ax=None):
+def convergence(result, ax=None, path=None):
     """The gap of a run against its iterations, on a logarithmic axis, one line per model (a mode's in its colour)."""
     ax = _axes(ax, figsize=(7, 4))
     models = result.iterations.groupby("model", sort=False)
@@ -334,10 +342,10 @@ def convergence(result, ax=None):
     ax.set_ylabel("gap")
     _style(ax, grid=True)
     _legend(ax)
-    return ax
+    return _saved(ax, path)
 
 
-def volume_capacity(result, ax=None, bins=20):
+def volume_capacity(result, ax=None, bins=20, path=None):
     """How many car links carry each ratio of volume over capacity, connectors left out; a line marks 1. (For
     the map of the same ratio: `plot.network(network, color="volume_capacity", values=result.links)`.)"""
     import matplotlib as mpl
@@ -353,4 +361,299 @@ def volume_capacity(result, ax=None, bins=20):
     ax.set_xlabel("volume over capacity")
     ax.set_ylabel("car links")
     _style(ax, grid=True)
+    return _saved(ax, path)
+
+
+def _saved(ax, path):
+    """Save the figure of `ax` (axes or an array of axes) at `path` when one is given, the suffix giving the format,
+    and print the file's address as a clickable link."""
+    if path is not None:
+        from openmobinet.map import show_link
+
+        figure = np.ravel(ax)[0].figure
+        figure.savefig(path, dpi=150, bbox_inches="tight", facecolor=figure.get_facecolor())
+        show_link(path, "Figure saved")
     return ax
+
+
+def _title(ax, text):
+    ax.set_title(text, loc="left", color=INK, fontsize=11)
+
+
+#: The unit of a mode's flow and the words of a run's quantities, for labels.
+FLOW_UNITS = {"car": "veh/h", "bike": "cyclists/h", "walk": "walkers/h", "transit": "riders/h"}
+QUANTITIES = {"volume_capacity": "volume over capacity", "time_min": "time (min)", "free_flow_min": "free-flow time (min)",
+              "flow_car_equivalent": "flow (car equivalents per hour)", "trips_per_h": "trips per hour", "cost": "cost",
+              "length_m": "length (m)", "share": "share", "in_vehicle_min": "in-vehicle time (min)", "wait_min": "wait (min)", "walk_min": "walk (min)"}  # fmt: skip
+#: The kinds of transit service in openmobisim's order: each takes its colour of kinds.
+TRANSIT_KINDS = ("rail", "metro", "tram", "bus", "ferry", "other")
+
+
+def flows(result, network, mode="car", color=None, ax=None, cmap=None, max_width=0.02, path=None):
+    """One mode's links of a run as bands as wide as their flow (its `links` table; the widest `max_width` of the
+    map's size), coloured by `color`: a column of the result's links table, `volume_capacity` by default for cars
+    with a capacity and `flow` otherwise, or of the network's links table. The mode's other links are grey lines
+    beneath; connectors thin dashed lines."""
+    links = result.links
+    if links is None or mode not in set(links["mode"]):
+        raise ValueError(f"plot: the result has no links of mode '{mode}'")
+    mine = links[links["mode"] == mode]
+    if color is None:
+        color = "volume_capacity" if mode == "car" and mine["volume_capacity"].notna().any() else "flow"
+    unit = FLOW_UNITS.get(mode, "per hour")
+    label = f"flow ({unit})" if color == "flow" else QUANTITIES.get(color, color)
+    ax = _network(network, mode=mode, ax=ax, connectors=False)
+    for beneath in ax.collections:
+        beneath.set_zorder(0.5)  # the grey lines under the bands
+    _network(network, color=color, width="flow", mode=mode, values=mine, ax=ax, cmap=cmap, max_width=max_width, label=label)
+    _title(ax, f"{mode} flows: width = flow ({unit}), the widest {mine['flow'].max():,.0f}; colour = {label}")
+    return _saved(ax, path)
+
+
+def _hops(transit, result):
+    """The segments of the transit lines between two consecutive stops, per kind of service and ordered pair of
+    stops: their riders per hour after a run (the `lines` table's `flow`, added over the lines), else their
+    vehicles per hour (60 over each line's headway, added)."""
+    calls = transit._line_stops
+    lines = transit._lines.set_index("line_id")
+    flows = getattr(result, "lines", None) if result is not None else None
+    if flows is not None:
+        calls = calls.merge(flows[["line_id", "sequence", "flow", "boardings"]], on=["line_id", "sequence"], how="left")
+        calls["value"] = calls["flow"].fillna(0.0)
+    else:
+        calls = calls.assign(value=(60.0 / pd.to_numeric(lines["headway_min"], errors="coerce")).reindex(calls["line_id"]).to_numpy(), boardings=np.nan)
+    calls = calls.assign(to=calls.groupby("line_id", sort=False)["stop_id"].shift(-1))
+    kind = lines["kind"].reindex(calls["line_id"]).astype(str).to_numpy() if "kind" in lines.columns else np.full(len(calls), "other")
+    calls["kind"] = np.where(np.isin(kind, TRANSIT_KINDS), kind, "other")
+    hops = calls.dropna(subset=["to"]).groupby(["kind", "stop_id", "to"], sort=True)["value"].sum().reset_index()
+    return hops, calls.groupby("stop_id")["boardings"].sum(min_count=1)
+
+
+def transit_lines(transit, result=None, network=None, ax=None, max_width=8.0, path=None):
+    """The transit lines from stop to stop, each kind of service in its colour (openmobisim's colours of kinds):
+    a segment between two consecutive stops as wide as its riders per hour after a run (the `lines` table), or as
+    its vehicles per hour before one (60 over the headway, added over the lines); the widest `max_width` points. A
+    line run both ways is two segments side by side. Stops are rings (sized by boardings after a run); the network,
+    when given, grey beneath."""
+    import matplotlib as mpl
+
+    net = network if network is not None else transit.network
+    ax = _axes(ax)
+    if network is not None:
+        _network(network, ax=ax, connectors=False)
+    hops, boardings = _hops(transit, result)
+    stops = transit._stops.set_index("stop_id")[list(net._points)]
+    points = net._nodes[list(net._points)].to_numpy(dtype=float)
+    east = _east_scale(net)
+    size = max(np.ptp(points[:, 0]) * east, np.ptp(points[:, 1]), 1e-9)
+    top = max(float(hops["value"].max()) if len(hops) else 0.0, 1e-12)
+    for kind in [k for k in TRANSIT_KINDS if k in set(hops["kind"])]:
+        mine = hops[hops["kind"] == kind]
+        lines = [_moved_right(np.vstack([stops.loc[a].to_numpy(dtype=float), stops.loc[b].to_numpy(dtype=float)]), 0.002 * size, east) for a, b in zip(mine["stop_id"], mine["to"])]
+        widths = 0.6 + (max_width - 0.6) * mine["value"].to_numpy() / top
+        color = KINDS[TRANSIT_KINDS.index(kind)]
+        ax.add_collection(mpl.collections.LineCollection(lines, colors=color, linewidths=widths, capstyle="round", label=kind))
+    ring = boardings.reindex(stops.index).to_numpy(dtype=float)
+    sizes = 8 + 60 * np.nan_to_num(ring) / max(np.nanmax(ring), 1e-12) if np.isfinite(ring).any() else np.full(len(stops), 12.0)
+    ax.scatter(stops.iloc[:, 0], stops.iloc[:, 1], s=sizes, facecolors=SURFACE, edgecolors=INK2, linewidths=0.8, zorder=3)
+    what = "riders per hour on board" if result is not None and getattr(result, "lines", None) is not None else "vehicles per hour"
+    _title(ax, f"transit lines: width = {what}, the widest {top:,.0f}")
+    kinds = [k for k in TRANSIT_KINDS if k in set(hops["kind"])]
+    handles = [mpl.lines.Line2D([], [], color=KINDS[TRANSIT_KINDS.index(k)], linewidth=3, label=k) for k in kinds]
+    _legend(ax, handles=handles, title="kind of service", loc="best")
+    ax.update_datalim(stops.to_numpy(dtype=float))
+    return _saved(_finish(ax, net), path)
+
+
+def _matrix_frame(table, value, mode, class_id):
+    """The rows a matrix is drawn from, the column of its values and its zones' order (None: sorted)."""
+    if hasattr(table, "_table") and hasattr(table, "network"):  # a Demand
+        frame, zones = table._table, list(table.network._zones["zone_id"])
+        if mode is not None:
+            frame = frame[tables.has_mode(frame["modes"], mode)]
+        value = value or "trips_per_h"
+    else:
+        frame, zones = table, None
+        if mode is not None and "mode" in frame.columns:
+            frame = frame[frame["mode"] == mode]
+        value = value or next((c for c in ("trips_per_h", "time_min", "cost") if c in frame.columns), None)
+    if class_id is not None:
+        frame = frame[frame["class_id"] == str(class_id)]
+    if value is None or value not in frame.columns:
+        raise ValueError(f"plot: '{value}' is not a column of this table; name the values to draw with `value`")
+    return frame, value, zones
+
+
+def od_matrix(table, value=None, mode=None, class_id=None, zones=None, ax=None, cmap="openmobinet_volume", path=None):
+    """An origin-destination matrix as a coloured grid, origins as rows and destinations as columns: the trips per
+    hour of a `Demand` (with `mode`, of its rows that name the mode), or `value` of a table with `origin` and
+    `destination`, such as a run's `skims` (by default `time_min`) or `modes` (by default `trips_per_h`), of its
+    rows of `mode` and `class_id` when given. Trips are added over a pair's rows, any other value is their mean
+    (the classes of a skim); a pair without a value is left blank. `zones` gives the order (default: the
+    network's for a Demand, else sorted)."""
+    frame, value, order = _matrix_frame(table, value, mode, class_id)
+    added = value in ("trips_per_h", "flow")
+    cells = frame.groupby(["origin", "destination"])[value].agg("sum" if added else "mean").unstack()
+    order = list(zones) if zones is not None else order or sorted(set(frame["origin"]) | set(frame["destination"]))
+    matrix = cells.reindex(index=order, columns=order)
+    matrix = matrix.fillna(0.0) if added else matrix
+    ax = _axes(ax, figsize=(8, 7))
+    import matplotlib as mpl
+
+    colors = mpl.colormaps[_colormap(cmap)] if isinstance(_colormap(cmap), str) else _colormap(cmap)
+    image = ax.imshow(np.ma.masked_invalid(matrix.to_numpy(dtype=float)), cmap=colors.with_extremes(bad=SURFACE), interpolation="nearest", aspect="equal")
+    step = max(1, int(np.ceil(len(order) / 50)))
+    ax.set_xticks(range(0, len(order), step), [order[i] for i in range(0, len(order), step)], rotation=90, fontsize=6)
+    ax.set_yticks(range(0, len(order), step), [order[i] for i in range(0, len(order), step)], fontsize=6)
+    ax.set_xlabel("destination zone")
+    ax.set_ylabel("origin zone")
+    label = QUANTITIES.get(value, value)
+    _colorbar(ax, image, label)
+    _style(ax)
+    of = " · ".join(str(x) for x in (mode, class_id) if x is not None)
+    _title(ax, f"{label}{' of ' + of if of else ''}" + (f", {float(np.nansum(matrix.to_numpy())):,.0f} in all" if added else ""))
+    return _saved(ax, path)
+
+
+def mode_shares(result, by=None, ax=None, path=None):
+    """The share of the trips per hour taken by each mode, from a run's `modes` table: one bar of all trips, or one
+    bar per value of `by` (a column of the modes table, such as `class_id` or `origin`), split by mode in the mode's
+    colour, each part labelled with its percentage and each bar with its trips per hour."""
+    modes = result.modes
+    if modes is None or len(modes) == 0:
+        raise ValueError("plot: the result has no modes table (it is made by omn.run)")
+    group = modes[by].astype(str) if by is not None else pd.Series("all trips", index=modes.index)
+    table = modes.assign(group=group).pivot_table(index="group", columns="mode", values="trips_per_h", aggfunc="sum", fill_value=0.0)
+    table = table[[mode for mode in MODES if mode in table.columns] + sorted(set(table.columns) - set(MODES))]
+    totals = table.sum(axis=1)
+    shares = table.div(totals.where(totals > 0, 1.0), axis=0) * 100.0
+    ax = _axes(ax, figsize=(8, 1.6 + 0.4 * len(shares)))
+    colors = _category_colors(list(shares.columns))
+    rows = np.arange(len(shares))[::-1]
+    left = np.zeros(len(shares))
+    for mode in shares.columns:
+        values = shares[mode].to_numpy()
+        ax.barh(rows, values, left=left, color=colors[mode], edgecolor=SURFACE, linewidth=0.8, label=mode, height=0.7)
+        for y, x, v in zip(rows, left, values):
+            if v >= 4.0:
+                ax.text(x + v / 2, y, f"{v:.1f}%", ha="center", va="center", fontsize=8, color=SURFACE if mode != "walk" else INK)
+        left += values
+    for y, total in zip(rows, totals):
+        ax.text(101, y, f"{total:,.0f} trips/h", va="center", fontsize=8, color=MUTED)
+    ax.set_yticks(rows, [str(name) for name in shares.index], fontsize=8)
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("share of the trips per hour (%)")
+    _style(ax)
+    _legend(ax, loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=len(shares.columns), frameon=False, fontsize=8)
+    _title(ax, "mode shares" + (f" by {by}" if by is not None else ""))
+    return _saved(ax, path)
+
+
+def _tree_rows(result, origin, destination, class_id):
+    """The pair's trips per mode (trips, the trip-weighted cost) and, per mode with routes, its routes (trips,
+    probability within the mode, time), the classes added unless `class_id` names one."""
+    modes = result.modes
+    mine = modes[(modes["origin"] == str(origin)) & (modes["destination"] == str(destination))]
+    if class_id is not None:
+        mine = mine[mine["class_id"] == str(class_id)]
+    if len(mine) == 0 or mine["trips_per_h"].sum() <= 0:
+        raise ValueError(f"plot: the run has no trips from zone {origin} to zone {destination}" + (f" of class {class_id}" if class_id is not None else ""))
+    by_mode = mine.assign(weighted=mine["trips_per_h"] * mine["cost"].where(np.isfinite(mine["cost"]), np.nan)).groupby("mode", sort=False).agg(trips=("trips_per_h", "sum"), weighted=("weighted", "sum"))
+    by_mode["cost"] = by_mode["weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)
+    by_mode = by_mode.reindex([m for m in MODES if m in by_mode.index] + sorted(set(by_mode.index) - set(MODES)))
+    routes, of_mode = getattr(result, "routes", None), {}
+    if routes is not None and len(routes) and "links" in routes.columns:
+        pair = routes[(routes["origin"] == str(origin)) & (routes["destination"] == str(destination))]
+        if class_id is not None:
+            pair = pair[pair["class_id"] == str(class_id)]
+        for mode, rows in pair.groupby("mode", sort=False):
+            grouped = rows.groupby("links", sort=False).agg(trips=("flow", "sum"), time=("time_min", "mean")).sort_values("trips", ascending=False)
+            grouped["probability"] = grouped["trips"] / max(grouped["trips"].sum(), 1e-12)
+            of_mode[mode] = grouped.reset_index(drop=True)
+    return by_mode, of_mode
+
+
+def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=None, path=None):
+    """The choice of one pair of zones as a tree: its trips per hour, split by mode (each mode's share of the trips
+    and its cost, the logsum plus its constant, from the `modes` table), then, for the modes with routes in the
+    `routes` table, by route (each route's probability within its mode and its time; the `max_routes` likeliest,
+    the others together). The classes are added (the cost a trip-weighted mean) unless `class_id` names one. A
+    branch is as thick as its trips."""
+    by_mode, of_mode = _tree_rows(result, origin, destination, class_id)
+    total = float(by_mode["trips"].sum())
+    leaves = {mode: min(len(of_mode.get(mode, [])), max_routes + 1) or 1 for mode in by_mode.index}
+    ax = _axes(ax, figsize=(9, max(3.0, 0.42 * sum(leaves.values()) + 1.0)))
+    colors = _category_colors(list(by_mode.index))
+    y, at = sum(leaves.values()), {}
+    box = {"boxstyle": "round,pad=0.3", "facecolor": SURFACE, "edgecolor": BASE, "linewidth": 0.8}
+
+    def branch(x0, y0, x1, y1, trips, color):
+        ax.plot([x0, x0 + 0.35, x1 - 0.35, x1], [y0, y1, y1, y1], color=color, linewidth=0.8 + 9.0 * trips / max(total, 1e-12), solid_capstyle="butt", zorder=1)
+
+    for mode, row in by_mode.iterrows():
+        routes = of_mode.get(mode)
+        tops = []
+        if routes is not None and len(routes):
+            shown = routes.head(max_routes)
+            rest = routes.iloc[max_routes:]
+            items = [(f"route {i + 1}: {r.probability:.1%} · {r.time:.1f} min", r.trips) for i, r in enumerate(shown.itertuples())]
+            if len(rest):
+                items.append((f"{len(rest)} other routes: {rest['probability'].sum():.1%}", float(rest["trips"].sum())))
+            for text, trips in items:
+                y -= 1
+                tops.append(y)
+                at[(mode, text)] = (y, trips)
+        else:
+            y -= 1
+            tops.append(None)
+        at[mode] = (np.mean([t for t in tops if t is not None]) if any(t is not None for t in tops) else y)
+    root = np.mean([at[mode] for mode in by_mode.index])
+    for mode, row in by_mode.iterrows():
+        branch(0.0, root, 1.5, at[mode], row["trips"], colors[mode])
+        cost = "" if not np.isfinite(row["cost"]) else f" · cost {row['cost']:.2f}"
+        ax.text(1.5, at[mode], f"{mode}: {row['trips'] / max(total, 1e-12):.1%}{cost}", ha="center", va="center", fontsize=8.5, color=INK, bbox={**box, "edgecolor": colors[mode]}, zorder=3)
+        for (key_mode, text), (leaf, trips) in [(k, v) for k, v in at.items() if isinstance(k, tuple) and k[0] == mode]:
+            branch(1.5, at[mode], 3.2, leaf, trips, colors[mode])
+            ax.text(3.2, leaf, text, ha="left", va="center", fontsize=8, color=INK2, bbox=box, zorder=3)
+    ax.text(0.0, root, f"{origin} → {destination}\n{total:,.1f} trips/h", ha="center", va="center", fontsize=9, color=INK, bbox={**box, "edgecolor": INK2}, zorder=3)
+    ax.set_xlim(-0.6, 5.4)
+    ax.set_ylim(y - 0.8, sum(leaves.values()) - 0.2)
+    ax.axis("off")
+    ax.figure.set_facecolor(SURFACE)
+    _title(ax, f"choice of zone {origin} to zone {destination}" + (f", class {class_id}" if class_id is not None else ", all classes") + ": modes by share and cost, routes by probability")
+    return _saved(ax, path)
+
+
+def run_convergence(result, axes=None, path=None):
+    """The convergence of `omn.run`, two panels side by side: the mode loop (the mode gap at each mode iteration,
+    and the car's relative gap at its end) and the car's relative gap over the iterations of its last equilibrium;
+    each stopping gap of the record as a dashed line. Returns the two axes."""
+    import matplotlib.pyplot as plt
+
+    if axes is None:
+        axes = plt.subplots(1, 2, figsize=(11, 4), facecolor=SURFACE)[1]
+    iterations, settings = result.iterations, result.record.get("settings", {})
+    loop, car = iterations[iterations["model"] == "modes"], iterations[iterations["model"] == "car"]
+    left, right = axes
+    marks = {"marker": "o", "markersize": 4, "markeredgecolor": SURFACE, "markeredgewidth": 0.8, "linewidth": 1.8}
+    left.plot(loop["iteration"], loop["gap"], color=KINDS[0], label="mode gap", **marks)
+    if "car_gap" in loop.columns and loop["car_gap"].notna().any():
+        left.plot(loop["iteration"], loop["car_gap"], color=MODES["car"], label="gap of cars at the end", **marks)
+    right.plot(car["iteration"], car["gap"], color=MODES["car"], label="gap of cars", linewidth=1.6)
+    for ax, line, words in ((left, settings.get("mode_gap"), "mode_gap"), (right, settings.get("car", {}).get("gap"), "gap of cars")):
+        if isinstance(line, (int, float)):
+            ax.axhline(line, color=INK, linewidth=0.9, linestyle="dashed", label=f"{words} asked, {line:g}")
+        ax.set_yscale("log")
+        ax.set_ylabel("gap (no unit)")
+        _style(ax, grid=True)
+        _legend(ax, fontsize=8)
+    import matplotlib as mpl
+
+    for ax, rows in ((left, loop), (right, car)):  # iterations are whole numbers, even when the loop stops after one
+        ax.set_xlim(0.5, max(len(rows), 1) + 0.5)
+        ax.xaxis.set_major_locator(mpl.ticker.MaxNLocator(integer=True, min_n_ticks=1))
+    left.set_xlabel("mode iteration")
+    right.set_xlabel("iteration of the last car equilibrium")
+    _title(left, "the mode loop")
+    _title(right, "the cars' user equilibrium")
+    return _saved(axes, path)

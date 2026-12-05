@@ -356,5 +356,6 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         modes=modes_table(rows, named, cost, flows),
         iterations=iterations,
     )
+    result.network, result.transit = network, transit
     result.record["seconds"] = time.perf_counter() - started
     return result

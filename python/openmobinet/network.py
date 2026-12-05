@@ -230,6 +230,21 @@ class Network:
         # The type `object` keeps counts as whole numbers beside lengths and capacities.
         return pd.DataFrame(rows, columns=["quantity", "mode", "value", "unit"], dtype=object)
 
+    def map(self, path, color=None, width=None, mode=None, transit=None, title=None, source=None):
+        """Write an interactive map of the network: one self-contained HTML page at `path` (opened from disk in a
+        browser; it loads nothing). Prints the page's address as a clickable link and returns its path.
+
+        The links are drawn by their road class; with `color` or `width` (a link column's name) each link of `mode`
+        (`car`, `bike`, `walk`; default all) is a ribbon coloured and as wide as its value, and the page lets any
+        column be chosen. Zones are outlines, centroids stars with their connectors (which can be hidden), zones on
+        network nodes squares; with `transit`, its lines (width: vehicles per hour). Pointing at a link or a zone
+        shows its row. `title` defaults to the file's name; `source` is a credit for the footer (for example
+        "© OpenStreetMap contributors").
+        """
+        from openmobinet import map as page
+
+        return page.write(path, self, transit=transit, mode=mode, color=color, width=width, title=title, source=source)
+
     def check(self, max_connector_m=500.0):
         """A table of the network's problems, one row each: `kind`, `id` (a zone, node or link), `mode`, `what`.
 

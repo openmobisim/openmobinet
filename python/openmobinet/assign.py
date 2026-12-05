@@ -457,6 +457,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
         iterations=iterations,
         routes=routes,
     )
+    result.network = network
     result.record["seconds"] = time.perf_counter() - started
     return result
 
