@@ -154,7 +154,8 @@ def shares(cost):
     best = np.min(cost, axis=1, initial=np.inf)
     usable = np.isfinite(cost)
     weight = np.zeros_like(cost)
-    weight[usable] = np.exp(-(cost - best[:, None])[usable])
+    row, _ = np.nonzero(usable)  # each usable cost against its row's best: no infinity is taken from another
+    weight[usable] = np.exp(-(cost[usable] - best[row]))
     total = weight.sum(axis=1)
     return np.divide(weight, total[:, None], out=np.zeros_like(weight), where=total[:, None] > 0)
 
@@ -245,6 +246,9 @@ def run(network, demand, classes=None, transit=None, **settings):
         if stop:
             break
     tables.warn(counts, "gap_not_reached", short, f"car equilibrium(s) stopped above the gap {by_mode['car']['gap']:g}")
+    if stop in ("mode_iterations", "max_seconds"):
+        limit = f"{loop['mode_iterations']} iterations" if stop == "mode_iterations" else f"{loop['max_seconds']:g} s"
+        tables.warn(counts, "gap_not_reached", [f"modes, at a mode gap of {iterations[-1]['gap']:.3g}"], f"mode loop stopped at {limit} above the mode gap {loop['mode_gap']:g}")
     results = {"car": car_result} if car_result is not None else {}
     for m, mode in enumerate(MODES[1:], start=1):
         if named[:, m].any():
@@ -309,7 +313,7 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         found = dict(results[mode].record["found"]["modes"][mode])
         for name in ("trips_inside_one_zone_per_h", "trips_without_route_per_h"):
             found.pop(name, None)
-        found["share"] = float(flows[:, m].sum() / trips.sum()) if trips.sum() > 0 else 0.0
+        found["share"] = float(flows[:, m].sum() / flows.sum()) if flows.sum() > 0 else 0.0  # of the trips assigned
         if mode == "car" and "stopped_by" in results[mode].record["found"]:
             found["gap"], found["stopped_by"] = results[mode].record["found"]["gap"], results[mode].record["found"]["stopped_by"]
         of_modes[mode] = found

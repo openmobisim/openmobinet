@@ -112,10 +112,117 @@ def test_the_steps_of_the_mode_loop_are_one_over_n_plus_one():
     assert loop[loop["model"] == "modes"]["step"].tolist()[:3] == pytest.approx([1 / 2, 1 / 3, 1 / 4], rel=1e-15)
 
 
+def hand_loop(iterations):
+    """The car shares and mode gaps of the loop worked out by hand on `car_or_bike`: s(n) = s(n - 1) + (T(s(n - 1))
+    - s(n - 1)) / (n + 1) from s0, and the gap 2 |s - T(s)| of each iteration."""
+    share, gaps = S0, []
+    for n in range(1, iterations + 1):
+        gaps.append(2.0 * abs(share - car_share_at(share)))
+        if n < iterations:
+            share += (car_share_at(share) - share) / (n + 1)
+    return share, gaps
+
+
+def test_the_loop_stops_at_the_first_mode_gap_at_or_below_mode_gap():
+    # The second gap by hand is about 0.034 and the third about 0.019: a mode_gap half-way stops at the third.
+    _, gaps = hand_loop(3)
+    found = car_or_bike(mode_gap=0.5 * (gaps[1] + gaps[2])).record["found"]
+    assert (found["iterations"], found["stopped_by"]) == (3, "mode_gap")
+
+
+def test_the_record_holds_the_last_mode_gap():
+    _, gaps = hand_loop(3)
+    assert car_or_bike(mode_iterations=3, mode_gap=0.0).record["found"]["mode_gap"] == pytest.approx(gaps[-1], rel=1e-9)
+
+
+def test_a_mode_loop_stopped_above_its_gap_is_counted():
+    assert car_or_bike(mode_iterations=1, mode_gap=0.0).record["warnings"]["gap_not_reached"] == 1
+
+
+def test_bike_is_assigned_the_last_mode_demands():
+    # After two mode iterations the car share is (s0 + T(s0)) / 2 (the first step, by hand); the bike link carries
+    # the rest of the 2 000 trips.
+    share, _ = hand_loop(2)
+    links = car_or_bike(mode_iterations=2, mode_gap=0.0).links
+    assert float(links[links["link_id"] == "bike"]["flow"].iloc[0]) == pytest.approx(2000.0 * (1.0 - share), rel=1e-9)
+
+
+@pytest.mark.parametrize("iterations", [2, 3])
+def test_every_rows_trips_are_kept_over_its_modes_as_the_loop_moves(iterations):
+    # A congested car link moves the shares at every iteration; three rows name different sets of modes.
+    network = network_of([car("car", 10.0, 1000.0), bike("bike", 3000.0)], walk=True)
+    rows = [("A", "B", "c", "car;bike;walk", 1500.0), ("A", "B", "c", "car;bike", 900.0), ("A", "B", "c", "car;walk", 300.0)]
+    result = run(network, rows, {**TENTH, "walk_min": 0.1}, mode_iterations=iterations, mode_gap=0.0)
+    kept = result.modes.groupby("modes")["trips_per_h"].sum()
+    assert kept.to_dict() == pytest.approx({"car;bike;walk": 1500.0, "car;bike": 900.0, "car;walk": 300.0}, rel=1e-12)
+
+
+# The record's car gap and each mode iteration's. Two car links of 10 and 12 min, 1 000 veh/h each, 2 000 cars by car
+# alone, one iteration of successive averages: the first loading puts every car on the 10 min link, 34 min at 2 000
+# veh/h; the least time is then the 12 min link's. Relative gap (2 000 * 34 - 2 000 * 12) / (2 000 * 34) = 22 / 34.
+def one_iteration_of_cars():
+    network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)])
+    return run(network, [("A", "B", "c", "car", 2000.0)], method="msa", max_iterations=1)
+
+
+def test_the_record_holds_the_cars_last_relative_gap():
+    assert one_iteration_of_cars().record["found"]["gap"] == pytest.approx(22.0 / 34.0, rel=1e-12)
+
+
+def test_the_mode_loops_row_holds_the_cars_last_relative_gap():
+    loop = one_iteration_of_cars().iterations
+    assert loop[loop["model"] == "modes"]["car_gap"].tolist() == pytest.approx([22.0 / 34.0], rel=1e-12)
+
+
+# A least-cost mode is costed by its cheapest routes at the final costs, not at free-flow costs. Zones A, B, C.
+# From A to B 3 000 cars by one link of 10 min and 1 000 veh/h: 10 * (1 + 0.15 * 3^4) = 131.5 min. From C to B
+# 10 cars: by A (1 + 10 = 11 min at free flow, 132.5 min at the final times) or by two direct links of 15 and
+# 16 min without a capacity. With two routes the final set is the two direct links: the car's cost is
+# -0.5 ln(exp(-1.5 / 0.5) + exp(-1.6 / 0.5)) = 1.5 - 0.5 ln(1 + exp(-0.2)). (At free-flow costs the set would be
+# by A and the 15 min link: about 1.5.)
+def test_a_least_cost_modes_routes_are_the_cheapest_at_the_final_costs():
+    points = {"A": 0.0, "B": 3000.0, "C": -500.0}
+    links = [car("ab", 10.0, 1000.0), car("ca", 1.0, up="C", down="A"), car("cb15", 15.0, up="C"), car("cb16", 16.0, up="C")]
+    nodes = pd.DataFrame({"node_id": list(points), "x_m": list(points.values()), "y_m": 0.0})
+    zones = pd.DataFrame({"zone_id": ["A", "B", "C"], "node_id": ["A", "B", "C"]})
+    network = omn.Network.from_tables(nodes, pd.DataFrame(links), zones)
+    rows = [("A", "B", "c", "car", 3000.0), ("C", "B", "c", "car", 10.0)]
+    modes = run(network, rows, {**TENTH, "car_ln_path_size": 0.0}, max_routes=2).modes
+    assert float(modes[modes["origin"] == "C"]["cost"].iloc[0]) == pytest.approx(1.5 - 0.5 * math.log(1.0 + math.exp(-0.2)), rel=1e-12)
+
+
+# Cars by logit routes in the loop: the stochastic equilibrium of two links side by side, 10 and 12 min, 1 000 veh/h
+# each, 1 500 cars. Link 1 carries x = 1 500 / (1 + exp((c1(x) - c2(1 500 - x)) / 0.5)), c = 0.1 t, found by
+# bisection; the car's cost is the logsum of the two routes at those times.
+def logit_cars_by_hand():
+    def cost(minutes, flow):
+        return 0.1 * bpr(minutes, flow, 1000.0)
+
+    low, high = 0.0, 1500.0
+    for _ in range(200):
+        x = 0.5 * (low + high)
+        target = 1500.0 / (1.0 + math.exp((cost(10.0, x) - cost(12.0, 1500.0 - x)) / 0.5))
+        low, high = (x, high) if x < target else (low, x)
+    x = 0.5 * (low + high)
+    return -0.5 * math.log(math.exp(-cost(10.0, x) / 0.5) + math.exp(-cost(12.0, 1500.0 - x) / 0.5))
+
+
+def test_cars_by_logit_routes_are_costed_by_the_logsum_at_their_equilibrium():
+    network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)])
+    result = run(network, [("A", "B", "c", "car", 1500.0)], {**TENTH, "car_ln_path_size": 0.0}, routes={"car": "logit"}, gap=1e-10, max_iterations=100000)
+    assert cost_of(result, "car") == pytest.approx(logit_cars_by_hand(), rel=1e-6)
+
+
 # Two modes with one route each, without congestion: the plain logit of their costs, car 1.0 and bike 1.2.
 def test_two_modes_of_one_route_each_share_by_the_plain_logit():
     network = network_of([car("car", 10.0), bike("bike", 3000.0)])
     assert share_of(run(network, [("A", "B", "c", "car;bike", 100.0)]), "car") == pytest.approx(1.0 / (1.0 + math.exp(-0.2)), rel=1e-12)
+
+
+def test_the_record_holds_each_modes_share_of_the_trips():
+    network = network_of([car("car", 10.0), bike("bike", 3000.0)])
+    found = run(network, [("A", "B", "c", "car;bike", 100.0)]).record["found"]
+    assert found["modes"]["car"]["share"] == pytest.approx(1.0 / (1.0 + math.exp(-0.2)), rel=1e-12)
 
 
 # The nested logit at closed form. Bike has two routes that share no link: 3 km direct (12 min, cost 1.2) and 3.5 km
@@ -210,6 +317,14 @@ def test_trips_inside_one_zone_go_to_no_mode_and_are_counted_once():
     assert result.record["found"]["trips_inside_one_zone_per_h"] == 50.0
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_a_row_that_no_mode_joins_is_counted_and_not_assigned():
+    # The links run from A to B only: from B to A neither car nor bike has a route.
+    network = network_of([car("car", 10.0), bike("bike", 3000.0)])
+    result = run(network, [("B", "A", "c", "car;bike", 40.0), ("A", "B", "c", "car;bike", 60.0)])
+    assert result.record["found"]["trips_without_route_per_h"] == 40.0
+
+
 def test_a_mode_no_line_serves_is_left_out_of_the_choice_and_counted():
     network = network_of([car("car", 10.0), bike("bike", 3000.0)])
     result = run(network, [("A", "B", "c", "car;bike;transit", 100.0)])
@@ -256,7 +371,8 @@ def test_a_run_is_the_same_at_one_and_at_eight_threads(dotnet):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", omn.TableWarning)
             result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, mode_iterations=3, threads=threads)
-        return {name: getattr(result, name) for name in ("links", "link_classes", "skims", "routes", "lines", "modes")}
+        tables = {name: getattr(result, name) for name in ("links", "link_classes", "skims", "routes", "lines", "modes")}
+        return tables | {"iterations": result.iterations.drop(columns="seconds")}
 
     one, eight = tables(1), tables(8)
     for name in one:
