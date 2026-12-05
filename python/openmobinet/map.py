@@ -494,7 +494,8 @@ def _journeys(result, transit, network, held, modes):
         elif mode == "transit" and "legs" in tabled.columns and tabled["legs"].notna().any():
             calls = _line_calls(transit)
             tabled = tabled[pd.MultiIndex.from_frame(tabled[["origin", "destination"]]).isin(held)]
-            found = tabled.assign(rides=[_rides_of_legs(legs, calls) for legs in tabled["legs"]], time_min=np.nan)
+            found = tabled.assign(rides=[_rides_of_legs(legs, calls) for legs in tabled["legs"]])
+            found["time_min"] = found["time_min"] if "time_min" in found.columns else np.nan  # missing in older results
             out.update(_transit_journeys(found, calls))
             notes[mode] = NOTES["transit logit"]
         else:

@@ -208,6 +208,19 @@ class StopGraph:
         self.stop_reached = np.concatenate([np.full(first_arc, -1), np.array(reached, dtype=int)]).astype(int)
         return np.array(arc_from, dtype=int), np.array(arc_to, dtype=int), np.array(kind, dtype=int), np.array(amount), np.array(headway_of)
 
+    def parts_of(self, wait_factor):
+        """The parts of a journey the skims give, as a value per arc, in the order of `transit.SKIM_PARTS`: the
+        minutes ridden, the minutes waited (`wait_factor` times the headway of the line boarded), the minutes
+        walked (the stops' gaps among them), and one transfer on each boarding after the first."""
+        boarding, later = np.isin(self.kind, (BOARD_FIRST, BOARD_AGAIN, CHANGE)), np.isin(self.kind, (BOARD_AGAIN, CHANGE))
+        walking = np.where(np.isin(self.kind, (ACCESS, EGRESS, TRANSFER)), self.amount, 0.0)
+        return [self.riding_minutes, np.where(boarding, wait_factor * self.headway, 0.0), walking, later.astype(float)]
+
+    def minutes_of(self, wait_factor):
+        """The minutes of every arc: ridden, waited for the line boarded, or walked."""
+        riding, waiting, walking, _ = self.parts_of(wait_factor)
+        return riding + waiting + walking
+
     def costs_of(self, classes, class_id, wait_factor):
         """A class's cost of every arc: each part of a journey times the class's coefficient for it. A boarding
         holds the fare and the wait for its own line, `wait_factor` times the headway."""
@@ -320,10 +333,26 @@ def load(network, transit, rows, classes, run):
     return graph, volume, expected, found
 
 
-def routes_table(graph, found):
-    """The result's `routes` table: one row per route of a pair and class, with its rides (`legs`), its riding
-    minutes, its cost (the mode's constant included), its path size, its probability and its flow."""
-    parts = []
+def expected_parts(graph, rows, found, wait_factor):
+    """Each demand row's expected parts of a journey (`transit.SKIM_PARTS`, one column each): the mean over its
+    pair's routes, each route's parts weighted by its probability; missing for a row without a route. `found` is
+    what `load` found for those rows."""
+    values = graph.parts_of(wait_factor)
+    out = np.full((len(rows), len(values)), np.nan)
+    for class_id, one in found.items():
+        routes, pairs = one["set"], one["pairs"]
+        mine = (rows["class_id"] == class_id).to_numpy()
+        at = pd.MultiIndex.from_frame(pairs[["origin", "destination"]]).get_indexer(pd.MultiIndex.from_frame(rows.loc[mine, ["origin", "destination"]]))
+        of_pair = np.column_stack([routes.expected(one["probability"], routes.sum(part)) for part in values])
+        out[mine] = of_pair[at]
+    return out
+
+
+def routes_table(graph, found, wait_factor):
+    """The result's `routes` table: one row per route of a pair and class, with its rides (`legs`), its minutes
+    ridden and its minutes in all (`time_min`: ridden, waited and walked), its cost (the mode's constant
+    included), its path size, its probability and its flow."""
+    parts, minutes = [], graph.minutes_of(wait_factor)
     for class_id, one in found.items():
         routes, pairs = one["set"], one["pairs"]
         parts.append(
@@ -336,6 +365,7 @@ def routes_table(graph, found):
                     "route": routes.number,
                     "legs": graph.legs_of(routes),
                     "in_vehicle_min": routes.length_m,  # the route set's lengths are riding minutes here
+                    "time_min": routes.sum(minutes),
                     "cost": one["cost"],
                     "path_size": routes.path_size,
                     "probability": one["probability"],
@@ -344,6 +374,6 @@ def routes_table(graph, found):
             )
         )
     kinds = {"origin": "str", "destination": "str", "class_id": "str", "mode": "str", "route": "int64", "legs": "str"}
-    kinds.update(dict.fromkeys(["in_vehicle_min", "cost", "path_size", "probability", "flow"], "float64"))
+    kinds.update(dict.fromkeys(["in_vehicle_min", "time_min", "cost", "path_size", "probability", "flow"], "float64"))
     empty = pd.DataFrame({name: pd.Series(dtype=kind) for name, kind in kinds.items()})
     return pd.concat(parts, ignore_index=True).astype(kinds) if parts else empty

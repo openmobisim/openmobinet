@@ -13,6 +13,11 @@
 //! One backward pass per destination finds u at every node; one forward pass then sends the
 //! flows: a plain node all on its best arc, a waiting node split over its attractive arcs in
 //! proportion to their frequencies.
+//!
+//! The expected value of any other quantity of a journey (a part of its cost: minutes in
+//! vehicles, minutes waited, transfers) follows the same rule along the strategy found, each
+//! with its own value per arc and per node: a second backward pass carries those `extras`
+//! through the same attractive sets, never deciding them anew.
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -69,6 +74,25 @@ struct Network<'a> {
     waiting: Vec<bool>,
 }
 
+/// The extras of a call, each a value per arc and a value per node, laid out arc by arc and node
+/// by node (the `count` values of arc a at a * count, those of node i at i * count).
+struct Extras {
+    count: usize,
+    arc: Vec<f64>,
+    node: Vec<f64>,
+}
+
+impl Extras {
+    /// The extras interleaved from one array per extra: per arc, and per node.
+    fn new(extras: &[&[f64]], extra_waits: &[&[f64]]) -> Self {
+        let interleave = |arrays: &[&[f64]]| -> Vec<f64> {
+            let n = arrays.first().map_or(0, |array| array.len());
+            (0..n).flat_map(|i| arrays.iter().map(move |array| array[i])).collect()
+        };
+        Self { count: extras.len(), arc: interleave(extras), node: interleave(extra_waits) }
+    }
+}
+
 /// The strategy to one destination and the memory it is found in, reused between destinations.
 struct Strategy {
     /// The expected cost from each node to the destination; infinite where there is no way.
@@ -87,10 +111,14 @@ struct Strategy {
     order: Vec<u32>,
     volume: Vec<f64>,
     heap: BinaryHeap<Event>,
+    /// The expected value of each extra from each node to the destination, node by node.
+    along: Vec<f64>,
+    /// A waiting node's sum of f * (extra on the arc + extra at its end), per extra.
+    sum: Vec<f64>,
 }
 
 impl Strategy {
-    fn new(n_nodes: usize, n_arcs: usize) -> Self {
+    fn new(n_nodes: usize, n_arcs: usize, n_extras: usize) -> Self {
         Self {
             cost: vec![f64::INFINITY; n_nodes],
             weighted: vec![0.0; n_nodes],
@@ -102,6 +130,8 @@ impl Strategy {
             order: Vec::with_capacity(n_nodes),
             volume: vec![0.0; n_nodes],
             heap: BinaryHeap::new(),
+            along: vec![f64::NAN; n_nodes * n_extras],
+            sum: vec![0.0; n_extras],
         }
     }
 
@@ -195,6 +225,48 @@ impl Strategy {
             }
         }
     }
+
+    /// The second backward pass: the expected value of each extra from every node to the
+    /// destination, along the strategy `find` found (its best arcs and attractive sets).
+    ///
+    /// At a plain node it is the extra on its best arc plus the extra at the arc's end; at a
+    /// waiting node, (the node's extra + sum of f * (extra on the arc + extra at its end)) / sum
+    /// of f over its attractive arcs, as its cost is. Nodes are taken in rising cost, so the end
+    /// of every arc of the strategy comes first. Not a number where the destination is not
+    /// reached; zero at the destination.
+    fn carry(&mut self, net: &Network, extras: &Extras) {
+        let k = extras.count;
+        if k == 0 {
+            return;
+        }
+        self.along.fill(f64::NAN);
+        let destination = self.order[0] as usize;
+        self.along[destination * k..(destination + 1) * k].fill(0.0);
+        for &node in self.order.iter().skip(1) {
+            let i = node as usize;
+            if net.waiting[i] {
+                self.sum.copy_from_slice(&extras.node[i * k..(i + 1) * k]);
+                for &arc in net.graph.out_arcs(node) {
+                    if self.attractive[arc as usize] {
+                        let f = net.frequency[arc as usize];
+                        let (a, j) = (arc as usize * k, net.graph.to(arc) as usize * k);
+                        for (p, sum) in self.sum.iter_mut().enumerate() {
+                            *sum += f * (extras.arc[a + p] + self.along[j + p]);
+                        }
+                    }
+                }
+                for (p, sum) in self.sum.iter().enumerate() {
+                    self.along[i * k + p] = sum / self.frequency[i];
+                }
+            } else {
+                let arc = self.best[i];
+                let (a, j) = (arc as usize * k, net.graph.to(arc) as usize * k);
+                for p in 0..k {
+                    self.along[i * k + p] = extras.arc[a + p] + self.along[j + p];
+                }
+            }
+        }
+    }
 }
 
 /// Refuses arrays of the wrong length or with values a strategy cannot be found on, and says
@@ -269,16 +341,32 @@ pub fn strategies(
     od_flow: &[f64],
     threads: usize,
 ) -> Result<(Vec<f64>, Vec<f64>)> {
-    let waiting = check(graph, arc_cost, arc_frequency, node_wait)?;
-    if od_origin.len() != od_destination.len() || od_origin.len() != od_flow.len() {
+    let (arc_volume, expected_cost, _) = strategies_with_extras(
+        graph,
+        arc_cost,
+        arc_frequency,
+        node_wait,
+        od_origin,
+        od_destination,
+        od_flow,
+        &[],
+        &[],
+        threads,
+    )?;
+    Ok((arc_volume, expected_cost))
+}
+
+/// Refuses pairs of different lengths, of a node the graph lacks, or with a flow out of range.
+fn check_pairs(graph: &Graph, origin: &[u32], destination: &[u32], flow: &[f64]) -> Result<()> {
+    if origin.len() != destination.len() || origin.len() != flow.len() {
         return Err(Error::new(format!(
             "od_origin, od_destination and od_flow have {}, {} and {} rows",
-            od_origin.len(),
-            od_destination.len(),
-            od_flow.len()
+            origin.len(),
+            destination.len(),
+            flow.len()
         )));
     }
-    for (name, nodes) in [("od_origin", od_origin), ("od_destination", od_destination)] {
+    for (name, nodes) in [("od_origin", origin), ("od_destination", destination)] {
         if let Some(row) = nodes.iter().position(|&node| node as usize >= graph.n_nodes()) {
             return Err(Error::new(format!(
                 "{name}[{row}] is node {}, and there are {} nodes",
@@ -287,13 +375,68 @@ pub fn strategies(
             )));
         }
     }
-    if let Some(row) = od_flow.iter().position(|flow| !flow.is_finite() || *flow < 0.0) {
+    if let Some(row) = flow.iter().position(|flow| !flow.is_finite() || *flow < 0.0) {
+        return Err(Error::new(format!("od_flow[{row}] is {}: a flow is zero or more", flow[row])));
+    }
+    Ok(())
+}
+
+/// Refuses extras of the wrong number or length: for each, one value per arc and one per node.
+fn check_extras(graph: &Graph, extras: &[&[f64]], extra_waits: &[&[f64]]) -> Result<()> {
+    if extras.len() != extra_waits.len() {
         return Err(Error::new(format!(
-            "od_flow[{row}] is {}: a flow is zero or more",
-            od_flow[row]
+            "{} extras and {} extra_waits: one of each per extra",
+            extras.len(),
+            extra_waits.len()
         )));
     }
+    let sizes = [
+        ("extras", extras, graph.n_arcs(), "arcs"),
+        ("extra_waits", extra_waits, graph.n_nodes(), "nodes"),
+    ];
+    for (name, arrays, n, of) in sizes {
+        if let Some(extra) = arrays.iter().position(|array| array.len() != n) {
+            let values = arrays[extra].len();
+            return Err(Error::new(format!("{name}[{extra}] has {values} values for {n} {of}")));
+        }
+    }
+    Ok(())
+}
+
+/// What [`strategies_with_extras`] returns: the volume on every arc, each pair's expected cost, and
+/// for each extra its expected value per pair.
+pub type WithExtras = (Vec<f64>, Vec<f64>, Vec<Vec<f64>>);
+
+/// As [`strategies`], and also each pair's expected value of every extra along its strategy.
+///
+/// An extra is a quantity of a journey other than its cost, given by a value on each arc (in
+/// `extras`) and a value at each node (in `extra_waits`), the latter taken at a waiting node as
+/// its waiting constant is: divided by the sum of the frequencies of its attractive arcs.
+/// Its expected value follows the cost's rule along the strategy found for the cost (the same
+/// best arcs and attractive sets). Returns one array per extra, a value per pair: not a number
+/// for a pair without a way, zero for a pair from a node to itself.
+///
+/// # Errors
+/// As [`strategies`], and when the extras are not one array per arc and one per node each.
+#[allow(clippy::too_many_arguments)]
+pub fn strategies_with_extras(
+    graph: &Graph,
+    arc_cost: &[f64],
+    arc_frequency: &[f64],
+    node_wait: &[f64],
+    od_origin: &[u32],
+    od_destination: &[u32],
+    od_flow: &[f64],
+    extras: &[&[f64]],
+    extra_waits: &[&[f64]],
+    threads: usize,
+) -> Result<WithExtras> {
+    let waiting = check(graph, arc_cost, arc_frequency, node_wait)?;
+    check_pairs(graph, od_origin, od_destination, od_flow)?;
+    check_extras(graph, extras, extra_waits)?;
     let net = Network { graph, cost: arc_cost, frequency: arc_frequency, wait: node_wait, waiting };
+    let extras = Extras::new(extras, extra_waits);
+    let k = extras.count;
     // The pairs grouped by their destination, the destinations in index order.
     let mut rows: Vec<usize> = (0..od_origin.len()).collect();
     rows.sort_by_key(|&row| od_destination[row]);
@@ -305,35 +448,43 @@ pub fn strategies(
         }
     }
     let blocks = map_blocks(threads, &groups, BLOCK, |block| {
-        let mut strategy = Strategy::new(graph.n_nodes(), graph.n_arcs());
+        let mut strategy = Strategy::new(graph.n_nodes(), graph.n_arcs(), k);
         let mut block_volume = vec![0.0; graph.n_arcs()];
-        let mut block_cost = Vec::new();
+        let (mut block_cost, mut block_extras) = (Vec::new(), Vec::new());
         for (destination, rows) in block {
             strategy.find(&net, *destination);
             let flows: Vec<(u32, f64)> =
                 rows.iter().map(|&row| (od_origin[row], od_flow[row])).collect();
             strategy.send(&net, &flows, &mut block_volume);
-            block_cost
-                .extend(rows.iter().map(|&row| (row, strategy.cost[od_origin[row] as usize])));
+            strategy.carry(&net, &extras);
+            for &row in rows {
+                let origin = od_origin[row] as usize;
+                block_cost.push((row, strategy.cost[origin]));
+                block_extras.extend_from_slice(&strategy.along[origin * k..(origin + 1) * k]);
+            }
         }
-        (block_volume, block_cost)
+        (block_volume, block_cost, block_extras)
     })?;
     let mut arc_volume = vec![0.0; graph.n_arcs()];
     let mut expected_cost = vec![f64::INFINITY; od_origin.len()];
-    for (block_volume, block_cost) in blocks {
+    let mut expected_extras = vec![vec![f64::NAN; od_origin.len()]; k];
+    for (block_volume, block_cost, block_extras) in blocks {
         for (total, volume) in arc_volume.iter_mut().zip(&block_volume) {
             *total += volume;
         }
-        for (row, cost) in block_cost {
+        for (entry, (row, cost)) in block_cost.into_iter().enumerate() {
             expected_cost[row] = cost;
+            for (p, expected) in expected_extras.iter_mut().enumerate() {
+                expected[row] = block_extras[entry * k + p];
+            }
         }
     }
-    Ok((arc_volume, expected_cost))
+    Ok((arc_volume, expected_cost, expected_extras))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::strategies;
+    use super::{strategies, strategies_with_extras};
     use crate::graph::Graph;
 
     const NONE: f64 = f64::INFINITY;
@@ -498,5 +649,152 @@ mod tests {
         let one = run(1);
         assert!(one.0.iter().any(|&bits| bits != 0));
         assert!(one == run(2) && one == run(8));
+    }
+
+    /// The expected riding minutes, minutes waited and boardings of the travellers from
+    /// `origins` to `destinations` on the paper's network: three extras, the riding time on each
+    /// riding arc, a waiting constant of 0.5 at each stop, and 1 on each boarding arc.
+    fn papers_extras(origins: &[u32], destinations: &[u32], threads: usize) -> Vec<Vec<f64>> {
+        let (graph, cost, frequency, wait) = paper();
+        let riding: Vec<f64> =
+            (0..18).map(|arc| if (6..12).contains(&arc) { cost[arc] } else { 0.0 }).collect();
+        let boarding: Vec<f64> = (0..18).map(|arc| if arc < 6 { 1.0 } else { 0.0 }).collect();
+        let (no_arc, no_node) = (vec![0.0; 18], vec![0.0; 14]);
+        let flows = vec![1.0; origins.len()];
+        let arcs: [&[f64]; 3] = [&riding, &no_arc, &boarding];
+        let nodes: [&[f64]; 3] = [&no_node, &wait, &no_node];
+        let found = strategies_with_extras(
+            &graph,
+            &cost,
+            &frequency,
+            &wait,
+            origins,
+            destinations,
+            &flows,
+            &arcs,
+            &nodes,
+            threads,
+        );
+        found.unwrap().2
+    }
+
+    #[test]
+    fn the_papers_expected_minutes_riding_and_waiting_and_boardings_by_hand() {
+        // From O: a wait for lines 1 and 2 of half their combined headway, 6 min: 3 min. Half
+        // ride line 1, 25 min; half ride line 2 to Y, 7 + 6 min, and wait there for lines 3 and 4
+        // (a combined frequency of 1 / 30 + 1 / 6 = 1 / 5 per min: 2.5 min), a sixth of them then
+        // riding line 3 for 4 min and five sixths line 4 for 10 min: 9 min from Y. Riding:
+        // 0.5 * 25 + 0.5 * (13 + 9) = 23.5; waiting: 3 + 0.5 * 2.5 = 4.25 (with the riding,
+        // 27.75); boardings: 1 + 0.5. From Y: 9, 2.5, 1. On line 2 at X: 6 + 9 = 15, 2.5, 1.
+        let extras = papers_extras(&[0, 2, 7], &[3, 3, 3], 1);
+        let expected = [[23.5, 9.0, 15.0], [4.25, 2.5, 2.5], [1.5, 1.0, 1.0]];
+        for (found, expected) in extras.iter().zip(expected) {
+            for (found, expected) in found.iter().zip(expected) {
+                assert!(near(*found, expected), "{extras:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_extra_is_not_a_number_without_a_way_and_zero_at_the_destination() {
+        // From D back to O there is no line; from O to O there is nothing to do.
+        let extras = papers_extras(&[3, 0], &[0, 0], 1);
+        for extra in &extras {
+            assert!(extra[0].is_nan() && extra[1] == 0.0, "{extras:?}");
+        }
+    }
+
+    /// The two lines of `two_lines` with one extra, the riding minutes: the expected riding
+    /// minutes of the travellers from stop 0 to stop 1.
+    fn two_lines_riding(slow: f64) -> f64 {
+        let graph =
+            Graph::new(6, vec![0, 0, 2, 4, 3, 5], vec![2, 4, 3, 5, 1, 1], vec![true; 6]).unwrap();
+        let cost = [0.0, 0.0, 10.0, slow, 0.0, 0.0];
+        let frequency = [1.0 / 20.0, 1.0 / 10.0, NONE, NONE, NONE, NONE];
+        let wait = [0.5, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let (riding, no_node): ([f64; 6], [f64; 6]) = (cost, [0.0; 6]);
+        let found = strategies_with_extras(
+            &graph,
+            &cost,
+            &frequency,
+            &wait,
+            &[0],
+            &[1],
+            &[60.0],
+            &[&riding],
+            &[&no_node],
+            1,
+        );
+        found.unwrap().2[0][0]
+    }
+
+    #[test]
+    fn an_extra_is_carried_over_the_attractive_lines_of_the_cost_and_no_others() {
+        // A slow line of 16 min is attractive: (10 / 20 + 16 / 10) / (3 / 20) = 14 riding minutes.
+        // One of 25 min is not, though its riding minutes would lower the extra: 10 min.
+        assert!(near(two_lines_riding(16.0), 14.0), "{}", two_lines_riding(16.0));
+        assert!(near(two_lines_riding(25.0), 10.0), "{}", two_lines_riding(25.0));
+    }
+
+    #[test]
+    fn extras_change_neither_the_volumes_nor_the_costs() {
+        let (graph, cost, frequency, wait) = paper();
+        let (origins, destinations, flows) = ([0, 2, 7, 1], [3, 3, 3, 2], [1.0, 2.0, 3.0, 4.0]);
+        let plain =
+            strategies(&graph, &cost, &frequency, &wait, &origins, &destinations, &flows, 1)
+                .unwrap();
+        let (no_arc, no_node) = (vec![1.0; 18], vec![1.0; 14]);
+        let with = strategies_with_extras(
+            &graph,
+            &cost,
+            &frequency,
+            &wait,
+            &origins,
+            &destinations,
+            &flows,
+            &[&no_arc],
+            &[&no_node],
+            1,
+        )
+        .unwrap();
+        assert!(plain.0 == with.0 && plain.1 == with.1);
+    }
+
+    #[test]
+    fn extras_of_the_wrong_number_or_length_are_refused() {
+        let (graph, cost, frequency, wait) = paper();
+        let (arcs, nodes) = (vec![0.0; 18], vec![0.0; 14]);
+        let run = |arc_extras: &[&[f64]], node_extras: &[&[f64]]| {
+            strategies_with_extras(
+                &graph,
+                &cost,
+                &frequency,
+                &wait,
+                &[0],
+                &[3],
+                &[1.0],
+                arc_extras,
+                node_extras,
+                1,
+            )
+        };
+        assert!(run(&[&arcs], &[&nodes]).is_ok());
+        assert!(run(&[&arcs], &[]).is_err());
+        assert!(run(&[&arcs[..17]], &[&nodes]).is_err());
+        assert!(run(&[&arcs], &[&nodes[..13]]).is_err());
+    }
+
+    #[test]
+    fn the_extras_are_the_same_at_1_2_and_8_threads() {
+        // Every node of the paper's network to every node: 14 destinations, two blocks of 8.
+        let origins: Vec<u32> = (0..196).map(|i| i % 14).collect();
+        let destinations: Vec<u32> = (0..196).map(|i| i / 14).collect();
+        let bits = |threads| {
+            let extras = papers_extras(&origins, &destinations, threads);
+            extras.iter().flatten().map(|v| v.to_bits()).collect::<Vec<u64>>()
+        };
+        let one = bits(1);
+        assert!(one.iter().any(|&b| b != 0 && b != f64::NAN.to_bits()));
+        assert!(one == bits(2) && one == bits(8));
     }
 }

@@ -22,7 +22,6 @@ import numpy as np
 import pandas as pd
 
 from openmobinet import transit_routes
-from openmobinet.transit_routes import ACCESS, BOARD_AGAIN, BOARD_FIRST, CHANGE, EGRESS, RIDE, TRANSFER
 
 #: The seed of the marks that tell whether a pair's route has changed from one load to the next: two random 64-bit
 #: numbers per link, summed along the route. Fixed, so that every run finds the routes in the same order.
@@ -183,9 +182,7 @@ class TransitChoice:
         `time_min` (walks, waits of `wait_factor` times the headway, and rides), `cost`, `probability`, `flow`."""
         rows = wanted(self.rows, origins, destinations)
         graph, _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, {**self.run, "routes": "logit"})
-        walk_or_ride = np.isin(graph.kind, (ACCESS, EGRESS, TRANSFER, RIDE))
-        boarding = np.isin(graph.kind, (BOARD_FIRST, BOARD_AGAIN, CHANGE))
-        minutes = np.where(walk_or_ride, graph.amount, 0.0) + np.where(boarding, self.run["wait_factor"] * graph.headway, 0.0)
+        minutes = graph.minutes_of(self.run["wait_factor"])
         parts = []
         for class_id, one in found.items():
             routes, pairs = one["set"], one["pairs"]
