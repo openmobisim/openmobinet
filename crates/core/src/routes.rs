@@ -346,11 +346,15 @@ impl Pair<'_> {
         {
             return Vec::new();
         }
-        let most = self.k.saturating_mul(self.graph.n_arcs());
-        match self.search(None, false, f64::INFINITY, most) {
+        match self.search(None, false, f64::INFINITY, self.most()) {
             Some(found) => found,
             None => self.bounded(without),
         }
+    }
+
+    /// The most ways a search by node alone could make: `k` for every arc of the graph.
+    fn most(&self) -> usize {
+        self.k.saturating_mul(self.graph.n_arcs())
     }
 
     /// The routes of the plain search, found with the costs to go without each group reached
@@ -368,10 +372,13 @@ impl Pair<'_> {
     /// search proper end with fewer than `k` routes under a limit (the first search's k-th cost
     /// was below the plain search's, which a graph of stops does not do), it is run again
     /// without a limit.
+    ///
+    /// The first search only saves work, so it is given up like the plain one when it makes more
+    /// ways than `most`: the sharper costs do not hold this pair's ways back, and the search
+    /// proper then runs once, without a limit.
     fn bounded(&self, without: &mut Without) -> Vec<(f64, Vec<u32>)> {
-        let first = self.search(Some(without), true, f64::INFINITY, usize::MAX).unwrap_or_default();
-        let limit = match first.last() {
-            Some((cost, _)) if first.len() == self.k => cost * (1.0 + ROUNDING),
+        let limit = match self.search(Some(without), true, f64::INFINITY, self.most()) {
+            Some(first) if first.len() == self.k => first[self.k - 1].0 * (1.0 + ROUNDING),
             _ => f64::INFINITY,
         };
         let found = self.search(Some(without), false, limit, usize::MAX).unwrap_or_default();
@@ -857,9 +864,10 @@ mod tests {
 
     // The search with bounds by group. A mesh: nodes 0 to n - 1, an arc from each to every other
     // (cost 1) that reaches the group of the node it leads to. The origin is node n, with one arc
-    // to node 0 (cost 1) that reaches group 0; the destination is node n + 1, entered by `exits`
-    // (from, cost, group). The ways through the mesh are as many as the orders of its nodes.
-    fn mesh(n: u32, exits: &[(u32, f64, u32)]) -> (Graph, Vec<f64>, Vec<u32>) {
+    // to node 0 (cost 1) that reaches group 0; the destinations are the nodes from n + 1 on,
+    // entered by `exits` (from, to, cost, group). The ways through the mesh are as many as the
+    // orders of its nodes.
+    fn mesh(n: u32, exits: &[(u32, u32, f64, u32)]) -> (Graph, Vec<f64>, Vec<u32>) {
         let (mut from, mut to, mut cost, mut group) = (vec![n], vec![0], vec![1.0], vec![0]);
         for a in 0..n {
             for b in (0..n).filter(|&b| b != a) {
@@ -869,14 +877,14 @@ mod tests {
                 group.push(b);
             }
         }
-        for &(node, its_cost, its_group) in exits {
+        for &(node, destination, its_cost, its_group) in exits {
             from.push(node);
-            to.push(n + 1);
+            to.push(destination);
             cost.push(its_cost);
             group.push(its_group);
         }
-        let graph = Graph::new(n as usize + 2, from, to, vec![true; n as usize + 2]).unwrap();
-        (graph, cost, group)
+        let n_nodes = exits.iter().map(|exit| exit.1).max().unwrap() as usize + 1;
+        (Graph::new(n_nodes, from, to, vec![true; n_nodes]).unwrap(), cost, group)
     }
 
     #[test]
@@ -884,7 +892,7 @@ mod tests {
         // Every arc into the destination reaches group 0, which every way reaches by its first
         // arc: no route. The plain search makes more ways than 3 for each of the 256 arcs (the
         // ways at a node differ by the nodes passed), so the pair is searched with the bounds.
-        let exits: Vec<(u32, f64, u32)> = (1..16).map(|node| (node, 1.0, 0)).collect();
+        let exits: Vec<(u32, u32, f64, u32)> = (1..16).map(|node| (node, 17, 1.0, 0)).collect();
         let (graph, cost, group) = mesh(16, &exits);
         let routes = distinct_routes(&graph, &cost, &group, &[16], &[17], 3, 1).unwrap();
         assert_eq!(routes.routes_per_pair, [0]);
@@ -897,9 +905,23 @@ mod tests {
         // by one more node of the mesh in between, 103. Every way through the mesh is within 1 of
         // the destination by the arc from node 0, so the plain bound holds none of them back and
         // the pair is searched with the bounds.
-        let (graph, cost, group) = mesh(16, &[(0, 0.0, 0), (1, 100.0, NO_GROUP)]);
+        let (graph, cost, group) = mesh(16, &[(0, 17, 0.0, 0), (1, 17, 100.0, NO_GROUP)]);
         let routes = distinct_routes(&graph, &cost, &group, &[16], &[17], 3, 1).unwrap();
         assert_eq!(routes.cost, [102.0, 103.0, 103.0]);
+    }
+
+    #[test]
+    fn the_costs_to_go_without_a_group_are_those_of_each_pairs_own_destination() {
+        // Two destinations in one call, both searched with the bounds. Each is entered from node 0
+        // for nothing by an arc that reaches group 0 again (no route): node 17 also from node 1
+        // for 100, node 18 from node 2 for 50. By hand, as above: 1 + 1 + 100 and one node more
+        // in between; 1 + 1 + 50 and one node more. The trees of the first destination say that
+        // only node 1 leads on, which is wrong for the second.
+        let exits =
+            [(0, 17, 0.0, 0), (1, 17, 100.0, NO_GROUP), (0, 18, 0.0, 0), (2, 18, 50.0, NO_GROUP)];
+        let (graph, cost, group) = mesh(16, &exits);
+        let routes = distinct_routes(&graph, &cost, &group, &[16, 16], &[17, 18], 3, 1).unwrap();
+        assert_eq!(routes.cost, [102.0, 103.0, 103.0, 52.0, 53.0, 53.0]);
     }
 
     /// A graph of 5 to 8 nodes and 10 to 25 arcs with costs of 1 to 6, from the numbers of `seed`.
@@ -1014,5 +1036,32 @@ mod tests {
         let pair = Pair { graph: &graph, cost, arc_group, to_go, origin: 0, destination: 3, k: 3 };
         let found = pair.search(Some(&mut Without::new()), false, 6.0, usize::MAX).unwrap();
         assert_eq!(found.iter().map(|route| route.0).collect::<Vec<f64>>(), [4.0, 5.0]);
+    }
+
+    #[test]
+    fn the_search_with_bounds_goes_on_without_a_limit_when_the_limit_left_it_short() {
+        // Nodes 0 to 4, from 0 to 1, three routes asked. Arcs (cost, group): 0: 3->2 (1), 1: 0->2
+        // (0, group 1), 2: 2->3 (2), 3: 0->4 (1), 4: 0->3 (0, group 1), 5: 4->2 (1, group 1),
+        // 6: 4->2 (2), 7: 3->4 (0), 8: 3->1 (1, group 0). The four routes by hand: arcs 4, 8 cost
+        // 1; arcs 1, 2, 8 cost 3; arcs 3, 5, 2, 8 cost 5; arcs 3, 6, 2, 8 cost 6. So three routes
+        // are found, the first two at 1 and 3.
+        //
+        // The third cost is not asserted. This graph is not one of stops: of the ways at node 2
+        // that have reached group 1, one has passed node 3 and cannot go on, and under the count
+        // it shuts out the way by arcs 3, 5. The plain search therefore gives 6 for the third
+        // route where 5 is right, as the head of this file says it can on such a graph. The search
+        // ordered by the sharper costs finds 5, so the search under that limit ends with two
+        // routes, and the third comes only from the search without a limit.
+        let from = vec![3, 0, 2, 0, 0, 4, 4, 3, 3];
+        let to = vec![2, 2, 3, 4, 3, 2, 2, 4, 1];
+        let cost = [1.0, 0.0, 2.0, 1.0, 0.0, 1.0, 2.0, 0.0, 1.0];
+        let group = [NO_GROUP, 1, NO_GROUP, NO_GROUP, 1, 1, NO_GROUP, NO_GROUP, 0];
+        let graph = Graph::new(5, from, to, vec![true; 5]).unwrap();
+        let to_go = to_go(&graph, &cost, 1);
+        let (cost, arc_group, to_go) = (&cost[..], &group[..], &to_go[..]);
+        let pair = Pair { graph: &graph, cost, arc_group, to_go, origin: 0, destination: 1, k: 3 };
+        let found: Vec<f64> =
+            pair.bounded(&mut Without::new()).into_iter().map(|route| route.0).collect();
+        assert_eq!((found.len(), &found[..2]), (3, &[1.0, 3.0][..]));
     }
 }
