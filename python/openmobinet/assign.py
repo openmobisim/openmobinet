@@ -25,7 +25,7 @@ from openmobinet.skim import pairs_table, zone_costs
 DEFAULTS = {
     "routes": None,
     "congestion": None,
-    "method": "frank_wolfe",
+    "method": "biconjugate_frank_wolfe",
     "objective": "user",
     "bpr_alpha": 0.15,
     "bpr_beta": 4.0,
@@ -34,7 +34,7 @@ DEFAULTS = {
     "max_seconds": 3600.0,
     "nest_scale": 0.5,
     "max_routes": 6,
-    "step_exponent": 1.0,
+    "step_exponent": 0.75,
     "threads": 0,
 }
 #: The words a setting may take.
@@ -55,15 +55,16 @@ def settings_of(mode, given):
     """The settings of a run for `mode`: those given, the others at their defaults.
 
     `routes` is `least_cost` or `logit` (default: car and walk least cost, bike logit). `congestion` is true by
-    default for cars; bike and walk times never depend on flow. Under congestion: `method` is `frank_wolfe` (the
-    best step on the line towards the all-or-nothing flows), `biconjugate_frank_wolfe` (the best step towards a
-    mix of them and the two points before, which needs fewer iterations) or `msa` (successive averages); `objective` is `user` (the user equilibrium) or `system`
+    default for cars; bike and walk times never depend on flow. Under congestion: `method` is
+    `biconjugate_frank_wolfe` (the default: the best step towards a mix of the all-or-nothing flows and the two
+    points before, which needs fewer iterations), `frank_wolfe` (the best step on the line towards the
+    all-or-nothing flows) or `msa` (successive averages); `objective` is `user` (the user equilibrium) or `system`
     (the system optimum); `bpr_alpha` and `bpr_beta` are the delay function's parameters on links without their
     own; the run stops at the relative gap `gap` or after `max_iterations`. Under logit routes: `max_routes` is
     the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often written theta), and with
-    congestion the route flows move by 1 / (n + 1) ** `step_exponent` until their residual is `gap` (1 is the
-    method of successive averages; a smaller exponent takes larger steps; above 1 the steps die out before the
-    equilibrium is reached). `threads` is
+    congestion the route flows move by 1 / (n + 1) ** `step_exponent` until their residual is `gap` (0.75 by
+    default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1 the steps
+    die out before the equilibrium is reached). `threads` is
     0 for one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
@@ -237,7 +238,8 @@ def relative_gap(cost_of_flows, cost_of_least):
 
 def equilibrium(network, classes, graph, rows, run, watch=None):
     """The user equilibrium of cars (`objective = "user"`) or their system optimum (`"system"`), by successive
-    averages (`method = "msa"`) or by Frank and Wolfe's method (`"frank_wolfe"`).
+    averages (`method = "msa"`), by Frank and Wolfe's method (`"frank_wolfe"`) or by its biconjugate form
+    (`"biconjugate_frank_wolfe"`, the default).
 
     Each class c has its own flow x_c on every link. The links' times depend on the flow of all classes in car
     equivalents, X = sum of car_equivalent_c * x_c. A class chooses its routes on its cost in minutes,

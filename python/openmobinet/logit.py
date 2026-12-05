@@ -9,8 +9,9 @@ c_r the route's cost at the current link times, mu the `nest_scale` (1 / mu is o
 route's path size by length (Ben-Akiva and Bierlaire 1999) and b the class's coefficient `<mode>_ln_path_size`:
 -1 gives the path-size logit, in which routes that share links count for less; 0 the plain logit.
 
-Without congestion that is one loading. With congestion (cars) the route flows are found by successive averages:
-the stochastic user equilibrium, in which no traveller can lower the cost they perceive.
+Without congestion that is one loading. With congestion (cars) the route flows move step by step towards their
+target, by 1 / (n + 1) to the power `step_exponent` (0.75 by default; 1 is successive averages), to the
+stochastic user equilibrium, in which no traveller can lower the cost they perceive.
 """
 
 import time
@@ -145,7 +146,7 @@ def logit_assignment(network, classes, graph, rows, run, watch=None):
             target = demand * P at the routes' costs at those times
             residual = sum |f - target| / sum demand                 over the routes of all classes
             stop when residual <= `gap` or n = `max_iterations`
-            f = f + (target - f) / (n + 1) ** `step_exponent`       successive averages
+            f = f + (target - f) / (n + 1) ** `step_exponent`       successive averages at an exponent of 1
 
     Returns per class its route set, its pairs (a table: zones, nodes, trips), its route flows, probabilities
     and each pair's logsum; the links' times; the rows of the `iterations` table. `watch(n, flows, numbers)` is called at every iteration with the route flows per class

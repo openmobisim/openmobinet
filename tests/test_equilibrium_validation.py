@@ -73,7 +73,7 @@ def test_braess_with_the_bridge_costs_1200_thirteenths():
 # So these tests have two tiers: nearer after 10 000 iterations than after 100, and near enough.
 @pytest.fixture(scope="module")
 def system_optimum():
-    return {n: braess(objective="system", gap=0.0, max_iterations=n) for n in (100, 10_000)}
+    return {n: braess(objective="system", method="frank_wolfe", gap=0.0, max_iterations=n) for n in (100, 10_000)}
 
 
 def test_the_system_optimum_of_braess_empties_the_bridge_with_more_iterations(system_optimum):
