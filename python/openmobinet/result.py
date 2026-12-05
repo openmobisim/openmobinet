@@ -72,6 +72,22 @@ class Result:
         # The type `object` keeps counts as whole numbers and words beside real numbers.
         return pd.DataFrame(rows, columns=["quantity", "mode", "value", "unit"], dtype=object)
 
+    def map(self, path, network, transit=None, mode=None, color=None, width=None, title=None, source=None, max_pairs=2000):
+        """Write an interactive map of the result on `network` (the network it was run on; after `Result.open`,
+        that network again): one self-contained HTML page at `path`. Prints the page's address as a clickable link
+        and returns its path.
+
+        On the page a mode is chosen (default the first of car, bike, walk in the `links` table) and its links are
+        ribbons by flow, volume over capacity, time or any link column (default: cars by volume over capacity,
+        width by flow); `mode`, `color` and `width` set what it opens on. With `transit` (the run's), its lines
+        with their riders per hour (the `lines` table). Zones, centroids and connectors can be hidden; pointing at
+        a link or a zone shows its row. The `max_pairs` busiest pairs of zones are held with their trips per
+        mode and, for the modes with a `routes` table, their routes drawn on the map.
+        """
+        from openmobinet import map as page
+
+        return page.write(path, network, transit=transit, result=self, mode=mode, color=color, width=width, title=title, source=source, max_pairs=max_pairs)
+
     def save(self, folder):
         """Write each table as `<name>.parquet` and the record as `run_record.toml` into `folder` (made when
         missing)."""
