@@ -325,6 +325,17 @@ def test_a_row_that_no_mode_joins_is_counted_and_not_assigned():
     assert result.record["found"]["trips_without_route_per_h"] == 40.0
 
 
+def test_a_modes_share_in_the_record_is_of_the_trips_assigned():
+    # 40 of the 100 trips per hour have no route; the 60 others share car and bike by the plain logit.
+    network = network_of([car("car", 10.0), bike("bike", 3000.0)])
+    result = run(network, [("B", "A", "c", "car;bike", 40.0), ("A", "B", "c", "car;bike", 60.0)])
+    assert result.record["found"]["modes"]["car"]["share"] == pytest.approx(1.0 / (1.0 + math.exp(-0.2)), rel=1e-12)
+
+
+def test_a_mode_loop_that_reaches_its_gap_is_not_counted_as_stopped_above_it():
+    assert "gap_not_reached" not in car_or_bike().record["warnings"]
+
+
 def test_a_mode_no_line_serves_is_left_out_of_the_choice_and_counted():
     network = network_of([car("car", 10.0), bike("bike", 3000.0)])
     result = run(network, [("A", "B", "c", "car;bike;transit", 100.0)])
