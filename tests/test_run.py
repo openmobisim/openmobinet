@@ -162,7 +162,7 @@ def test_every_rows_trips_are_kept_over_its_modes_as_the_loop_moves(iterations):
 # veh/h; the least time is then the 12 min link's. Relative gap (2 000 * 34 - 2 000 * 12) / (2 000 * 34) = 22 / 34.
 def one_iteration_of_cars():
     network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)])
-    return run(network, [("A", "B", "c", "car", 2000.0)], routes={"car": "least_cost"}, method="msa", max_iterations=1)
+    return run(network, [("A", "B", "c", "car", 2000.0)], routes={"car": "shortest"}, method="msa", max_iterations=1)
 
 
 def test_the_record_holds_the_cars_last_relative_gap():
@@ -188,7 +188,7 @@ def test_a_car_at_due_is_costed_by_the_routes_its_due_used_at_the_final_costs():
     zones = pd.DataFrame({"zone_id": ["A", "B", "C"], "node_id": ["A", "B", "C"]})
     network = omn.Network.from_tables(nodes, pd.DataFrame(links), zones)
     rows = [("A", "B", "c", "car", 3000.0), ("C", "B", "c", "car", 10.0)]
-    modes = run(network, rows, {**TENTH, "car_ln_path_size": 0.0}, routes={"car": "least_cost"}, max_routes=2).modes
+    modes = run(network, rows, {**TENTH, "car_ln_path_size": 0.0}, routes={"car": "shortest"}, max_routes=2).modes
     assert float(modes[modes["origin"] == "C"]["cost"].iloc[0]) == pytest.approx(1.5, rel=1e-12)
 
 
@@ -346,7 +346,7 @@ def test_a_mode_no_line_serves_is_left_out_of_the_choice_and_counted():
 
 def test_the_record_holds_the_cars_relative_gap_and_the_mode_gap():
     # One car route: the equilibrium is exact at once (a relative gap of 0); one mode iteration: the gap above.
-    found = car_or_bike(routes={"car": "least_cost"}, mode_iterations=1).record["found"]
+    found = car_or_bike(routes={"car": "shortest"}, mode_iterations=1).record["found"]
     assert (found["gap"], found["mode_gap"]) == (0.0, pytest.approx(2.0 * abs(S0 - car_share_at(S0)), rel=1e-9))
 
 
@@ -354,12 +354,12 @@ def test_each_mode_iteration_carries_the_cars_last_gap():
     # Two car links side by side, 10 min and 1 000 veh/h each: Frank and Wolfe's second iteration splits the cars
     # evenly to the precision of its line search, so every car equilibrium ends with a gap below 1e-9.
     network = network_of([car("one", 10.0, 1000.0), car("two", 10.0, 1000.0), bike("bike", 3000.0)])
-    loop = run(network, [("A", "B", "c", "car;bike", 2000.0)], routes={"car": "least_cost"}, mode_iterations=3, mode_gap=0.0).iterations
+    loop = run(network, [("A", "B", "c", "car;bike", 2000.0)], routes={"car": "shortest"}, mode_iterations=3, mode_gap=0.0).iterations
     assert (loop[loop["model"] == "modes"]["car_gap"] < 1e-9).all()
 
 
 def test_the_summary_shows_the_cars_gap_and_the_mode_gap():
-    result = car_or_bike(routes={"car": "least_cost"}, mode_iterations=1)
+    result = car_or_bike(routes={"car": "shortest"}, mode_iterations=1)
     shown = result.summary().set_index("quantity")["value"]
     assert (shown["gap of cars"], shown["mode gap"]) == (0.0, pytest.approx(2.0 * abs(S0 - car_share_at(S0)), rel=1e-9))
 
@@ -399,7 +399,7 @@ def test_before_its_first_assignment_a_car_at_due_is_priced_by_its_shortest_rout
     links[0]["modes"] = "car;walk"
     links[0]["walk_time_min"] = 60.0
     links.append({**car("path", 10.0), "modes": "walk", "car_time_min": np.nan, "walk_time_min": 10.5})
-    result = run(network_of(links), [("A", "B", "c", "car;walk", 2000.0)], {"car_drive_min": 1.0, "walk_min": 1.0}, routes={"car": "least_cost"}, mode_iterations=1)
+    result = run(network_of(links), [("A", "B", "c", "car;walk", 2000.0)], {"car_drive_min": 1.0, "walk_min": 1.0}, routes={"car": "shortest"}, mode_iterations=1)
     assert result.modes.set_index("mode").loc["car", "trips_per_h"] == pytest.approx(2000.0 / (1.0 + math.exp(-0.5)), rel=1e-12)
 
 

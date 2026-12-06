@@ -1,15 +1,16 @@
 """The routes behind an assignment, found again after the run: for `Result.routes_between`, the choice of mode
 and the map.
 
-Under least-cost routes every trip of a pair and class takes the least-cost route at some costs of the links.
-Without congestion that is one loading, at the final costs. At a user equilibrium of cars, or at their system
-optimum, the flows are a weighted sum of the all-or-nothing loads of the iterations,
+Under shortest routes (all-or-nothing, DUE, system optimum) every trip of a pair and class takes the shortest
+route at some costs of the links. Without congestion that is one loading, at the final costs. At a user
+equilibrium of cars (DUE), or at their system optimum, the flows are a weighted sum of the all-or-nothing loads
+of the iterations,
 
     x = sum over the loads k of w_k * y_k,        each w_k zero or more, the w_k adding up to 1
 
-(`assign.Mix` follows the weights as the equilibrium moves). A pair's route in load k is its least-cost route at
-that load's costs, found again with one least-cost tree per origin; a route's weight is the sum of the weights of
-the loads that took it, and its flow is the pair's trips times its weight. The loads' costs are kept with the
+(`assign.Mix` follows the weights as the equilibrium moves). A pair's route in load k is its shortest route at
+that load's costs, found again with one tree of shortest routes per origin; a route's weight is the sum of the
+weights of the loads that took it, and its flow is the pair's trips times its weight. The loads' costs are kept with the
 result in memory only, as its network is: a result opened from a folder has none. An assignment by the logit
 keeps its route sets (`SetRoutes`), made at once or grown.
 
@@ -50,12 +51,12 @@ def wanted(pairs, origins, destinations, class_id=None):
 
 
 class Loads:
-    """The loads a mode's assignment to least-cost routes is made of, kept with its result in memory only.
+    """The loads a mode's assignment to shortest routes is made of, kept with its result in memory only.
 
     `felt[k]` holds the times (minutes, per link of the mode in the order of `graph.link_rows`) load k was made
     at and `weights[k]` its weight in the flows; class c's cost of a link in load k is felt[k] + other[c]. Without
     congestion there is one load, of weight 1, at times zero with the class's final cost as its other cost.
-    `kind` says what the loads make: `user equilibrium`, `system optimum` or `least cost` (one loading).
+    `kind` says what the loads make: `user equilibrium`, `system optimum` or `all-or-nothing` (one loading).
     """
 
     def __init__(self, network, graph, rows, mix, final_costs, final_times, kind, max_routes=1):
@@ -72,7 +73,7 @@ class Loads:
         link of the table; a missing cost is no link, as for the loading)."""
         other = {c: np.where(np.isnan(cost[graph.link_rows]), np.inf, cost[graph.link_rows]) for c, cost in class_costs.items()}
         single = SimpleNamespace(felt=[np.zeros(len(graph.link_rows))], other=other, weights=np.ones(1))
-        return cls(network, graph, rows, single, class_costs, final_times, "least cost", max_routes)
+        return cls(network, graph, rows, single, class_costs, final_times, "all-or-nothing", max_routes)
 
     @property
     def mode(self):

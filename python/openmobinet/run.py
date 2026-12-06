@@ -360,8 +360,9 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         iterations=iterations,
     )
     result.network, result.transit = network, transit
-    # What each mode's routes are found again from: the last car assignment's loads, those of a mode on its
-    # least-cost route, and the transit routes the choice of mode costs transit by (`openmobinet.loads`).
+    # What each mode's routes are found again from (`openmobinet.loads`): the routes each road mode's last
+    # assignment used (a DUE's loads, a logit's route sets, a mode's shortest routes), and the transit routes the
+    # choice of mode costs transit by.
     result.loads = {mode: one.loads[mode] for mode, one in results.items() if mode in one.loads}
     by_transit = named[:, MODES.index("transit")]
     if transit is not None and by_transit.any():

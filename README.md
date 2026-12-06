@@ -4,7 +4,7 @@ openmobinet is a static, multimodal network model for strategic transport planni
 bikes, walkers and frequency-based transit are assigned to a network, and travellers choose among the modes by a
 nested logit model whose costs come from those assignments. It is written for planners and for students and
 teachers of transport network modelling. The methods are written in Python with numpy, so that they can be read and
-changed; the searches on the graph (least-cost trees, the cheapest routes of a pair of zones, the optimal strategies
+changed; the searches on the graph (trees of shortest routes, the cheapest routes of a pair of zones, the optimal strategies
 of transit) run in a compiled core written in Rust, in parallel on the processor's cores.
 
 ## Install

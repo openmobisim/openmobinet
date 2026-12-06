@@ -469,7 +469,7 @@ def _transit_journeys(found, calls):
 NOTES = {
     "user equilibrium": "{Mode}: the routes of the DUE, each the shortest route at the costs of one or more of its iterations, carrying the weight of those iterations in the pair's trips; of them the {routes} cheapest at the final times.",
     "system optimum": "{Mode}: the routes of the system optimum, each the shortest route of one or more of its iterations (at the time a vehicle adds to all), carrying the weight of those iterations in the pair's trips; of them the {routes} cheapest at the final times.",
-    "least cost": "{Mode}: the pair's shortest route, carrying all its trips.",
+    "all-or-nothing": "{Mode}: the pair's shortest route, carrying all its trips.",
     "logit": "{Mode}: the routes of the pair's route set, each with its logit share of the pair's trips; of them the {routes} cheapest at the final times.",
     "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's cost in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
     "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips. Rides along their lines; walks dotted.",
@@ -605,7 +605,7 @@ def _assignment_of(mode, settings):
                 return ["SUE link-based", "stochastic user equilibrium, link-based (SUE)"]
             return ["SUE route-based", "stochastic user equilibrium, route-based (SUE)"]
         return ["SO", "system optimum"] if settings.get("objective") == "system" else ["DUE", "deterministic user equilibrium (DUE)"]
-    return {"logit": ["logit", "stochastic assignment (logit)"], "least_cost": ["AON", "all-or-nothing (shortest path)"]}.get(routes)
+    return {"logit": ["logit", "stochastic assignment (logit)"], "shortest": ["AON", "all-or-nothing (shortest path)"]}.get(routes)
 
 
 def _modes_settings(result):

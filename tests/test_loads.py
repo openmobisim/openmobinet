@@ -1,6 +1,6 @@
 """The routes behind an assignment (`Result.routes_between`, `openmobinet.loads`): the weights of the loads by hand,
 and properties every equilibrium's routes have: a pair's weights add up to 1, its routes' flows to its trips, and
-the routes of all pairs to the flows on the links. Without congestion a pair's route is its least-cost route,
+the routes of all pairs to the flows on the links. Without congestion a pair's route is its shortest route,
 against networkx. The routes of the network of Braess are validation tests, in test_equilibrium_validation.py.
 """
 
@@ -36,7 +36,7 @@ def five_links(method, **settings):
     demand = omn.Demand.from_table(case.demand.table, network)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(network, demand, case.classes, mode="car", routes="least_cost", method=method, gap=0.0, max_iterations=40, **settings)
+        return omn.assign(network, demand, case.classes, mode="car", routes="shortest", method=method, gap=0.0, max_iterations=40, **settings)
 
 
 def all_routes(result):
@@ -97,7 +97,7 @@ def test_without_congestion_a_pairs_route_is_its_least_cost_route_by_networkx():
     expected = ";".join(graph.edges[a, b]["id"] for a, b in zip(path, path[1:]))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        result = omn.assign(case.network, case.demand, mode="car", routes="least_cost", congestion=False)
+        result = omn.assign(case.network, case.demand, mode="car", routes="shortest", congestion=False)
     assert result.routes_between("P", "U")[["links", "weight", "flow"]].values.tolist() == [[expected, 1.0, 10.0]]
 
 
@@ -132,7 +132,7 @@ def test_a_run_keeps_its_last_car_assignment_so_a_pairs_routes_carry_its_car_tri
     ]
     network = omn.Network.from_tables(nodes, pd.DataFrame(links), pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
     demand = omn.Demand.from_table(pd.DataFrame({"origin": ["A"], "destination": ["B"], "class_id": ["everyone"], "modes": ["car;walk"], "trips_per_h": [900.0]}), network)
-    result = omn.run(network, demand, routes={"car": "least_cost"})
+    result = omn.run(network, demand, routes={"car": "shortest"})
     car_trips = result.modes.set_index("mode")["trips_per_h"]["car"]
     assert result.routes_between("A", "B")["flow"].sum() == pytest.approx(car_trips, rel=1e-12)
 

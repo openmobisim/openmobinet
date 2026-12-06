@@ -179,7 +179,7 @@ def test_a_route_is_drawn_over_the_network():
 
 def test_convergence_draws_one_line_per_model():
     network, demand = case()
-    result = omn.assign(network, demand, mode="car", routes="least_cost", congestion=False)
+    result = omn.assign(network, demand, mode="car", routes="shortest", congestion=False)
     ax = omn.plot.convergence(result)
     assert [line.get_label() for line in ax.lines] == ["car"]
 
@@ -187,7 +187,7 @@ def test_convergence_draws_one_line_per_model():
 def test_volume_over_capacity_counts_the_car_links_that_have_a_capacity_without_connectors():
     network, demand = case()
     capacity = network.update(["n1-n2", "n2-n3", "centroid_S-n1"], capacity_veh_h=100.0)
-    result = omn.assign(capacity, demand, mode="car", routes="least_cost", congestion=False)
+    result = omn.assign(capacity, demand, mode="car", routes="shortest", congestion=False)
     ax = omn.plot.volume_capacity(result)
     assert sum(patch.get_height() for patch in ax.patches) == 2  # the two street links; the connector is left out
 
@@ -279,7 +279,7 @@ def test_routes_take_openmobisims_colours_of_kinds_in_order():
 
 def test_the_convergence_line_of_a_mode_takes_its_mode_colour():
     network, demand = case()
-    ax = omn.plot.convergence(omn.assign(network, demand, mode="car", routes="least_cost", congestion=False))
+    ax = omn.plot.convergence(omn.assign(network, demand, mode="car", routes="shortest", congestion=False))
     assert matplotlib.colors.to_rgba(ax.lines[0].get_color()) == rgba(MODES["car"])
 
 

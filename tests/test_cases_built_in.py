@@ -594,6 +594,6 @@ def test_all_or_nothing_car_on_delft_within_its_time_budget():
         warnings.simplefilter("ignore", omn.TableWarning)
         case = omn.case("delft")
         started = time.perf_counter()
-        omn.assign(case.network, case.demand, case.classes, mode="car", routes="least_cost", congestion=False)
+        omn.assign(case.network, case.demand, case.classes, mode="car", routes="shortest", congestion=False)
         seconds = time.perf_counter() - started
     budget("all-or-nothing car on Delft", seconds, 5.0)

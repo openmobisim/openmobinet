@@ -36,7 +36,7 @@ def run(network, rows, classes, mode="car", **settings):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         demand = omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
-        named = {"routes": "least_cost", "route_set": "fixed"} if mode == "car" else {}  # cars: DUE, or the route-based SUE
+        named = {"routes": "shortest", "route_set": "fixed"} if mode == "car" else {}  # cars: DUE, or the route-based SUE
         return omn.assign(network, demand, classes, mode=mode, **{**named, **settings})
 
 
@@ -238,7 +238,7 @@ def stressed(beta, others=(), **settings):
 
 @pytest.mark.parametrize("factor, on", [(1 - 1e-6, ["main"]), (1 + 1e-6, ["side1", "side2"])], ids=["below", "above"])
 def test_bike_stress_moves_the_route_to_the_calm_one_exactly_at_the_threshold(factor, on):
-    flows = class_flows(stressed(THRESHOLD * factor, routes="least_cost"))
+    flows = class_flows(stressed(THRESHOLD * factor, routes="shortest"))
     expected = {(link, "stressed"): (100.0 if link in on else 0.0) for link in ("main", "side1", "side2")}
     assert {key: flows[key] for key in expected} == expected
 
@@ -246,7 +246,7 @@ def test_bike_stress_moves_the_route_to_the_calm_one_exactly_at_the_threshold(fa
 def test_bike_stress_does_not_move_a_class_without_the_coefficient():
     # The time-only class `hurried` stays on the 12-minute main route at a coefficient of the other class twice the
     # threshold.
-    flows = class_flows(stressed(2 * THRESHOLD, [("O", "D", "hurried", "bike", 50.0)], routes="least_cost"))
+    flows = class_flows(stressed(2 * THRESHOLD, [("O", "D", "hurried", "bike", 50.0)], routes="shortest"))
     assert [flows[(link, "hurried")] for link in ("main", "side1", "side2")] == [50.0, 0.0, 0.0]
 
 
@@ -264,7 +264,7 @@ def test_bike_a_missing_attribute_counts_zero():
     links.update(modes="bike", length_m=[3000.0, 2000.0, 2500.0], stress_m=[np.nan, 0.0, 300.0])
     classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 1.0, "bike.stress_m": 1.0}}})
     network = network_of(links, nodes=("O", "M", "D"), zones=("O", "D"))
-    result = run(network, [("O", "D", "c", "bike", 10.0)], classes, mode="bike", routes="least_cost")
+    result = run(network, [("O", "D", "c", "bike", 10.0)], classes, mode="bike", routes="shortest")
     assert result.links.set_index("link_id")["flow"].to_dict() == {"main": 10.0, "side1": 0.0, "side2": 0.0}
 
 

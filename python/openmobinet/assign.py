@@ -1,7 +1,7 @@
 """Assignment of one mode's demand to the network.
 
-All-or-nothing: every pair's trips, per class, go on the pair's least-cost route at free-flow times. One least-cost
-tree per origin zone serves all its destinations.
+All-or-nothing: every pair's trips, per class, go on the pair's shortest route at free-flow times. One tree of
+shortest routes per origin zone serves all its destinations.
 
 Deterministic user equilibrium of cars (DUE; Wardrop 1952): link times rise with flow, and at equilibrium every
 used route of a pair has the least cost. It is found by repeating all-or-nothing loadings and moving the flows a
@@ -50,7 +50,7 @@ DEFAULTS = {
 }
 #: The words a setting may take.
 CHOICES = {
-    "routes": ("least_cost", "logit"),
+    "routes": ("shortest", "logit"),
     "method": ("frank_wolfe", "biconjugate_frank_wolfe", "msa"),
     "objective": ("user", "system"),
     "route_set": ("fixed", "grown"),
@@ -61,7 +61,7 @@ CONJUGATE_LIMIT = 0.99
 STEP_PRECISION = 1e-12
 #: How each mode chooses its routes by default: spread by a logit model (cars at the SUE), or all on the shortest
 #: route (walkers, all-or-nothing).
-DEFAULT_ROUTES = {"car": "logit", "bike": "logit", "walk": "least_cost"}
+DEFAULT_ROUTES = {"car": "logit", "bike": "logit", "walk": "shortest"}
 #: Each mode's route sets under the logit by default: grown for cars (the link-based SUE), made at once for the others.
 DEFAULT_ROUTE_SET = {"car": "grown", "bike": "fixed", "walk": "fixed"}
 
@@ -69,7 +69,7 @@ DEFAULT_ROUTE_SET = {"car": "grown", "bike": "fixed", "walk": "fixed"}
 def settings_of(mode, given):
     """The settings of a run for `mode`: those given, the others at their defaults.
 
-    `routes` is `least_cost` or `logit` (default: car and bike logit, walk least cost). `congestion` is true by
+    `routes` is `shortest` or `logit` (default: car and bike logit, walk shortest). `congestion` is true by
     default for cars; bike and walk times never depend on flow. Under congestion: `method` is
     `biconjugate_frank_wolfe` (the default: the best step towards a mix of the all-or-nothing flows, or under
     the logit of its shares, and the two points before, which needs fewer iterations), `frank_wolfe` (the best
@@ -116,7 +116,7 @@ def settings_of(mode, given):
     if not (run["nest_scale"] > 0 and np.isfinite(run["nest_scale"])):
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is a number above zero")
     if run["routes"] == "logit" and run["congestion"] and run["objective"] == "system":
-        raise ValueError("settings: objective 'system' is for least-cost routes; logit routes under congestion have no system optimum here")
+        raise ValueError("settings: objective 'system' is for shortest routes; logit routes under congestion have no system optimum here")
     for name, least in (("max_iterations", 1), ("max_routes", 1), ("search_routes", 1), ("seed_routes", 0)):
         whole = isinstance(run[name], (int, np.integer, float)) and float(run[name]).is_integer()
         if isinstance(run[name], bool) or not whole or run[name] < least:
@@ -168,7 +168,7 @@ def demand_rows(demand, classes, mode, graph, counts):
 
 
 def all_or_nothing(graph, rows, class_costs, threads=0):
-    """Every row's trips on its least-cost route, per class.
+    """Every row's trips on its shortest route, per class.
 
     `rows` holds `class_id`, `origin_node`, `destination_node`, `trips_per_h`; `class_costs` gives each class's
     cost of every link. Returns the flow of each class on every link (a dict of arrays in the links' table order)
@@ -293,7 +293,7 @@ def method_used(classes, rows, run):
 
 def relative_gap(cost_of_flows, cost_of_least):
     """(sum x * m - sum y * m) / sum x * m: how much of the cost travelled at the flows x would be saved if every
-    traveller took a least-cost route at those costs. Zero at equilibrium, and zero when nothing travels. A value
+    traveller took a shortest route at those costs. Zero at equilibrium, and zero when nothing travels. A value
     below zero only by rounding (the two sums equal to their last digits) is given as zero; one further below
     zero, which no correct loading gives, is left to be seen."""
     if not cost_of_flows > 0 and not np.isnan(cost_of_flows):
@@ -581,7 +581,7 @@ def iterate(p, find, watch=None):
 
 
 def equilibrium(network, classes, graph, rows, run, watch=None):
-    """The equilibrium of cars: DUE (`routes = "least_cost"`: the user equilibrium, `objective = "user"`, or the
+    """The equilibrium of cars: DUE (`routes = "shortest"`: the user equilibrium, `objective = "user"`, or the
     system optimum, `"system"`) or SUE (`routes = "logit"`), in one loop whose parts the settings choose.
 
     Each class c has its own flow on every link, x_c, or under the logit on every route of its pairs' route
@@ -648,13 +648,13 @@ def assign(network, demand, classes=None, mode="car", **settings):
 
     Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
     `max_iterations`, `gap`, `nest_scale`, `max_routes`, `step_exponent`, `route_set`, `search_gap`,
-    `search_routes`, `seed_routes`, `threads`. With least-cost routes and without congestion this is the all-or-nothing assignment
+    `search_routes`, `seed_routes`, `threads`. With shortest routes and without congestion this is the all-or-nothing assignment
     at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
     With logit routes the trips of a pair spread over its route set: one loading without congestion, the
     stochastic user equilibrium (SUE) with it, route-based or link-based (`route_set`; the record of a
     link-based SUE says, under `route_sets`, how its sets grew). Returns a `Result` with the tables
     `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
-    demand and class: the cost, time and length of its least-cost route at the final times; under logit routes
+    demand and class: the cost, time and length of its shortest route at the final times; under logit routes
     the logsum and the expected time and length over its routes), `routes` (under logit routes: every route with
     its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
     of the route flows; the step; the objective), and the record.
@@ -687,7 +687,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     class_costs = link_costs(network, classes, mode, time_min, set(rows["class_id"]))
     # Which rows have a route does not depend on the times: one loading at the final costs tells.
     final_flows, least = all_or_nothing(graph, rows, class_costs, run["threads"])
-    if run["routes"] == "least_cost" and not run["congestion"]:
+    if run["routes"] == "shortest" and not run["congestion"]:
         flows = final_flows
     routed = np.isfinite(least)
     without_route = [f"{o} to {d}" for o, d in zip(rows["origin"][~routed], rows["destination"][~routed])]

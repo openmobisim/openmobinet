@@ -37,7 +37,7 @@ def case_of(links, trips, classes=None):
 def run(case, **settings):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(case.network, case.demand, case.classes, mode="car", **{"routes": "least_cost", **settings})
+        return omn.assign(case.network, case.demand, case.classes, mode="car", **{"routes": "shortest", **settings})
 
 
 def flows(result):
@@ -164,14 +164,14 @@ def test_the_iteration_that_stops_takes_no_step():
 
 def test_a_run_that_reaches_its_gap_at_its_last_iteration_does_not_warn():
     # The second iteration is the last allowed, and its gap is under the 0.5 asked.
-    result = omn.assign(two_links(10.0, 12.0).network, two_links(10.0, 12.0).demand, mode="car", routes="least_cost", gap=0.5, max_iterations=2)
+    result = omn.assign(two_links(10.0, 12.0).network, two_links(10.0, 12.0).demand, mode="car", routes="shortest", gap=0.5, max_iterations=2)
     assert "gap_not_reached" not in result.record["warnings"]
 
 
 def test_the_record_of_an_equilibrium_holds_the_settings_of_the_congestion():
     settings = run(two_links(), max_iterations=7, threads=1).record["settings"]
     assert settings == {
-        "routes": "least_cost", "congestion": True, "method": "biconjugate_frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
+        "routes": "shortest", "congestion": True, "method": "biconjugate_frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
         "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "max_seconds": 3600.0, "threads": 1,
     }  # fmt: skip
 
@@ -339,7 +339,7 @@ def test_the_equilibrium_is_neared_when_a_truck_counts_as_ten_cars():
 
 
 def test_the_relative_gap_of_two_sums_by_hand():
-    # 100 vehicle minutes travelled, 90 on the least-cost routes: a tenth could be saved.
+    # 100 vehicle minutes travelled, 90 on the shortest routes: a tenth could be saved.
     assert relative_gap(100.0, 90.0) == pytest.approx(0.1, rel=1e-12)
 
 
@@ -348,7 +348,7 @@ def test_a_gap_below_zero_by_rounding_is_zero():
 
 
 def test_a_gap_well_below_zero_is_left_to_be_seen():
-    # Least-cost routes cannot cost more than the routes travelled: 1 % more would be a fault, not rounding.
+    # Shortest routes cannot cost more than the routes travelled: 1 % more would be a fault, not rounding.
     assert relative_gap(100.0, 101.0) == pytest.approx(-0.01, rel=1e-12)
 
 
@@ -367,7 +367,7 @@ def test_a_gap_that_is_not_a_number_counts_as_not_reached():
     case = case_of(links, [("A", "B", 4000.0)])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = omn.assign(case.network, case.demand, mode="car", routes="least_cost", max_iterations=5)
+        result = omn.assign(case.network, case.demand, mode="car", routes="shortest", max_iterations=5)
     assert result.record["warnings"].get("gap_not_reached") == 1
 
 
@@ -630,7 +630,7 @@ def watched(case, iterations, method="frank_wolfe"):  # noqa: the flows of every
     def watch(n, x, numbers):
         seen.append({"iteration": n, "flow": x["everyone"].copy(), "seconds": time.perf_counter() - started, **numbers})
 
-    equilibrium(case.network, case.classes, graph, rows, settings_of("car", {"routes": "least_cost", "gap": 0.0, "max_iterations": iterations, "method": method}), watch)
+    equilibrium(case.network, case.classes, graph, rows, settings_of("car", {"routes": "shortest", "gap": 0.0, "max_iterations": iterations, "method": method}), watch)
     return seen
 
 
@@ -651,7 +651,7 @@ def test_a_biconjugate_runs_moves_are_nearly_conjugate_to_the_move_before_the_la
 
 def test_a_run_stopped_above_its_gap_warns_once(sioux_falls):
     with pytest.warns(omn.TableWarning, match="^gap_not_reached: 1 ") as caught:
-        result = omn.assign(sioux_falls.network, sioux_falls.demand, mode="car", routes="least_cost", max_iterations=3)
+        result = omn.assign(sioux_falls.network, sioux_falls.demand, mode="car", routes="shortest", max_iterations=3)
     assert len(caught) == 1 and result.record["warnings"]["gap_not_reached"] == 1
 
 

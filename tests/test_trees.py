@@ -27,7 +27,7 @@ class Random:
     """A seeded random directed graph of 30 to 200 nodes with zones, closed nodes, barred arcs and demand.
 
     No two arcs join the same pair of nodes in the same direction, so that a networkx `DiGraph` holds the same graph.
-    Costs are drawn from a continuous range: each test that needs a unique least-cost route checks with networkx
+    Costs are drawn from a continuous range: each test that needs a unique cheapest route checks with networkx
     that it is unique (`unique_routes`), it does not assume it.
     """
 
@@ -89,7 +89,7 @@ class Random:
         return sorted(out)
 
     def unique_routes(self):
-        """True when networkx finds exactly one least-cost route for every demand row that has a route."""
+        """True when networkx finds exactly one cheapest route for every demand row that has a route."""
         for origin in np.unique(self.od_origin):
             g = self.pruned(int(origin))
             for row in np.flatnonzero(self.od_origin == origin):
@@ -141,7 +141,7 @@ def networkx_flows(r):
 @pytest.mark.parametrize("seed", SEEDS)
 def test_loaded_flows_equal_the_flows_on_networkx_routes(seed):
     r = Random(seed)
-    assert r.unique_routes()  # so that networkx's route is the only least-cost route
+    assert r.unique_routes()  # so that networkx's route is the only cheapest route
     flow, _ = r.load()
     assert flow == pytest.approx(networkx_flows(r), rel=1e-9, abs=1e-9)
 

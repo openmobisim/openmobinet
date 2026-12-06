@@ -174,9 +174,9 @@ def test_a_penalty_below_zero_or_not_a_finite_number_is_refused(name, value):
         omn.routes(case.network, "O", "D", mode="bike", **{name: value})
 
 
-def test_a_least_cost_assignment_records_no_penalty():
+def test_an_all_or_nothing_assignment_records_no_penalty():
     case = side_step()
-    settings = quietly(omn.assign, case.network, case.demand, mode="bike", routes="least_cost").record["settings"]
+    settings = quietly(omn.assign, case.network, case.demand, mode="bike", routes="shortest").record["settings"]
     assert "link_penalty" not in settings and "path_size_penalty" not in settings
 
 

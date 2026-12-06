@@ -37,7 +37,7 @@ class Result:
 
     Kept in memory only, so that a result opened from a folder has none of them: `network` and `transit`, what
     the model ran on, and `loads`, per mode what its routes are found again from (`openmobinet.loads`): for a
-    mode assigned to least-cost routes the loads its flows are made of (`routes_between`), and after `omn.run`
+    mode assigned to shortest routes (all-or-nothing, DUE, system optimum) the loads its flows are made of (`routes_between`), and after `omn.run`
     with transit lines the transit routes of the choice of mode.
     """
 
@@ -82,12 +82,12 @@ class Result:
         return pd.DataFrame(rows, columns=["quantity", "mode", "value", "unit"], dtype=object)
 
     def routes_between(self, origin, destination, class_id=None, mode="car"):
-        """The routes the trips of a mode assigned to least-cost routes take from zone `origin` to zone
+        """The routes the trips of a mode assigned to shortest routes take from zone `origin` to zone
         `destination`, per class with trips (or of the class `class_id` alone), the default mode car.
 
         At a user equilibrium (or a system optimum) the flows are a weighted sum of the all-or-nothing loads of
-        the iterations; each load sends the pair's trips on its least-cost route at the costs of that load. The
-        pair's route is found again for each load (one least-cost tree from the origin), and the distinct routes
+        the iterations; each load sends the pair's trips on its shortest route at the costs of that load. The
+        pair's route is found again for each load (one shortest-route tree from the origin), and the distinct routes
         are returned with the summed weights of the loads that took them. Without congestion there is one load,
         at the final costs. Columns: `origin`, `destination`, `class_id`, `mode`, `route` (0 the route of most
         weight), `links` (ids joined by `;`), `length_m`, `time_min` and `cost` (the class's cost, at the final
@@ -100,7 +100,7 @@ class Result:
         if mode not in self.loads or not hasattr(self.loads[mode], "routes"):
             if self.routes is not None and mode in set(self.routes["mode"]):
                 raise ValueError(f"routes_between: {mode} was assigned by the logit; its routes are in the result's routes table")
-            raise ValueError(f"routes_between: this result keeps no loads of {mode} (a result opened from a folder keeps none; a mode not assigned to least-cost routes has none)")
+            raise ValueError(f"routes_between: this result keeps no loads of {mode} (a result opened from a folder keeps none; a mode not assigned to shortest routes has none)")
         return self.loads[mode].routes([origin], [destination], class_id)
 
     def map(self, path, network=None, transit=None, mode=None, color=None, width=None, title=None, source=None, max_pairs=2000):

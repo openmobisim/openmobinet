@@ -83,7 +83,7 @@ class ModeGraph:
         return np.frombuffer(flow, "<f8"), np.frombuffer(least, "<f8")
 
     def paths_arcs(self, arc_cost, origins, destinations, threads=0):
-        """As `paths`, on the mode's own links only, as `load_arcs` takes them: each pair's least-cost route (the
+        """As `paths`, on the mode's own links only, as `load_arcs` takes them: each pair's shortest route (the
         route `load_arcs` loads at the same costs: one tree per origin), as the number of its links and all the
         routes' links laid end to end, each the place of its link in `link_rows`."""
         lengths, arcs = _core.paths(self._core, _values(np.asarray(arc_cost, dtype=float)), _indices(origins), _indices(destinations), thread_count(threads))
@@ -94,7 +94,7 @@ class ModeGraph:
         return self._per_link(arc_values, fill)
 
     def load(self, link_cost, origins, destinations, flows, threads=0):
-        """Each pair's flow on its least-cost route: the flow on every link, and each pair's least cost (infinite
+        """Each pair's flow on its shortest route: the flow on every link, and each pair's least cost (infinite
         when it has no route; then nothing is loaded)."""
         flow, least = _core.load(
             self._core, self._cost(link_cost), _indices(origins), _indices(destinations), _values(flows), thread_count(threads)
@@ -103,7 +103,7 @@ class ModeGraph:
 
     def costs(self, link_cost, origins, destinations, extras=(), threads=0):
         """The least cost from each origin to each destination as a matrix, and for each array of `extras` (one
-        value per link) the matrix of its sums along those least-cost routes (NaN where there is no route)."""
+        value per link) the matrix of its sums along those shortest routes (NaN where there is no route)."""
         extras = [_values(np.asarray(extra, dtype=float)[self.link_rows]) for extra in extras]
         matrix, sums = _core.costs(
             self._core, self._cost(link_cost), _indices(origins), _indices(destinations), extras, thread_count(threads)
@@ -112,7 +112,7 @@ class ModeGraph:
         return np.frombuffer(matrix, "<f8").reshape(shape), [np.frombuffer(one, "<f8").reshape(shape) for one in sums]
 
     def paths(self, link_cost, origins, destinations, threads=0):
-        """Each pair's least-cost route as the rows of its links in the links table, from origin to destination
+        """Each pair's shortest route as the rows of its links in the links table, from origin to destination
         (empty when the pair has no route, or is a node to itself)."""
         lengths, arcs = _core.paths(
             self._core, self._cost(link_cost), _indices(origins), _indices(destinations), thread_count(threads)

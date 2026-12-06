@@ -1,5 +1,5 @@
 """Zone-to-zone costs: for each pair of zones the least cost of a class by a mode, and the time, the length and
-the other attributes summed along that least-cost route. Also the least-cost route of one pair.
+the other attributes summed along that cheapest route. Also the shortest route of one pair.
 """
 
 import numpy as np
@@ -61,7 +61,7 @@ def pairs_table(class_id, mode, origins, destinations, matrix, sums, rows, colum
 def skim(network, classes=None, mode="car", link_times=None, threads=0):
     """The zone-to-zone table of `mode`: one row per origin zone, destination zone and class, with the least
     `cost` (the sum over the route's links of coefficient times attribute, plus the mode's constant), and
-    `time_min`, `length_m` and the class's other cost attributes summed along that least-cost route.
+    `time_min`, `length_m` and the class's other cost attributes summed along that cheapest route.
 
     `link_times` (a Series of minutes by `link_id`) replaces the free-flow times, for congested costs. A pair
     without a route has an infinite cost and missing sums; a zone to itself has no link, so it costs the mode's
@@ -80,7 +80,7 @@ def skim(network, classes=None, mode="car", link_times=None, threads=0):
 
 
 def shortest_route(network, origin, destination, mode="car", classes=None, class_id=None, link_times=None):
-    """The least-cost route from zone `origin` to zone `destination` by `mode`, as a routes table of one row
+    """The shortest (cheapest) route from zone `origin` to zone `destination` by `mode`, as a routes table of one row
     (no row when there is no route, or from a zone to itself): its `links` (ids joined by `;`), `length_m`, `time_min` and `cost`.
 
     The cost is that of `class_id` in `classes` (default: the first class; without classes, time-only): the sum

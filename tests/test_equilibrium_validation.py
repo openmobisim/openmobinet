@@ -45,7 +45,7 @@ def braess(bridge=True, **settings):
     settings = {"gap": 1e-12, "max_iterations": 5000, **settings}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(network, omn.Demand.from_table(case.demand.table, network), mode="car", **{"routes": "least_cost", **settings})
+        return omn.assign(network, omn.Demand.from_table(case.demand.table, network), mode="car", **{"routes": "shortest", **settings})
 
 
 def test_braess_without_the_bridge_splits_in_two():
