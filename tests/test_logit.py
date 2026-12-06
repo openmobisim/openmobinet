@@ -265,8 +265,9 @@ def stochastic_root():
 
 
 def stochastic(iterations, **settings):
+    """The SUE of the two links by successive averages (unless another method is given)."""
     case = two_routes(10.0, 12.0, capacities=(1000.0, 2000.0))
-    return run(case, "car", routes="logit", nest_scale=1.0, gap=0.0, max_iterations=iterations, **settings)
+    return run(case, "car", routes="logit", nest_scale=1.0, gap=0.0, max_iterations=iterations, **{"method": "msa", **settings})
 
 
 def test_the_stochastic_equilibrium_nears_the_fixed_point_with_more_iterations():
@@ -341,7 +342,7 @@ def test_the_links_times_after_a_stochastic_equilibrium_are_the_delay_function_a
 
 
 def test_a_stochastic_run_stops_at_the_first_residual_at_or_under_its_gap():
-    residuals = run(two_routes(10.0, 12.0, capacities=(1000.0, 2000.0)), "car", routes="logit", nest_scale=1.0, gap=1e-3).iterations["gap"]
+    residuals = run(two_routes(10.0, 12.0, capacities=(1000.0, 2000.0)), "car", routes="logit", method="msa", nest_scale=1.0, gap=1e-3).iterations["gap"]
     assert residuals.iloc[-1] <= 1e-3 and (residuals.iloc[:-1] > 1e-3).all() and len(residuals) > 2
 
 

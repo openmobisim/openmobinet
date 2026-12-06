@@ -13,7 +13,7 @@ route's path size by length (Ben-Akiva and Bierlaire 1999) and b the class's coe
 Without congestion that is one loading. With congestion (cars) it is the stochastic user equilibrium (SUE), in
 which no traveller can lower the cost they perceive, found by the loop of `assign.equilibrium`: on these route sets,
 made once at free-flow cost (route-based), or on sets that grow by each pair's cheapest route at the costs of each
-iteration (link-based; `RouteSet.add`, `trim`).
+iteration (link-based; `RouteSet.add`).
 """
 
 import numpy as np
@@ -67,33 +67,28 @@ class RouteSet:
         self.length_m = self.sum(self.arc_length)
         self.path_size = self._path_sizes(self.arc_length)
 
-    def add(self, lengths, arcs):
-        """Add to each pair the route given for it when the route has a link and the pair does not have it yet:
-        one route per pair, in the pairs' order, its links laid end to end in `arcs`, `lengths[i]` of them for
-        pair i (as `graph.paths_arcs` gives them). The new routes come after the others, so a route keeps its
-        place and a vector over the routes grows by zeros at its end; the path sizes are taken again over each
-        pair's whole set. Returns the number of routes added."""
-        marks = self._marks(np.arange(self.n_pairs), lengths, arcs)
+    def add(self, pair, lengths, arcs):
+        """Add each route given that has a link and that its pair does not have yet: route i of pair `pair[i]`,
+        its `lengths[i]` links laid end to end in `arcs` (as `graph.paths_arcs` gives them). The new routes come
+        after the others, so a route keeps its place and a vector over the routes grows by zeros at its end; the
+        path sizes are taken again over each pair's whole set. Returns the number of routes added."""
         if self._known is None:
             self._known = set(self._marks(self.pair, np.diff(self.first_entry), self.arcs))
-        new = np.array([i for i, mark in enumerate(marks) if lengths[i] > 0 and mark not in self._known], dtype=int)
-        if len(new) == 0:
+        new = []
+        for i, mark in enumerate(self._marks(pair, lengths, arcs)):
+            if lengths[i] > 0 and mark not in self._known:
+                self._known.add(mark)
+                new.append(i)
+        if not new:
             return 0
-        self._known.update(marks[i] for i in new)
-        taken = np.zeros(self.n_pairs, dtype=bool)
+        new = np.array(new)
+        taken = np.zeros(len(lengths), dtype=bool)
         taken[new] = True
-        self.arcs = np.concatenate([self.arcs, arcs[taken[np.repeat(np.arange(self.n_pairs), lengths)]]])
+        self.arcs = np.concatenate([self.arcs, arcs[taken[np.repeat(np.arange(len(lengths)), lengths)]]])
         self.route = np.concatenate([self.route, self.n_routes + np.repeat(np.arange(len(new)), lengths[new])])
-        self.pair = np.concatenate([self.pair, new])
+        self.pair = np.concatenate([self.pair, np.asarray(pair)[new]])
         self._measure()
         return len(new)
-
-    def keep(self, kept):
-        """Keep only the routes `kept` (a boolean per route), in their order; the path sizes are taken again."""
-        entries = kept[self.route]
-        self.arcs, self.route = self.arcs[entries], (np.cumsum(kept) - 1)[self.route[entries]]
-        self.pair, self._known = self.pair[kept], None
-        self._measure()
 
     def _marks(self, pairs, lengths, arcs):
         """Each route's mark: its pair and the sums over its links of the links' two random marks (`link_marks`,
@@ -214,19 +209,6 @@ def place_in_group(group, order):
     place = np.empty(len(group), dtype=int)
     place[order] = np.arange(len(group)) - np.searchsorted(ordered, ordered)
     return place
-
-
-def trim(routes, flow, cost, trips, max_routes):
-    """At most `max_routes` routes for each pair of a set that grew: its routes of most flow `flow` (of equal flow
-    the cheaper by `cost`, then the one found first), over which the pair's trips `trips` are restated in
-    proportion to their flows. The set keeps only those routes, their path sizes taken again among them. Returns
-    their flows and the flow of the routes dropped."""
-    kept = place_in_group(routes.pair, np.lexsort((routes.number, cost, -flow, routes.pair))) < max_routes
-    on_kept = np.bincount(routes.pair[kept], weights=flow[kept], minlength=routes.n_pairs)
-    restated = flow[kept] * (trips / np.where(on_kept > 0, on_kept, 1.0))[routes.pair[kept]]
-    dropped = float(flow[~kept].sum())
-    routes.keep(kept)
-    return restated, dropped
 
 
 def routes_table(network, classes, graph, found, times):

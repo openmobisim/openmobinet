@@ -81,7 +81,7 @@ TWO_LINKS = [("one", 10.0, 1000.0), ("two", 12.0, 2000.0)]
 def test_the_link_based_sue_of_two_links_nears_the_root_with_more_iterations():
     """Two tiers: the difference from the root after 5 iterations, and a smaller one after 50 under 1e-9 of it."""
     root = logit_root(TWO_LINKS, 2000.0, 1.0)["one"]
-    after_5, after_50 = (abs(by_links(run(parallel(TWO_LINKS, 2000.0), nest_scale=1.0, gap=0.0, max_iterations=n).routes, "flow")["one"] - root) / root for n in (5, 50))
+    after_5, after_50 = (abs(by_links(run(parallel(TWO_LINKS, 2000.0), method="msa", nest_scale=1.0, gap=0.0, max_iterations=n).routes, "flow")["one"] - root) / root for n in (5, 50))
     print(f"link-based SUE, relative error of link one: {after_5:.2e} after 5, {after_50:.2e} after 50 iterations")
     assert after_50 < after_5 and after_50 < 1e-9
 
@@ -168,94 +168,34 @@ def test_the_links_carry_the_sum_of_the_flows_of_the_routes_that_use_them(sioux_
     assert result.links.set_index("link_id")["flow"].to_dict() == pytest.approx(expected, rel=1e-12, abs=1e-9)
 
 
-# The trim: links one (10 min, 1 000 veh/h), two (11 min, 800 veh/h) and three (12 min, 2 000 veh/h), 3 000 veh/h,
-# mu 1, at most 2 routes. The set takes them in that order: all 3 000 on link one take 10 * (1 + 0.15 * 3 ** 4) =
-# 131 min, so link two (11 min) comes next, and link three once both carry enough. Link two carries the least at
-# the SUE of the three (the root in the test): the set keeps links one and three, found first and last.
+# Three links: one (10 min, 1 000 veh/h), two (11 min, 800 veh/h) and three (12 min, 2 000 veh/h), 3 000 veh/h, mu
+# 1. The set takes them in that order: all 3 000 on link one take 10 * (1 + 0.15 * 3 ** 4) = 131 min, so link two
+# (11 min) comes next, and link three once both carry enough.
 THREE_LINKS = [("one", 10.0, 1000.0), ("two", 11.0, 800.0), ("three", 12.0, 2000.0)]
 
 
-@pytest.fixture(scope="module")
-def trimmed():
-    return run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2, gap=1e-11, max_iterations=3000)
+def test_every_route_found_keeps_its_flow_whatever_max_routes():
+    # At most 2 routes asked: the SUE is still that of the three links (the root in the test).
+    result = run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2, gap=1e-11, max_iterations=3000)
+    assert by_links(result.routes, "flow") == pytest.approx(logit_root(THREE_LINKS, 3000.0, 1.0), rel=1e-9)
 
 
-def kept_by_hand():
-    """The links of the two routes of most flow at the SUE of the three links."""
-    root = logit_root(THREE_LINKS, 3000.0, 1.0)
-    return sorted(sorted(root, key=root.get)[1:])
+def test_the_record_counts_the_routes_found():
+    # The three links, each found in its turn (above).
+    assert run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0).record["found"]["route_sets"]["routes_found"] == 3
 
 
-def test_the_trim_keeps_each_pairs_routes_of_most_flow(trimmed):
-    assert sorted(trimmed.routes["links"]) == kept_by_hand()
+def test_a_search_gives_each_pair_its_search_routes_cheapest_routes():
+    # Links of 10, 11 and 13 min, no congestion: the one search, at free-flow times, finds the two cheapest.
+    result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=2)
+    assert sorted(result.routes["links"]) == ["one", "two"]
 
 
-def test_the_record_counts_the_pairs_trimmed(trimmed):
-    # One pair, three routes, two kept.
-    assert trimmed.record["found"]["route_sets"]["pairs_trimmed"] == 1
-
-
-def test_after_the_trim_the_flows_are_the_sue_of_the_routes_kept(trimmed):
-    kept = [one for one in THREE_LINKS if one[0] in kept_by_hand()]
-    assert by_links(trimmed.routes, "flow") == pytest.approx(logit_root(kept, 3000.0, 1.0), rel=1e-9)
-
-
-def test_after_the_trim_a_pair_is_costed_by_the_logsum_of_the_routes_kept(trimmed):
-    # The cost of the set: -mu * ln of the sum over the routes in the routes table of exp(-cost / mu), mu = 1.
-    logsum = -math.log(sum(math.exp(-cost) for cost in trimmed.routes["cost"]))
-    assert trimmed.skims["cost"].tolist() == pytest.approx([logsum], rel=1e-12)
-
-
-def test_after_the_trim_the_links_carry_the_routes_kept_and_nothing_on_a_route_dropped(trimmed):
-    expected = {name: by_links(trimmed.routes, "flow").get(name, 0.0) for name, _, _ in THREE_LINKS}
-    assert trimmed.links.set_index("link_id")["flow"].to_dict() == pytest.approx(expected, rel=1e-12, abs=1e-12)
-
-
-def test_the_record_counts_a_pair_whose_cheapest_route_was_dropped(trimmed):
-    # Link two (11 min at no flow) is outside the set kept; at the SUE of links one and three both take more than
-    # 11 min when the root says so, and then link two is the pair's cheapest route.
-    root = logit_root([one for one in THREE_LINKS if one[0] != "two"], 3000.0, 1.0)
-    cheaper_outside = 11.0 < min(bpr(10.0, root["one"], 1000.0), bpr(12.0, root["three"], 2000.0))
-    assert trimmed.record["found"]["route_sets"]["pairs_cheapest_route_outside_set"] == int(cheaper_outside)
-
-
-@pytest.fixture(scope="module")
-def untrimmed(sioux_falls):
-    """Sioux Falls at a link-based SUE with at most 100 routes a pair: nothing is trimmed."""
-    return run(sioux_falls, max_routes=100)
-
-
-def test_the_loop_after_the_trim_has_its_own_budget_of_iterations():
-    # The two loops take k1 and k2 iterations with room enough; with max_iterations at the larger of them, under
-    # their sum, the run still ends at its gap.
-    case = parallel(THREE_LINKS, 3000.0)
-    roomy = run(case, nest_scale=1.0, max_routes=2, gap=1e-11, max_iterations=3000)
-    k2 = roomy.record["found"]["route_sets"]["iterations_after_trim"]
-    k1 = len(roomy.iterations) - k2
-    assert run(case, nest_scale=1.0, max_routes=2, gap=1e-11, max_iterations=max(k1, k2)).record["found"]["stopped_by"] == "gap"
-
-
-def test_without_congestion_the_flows_after_a_trim_are_the_logits_shares_of_the_routes_kept():
-    # Links of 4 min (O -> A), 8 and 9.5 (A -> D) and 12.5 (O -> D), no congestion, the path-size logit (b = -1),
-    # mu 0.5. The set starts from the three routes, 12, 13.5 and 12.5 min, with path sizes 5/6, 5/6 and 1: their
-    # weights exp(-c / mu) * PS are, against oa;ad1's, 1, exp(-3) and exp(-1) * 6 / 5. At most 2 routes: oa;ad1
-    # and od are kept, now with path size 1 each, and P(oa;ad1) = 1 / (1 + exp(-(12.5 - 12) / 0.5)).
-    classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 1.0, "car_ln_path_size": -1.0}}})
-    result = run(shared_links((4.0, 8.0, 9.5, 12.5), classes), congestion=False, seed_routes=3, max_routes=2)
-    share = 1 / (1 + math.exp(-1.0))
-    assert by_links(result.routes, "flow") == pytest.approx({"oa;ad1": 2000.0 * share, "od": 2000.0 * (1 - share)}, rel=1e-12)
-
-
-def test_at_a_stop_without_trim_every_pairs_cheapest_route_is_in_its_set(sioux_falls, untrimmed):
+def test_at_a_stop_every_pairs_cheapest_route_is_in_its_set(sioux_falls):
     # At the final link times, networkx's least time of each pair is the least time among the pair's routes.
-    least = untrimmed.routes.groupby(["origin", "destination"])["time_min"].min()
-    assert least.to_dict() == pytest.approx(least_times(sioux_falls, untrimmed.links.set_index("link_id")["time_min"]), rel=1e-12)
-
-
-def test_the_record_counts_no_pair_whose_cheapest_route_is_outside_its_set_at_a_stop_without_trim(untrimmed):
-    # The stop's iteration looked for each pair's cheapest route at the final costs and found none new (theory:
-    # a new route would have raised the residual above the gap).
-    assert untrimmed.record["found"]["route_sets"]["pairs_cheapest_route_outside_set"] == 0
+    result = run(sioux_falls)
+    least = result.routes.groupby(["origin", "destination"])["time_min"].min()
+    assert least.to_dict() == pytest.approx(least_times(sioux_falls, result.links.set_index("link_id")["time_min"]), rel=1e-12)
 
 
 def test_without_congestion_the_link_based_sue_is_all_or_nothing(sioux_falls):
@@ -318,7 +258,7 @@ def test_with_a_search_gap_a_route_is_looked_for_only_when_the_flows_are_settled
 def test_with_a_search_gap_successive_averages_count_their_steps_again_from_each_growth():
     # An iteration after the first that adds a route takes the first step again, 1 / 2 ** 0.75. (Without such a
     # growth there is no step to judge, and `max` refuses.)
-    seen, iterations = watched(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, search_gap=1e-3)
+    seen, iterations = watched(parallel(THREE_LINKS, 3000.0), method="msa", nest_scale=1.0, search_gap=1e-3)
     grew = [n for (_, before, _), (n, flows, _) in zip(seen, seen[1:]) if len(flows) > len(before)]
     assert max(abs(iterations[n - 1]["step"] / 2**-0.75 - 1) for n in grew) < 1e-12
 
