@@ -88,7 +88,7 @@ def test_the_classes_paying_different_costs_take_different_routes():
     assert on_ab.get("truck", 0.0) > on_ab.get("car", 0.0)
 
 
-def test_without_congestion_a_pairs_route_is_its_least_cost_route_by_networkx():
+def test_without_congestion_a_pairs_route_is_its_shortest_route_by_networkx():
     rng = np.random.default_rng(7)
     links = [(f"{a}{b}", a, b, float(rng.uniform(1.0, 10.0)), np.nan, 0.15, 4.0) for a in "PQRSTU" for b in "PQRSTU" if a != b and rng.random() < 0.5]
     case = case_of(links, [("P", "U", 10.0)])
@@ -146,3 +146,17 @@ def test_the_routes_picked_are_the_cheapest_then_of_most_flow_then_found_first()
         "cost": [5.0, 3.0, 3.0, 3.0, 9.0, 7.0], "flow": [1.0, 2.0, 4.0, 4.0, 0.0, 6.0],
     })  # fmt: skip
     assert picked(found, 3).groupby("destination")["number"].apply(list).to_dict() == {"D": [2, 3, 1], "E": [0]}
+
+
+def test_at_a_due_the_routes_picked_of_equal_cost_to_the_gap_are_those_of_most_flow():
+    # Three links of 10 min, 1 000, 800 and 600 veh/h, 2 400 trips, at DUE: equal times, the flows in proportion to
+    # the capacities, 1 000, 800 and 600. Their costs are equal to the gap; at most 2: links one and two.
+    from test_sue_link_based import parallel
+
+    case = parallel([("one", 10.0, 1000.0), ("two", 10.0, 800.0), ("three", 10.0, 600.0)], 2400.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(case.network, case.demand, mode="car", routes="shortest")
+    kept = result.loads["car"]
+    found = picked(kept.found(["O"], ["D"]), 2, result.record["settings"]["gap"])
+    assert sorted(kept.graph.link_ids[arcs][0] for arcs in found["arcs"]) == ["one", "two"]

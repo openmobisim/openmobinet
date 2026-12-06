@@ -216,8 +216,8 @@ def test_max_routes_limits_the_set():
 
 def test_a_route_of_length_zero_has_path_size_one():
     nodes = {"node_id": ["O", "D"], "x_m": [0.0, 0.0], "y_m": [0.0, 0.0]}
-    links = {"link_id": ["a", "b"], "upstream": ["O", "O"], "downstream": ["D", "D"], "modes": "walk", "length_m": [0.0, 0.0], "walk_time_min": [1.0, 1.0]}
-    assert run(case_of(nodes, links, 10.0, "walk"), "walk", routes="logit").routes["path_size"].tolist() == [1.0, 1.0]
+    links = {"link_id": ["a", "b"], "upstream": ["O", "O"], "downstream": ["D", "D"], "modes": "bike", "length_m": [0.0, 0.0], "bike_time_min": [1.0, 1.0]}
+    assert run(case_of(nodes, links, 10.0, "bike"), "bike", routes="logit").routes["path_size"].tolist() == [1.0, 1.0]
 
 
 # Two car routes of different cost, no congestion: a link of 10 min and a link of 13 min.

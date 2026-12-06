@@ -104,7 +104,7 @@ fn version() -> String {
 }
 
 /// `load(graph, cost, od_origin, od_destination, od_flow, threads) -> (arc_flow, least_cost)`:
-/// each pair's flow on its least-cost route. A pair without a route has an infinite least cost
+/// each pair's flow on its shortest route. A pair without a route has an infinite least cost
 /// and loads nothing.
 #[pyfunction]
 fn load<'py>(
@@ -160,7 +160,7 @@ fn costs<'py>(
 }
 
 /// `paths(graph, cost, od_origin, od_destination, threads) -> (lengths, arcs)`: each pair's
-/// least-cost route as its arcs from the origin to the destination; `lengths` the number of arcs
+/// shortest route as its arcs from the origin to the destination; `lengths` the number of arcs
 /// of each pair's route, `arcs` the routes one after the other.
 #[pyfunction]
 fn paths<'py>(

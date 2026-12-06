@@ -1,6 +1,6 @@
 //! The core of openmobinet, in pure Rust without Python: the kernels on plain arrays.
 //!
-//! [`graph`] holds the graph that is built once and searched many times; [`trees`] the least-cost
+//! [`graph`] holds the graph that is built once and searched many times; [`trees`] the shortest-path
 //! trees and what is read from them (loaded flows, costs, routes); [`routes`] the k cheapest routes
 //! of a pair; [`distinct`] the k cheapest that reach no group twice (transit routes); [`strategies`]
 //! the optimal strategies of transit travellers.

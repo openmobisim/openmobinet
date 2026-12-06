@@ -37,8 +37,9 @@ class Result:
 
     Kept in memory only, so that a result opened from a folder has none of them: `network` and `transit`, what
     the model ran on, and `loads`, per mode what its routes are found again from (`openmobinet.loads`): for a
-    mode assigned to shortest routes (all-or-nothing, DUE, system optimum) the loads its flows are made of (`routes_between`), and after `omn.run`
-    with transit lines the transit routes of the choice of mode.
+    mode assigned to shortest routes (all-or-nothing, DUE, system optimum) the loads its flows are made of
+    (`routes_between`), for a mode assigned by the logit its route sets, and after `omn.run` with transit lines the
+    transit routes of the choice of mode.
     """
 
     def __init__(self, record, **tables):

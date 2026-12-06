@@ -1,5 +1,5 @@
-//! Least-cost trees: from an origin to every node, or from every node to a destination, and what
-//! is read from them: loaded arc flows, least costs, sums of other arc values along the least-cost
+//! Shortest-path trees: from an origin to every node, or from every node to a destination, and what
+//! is read from them: loaded arc flows, least costs, sums of other arc values along the shortest
 //! routes, and the routes themselves.
 //!
 //! Every search is one tree per origin (or destination), which serves all its pairs. An arc of
@@ -61,7 +61,7 @@ pub(crate) enum Direction {
     Backward,
 }
 
-/// One least-cost tree and the memory it is grown in, reused from root to root.
+/// One shortest-path tree and the memory it is grown in, reused from root to root.
 pub(crate) struct Tree {
     /// The least cost between the root and each node; infinite where there is no route.
     pub(crate) cost: Vec<f64>,
@@ -193,7 +193,7 @@ fn rows_by_origin(od_origin: &[u32]) -> Vec<(u32, Vec<usize>)> {
     groups
 }
 
-/// Loads each pair's flow on its least-cost route.
+/// Loads each pair's flow on its shortest route.
 ///
 /// Returns the flow on every arc and the least cost of every pair, in the pairs' order. A pair
 /// whose destination cannot be reached has an infinite least cost and loads nothing; so does a
@@ -261,7 +261,7 @@ pub fn load(
 }
 
 /// The least cost from each origin to each destination, and for each array of `extras` (one value
-/// per arc) its sum along that least-cost route.
+/// per arc) its sum along that shortest route.
 ///
 /// Returns the cost matrix, origins by destinations in row order, then one matrix of the same
 /// shape per extra. Where a destination cannot be reached the cost is infinite and every extra is
@@ -321,7 +321,7 @@ pub fn costs(
     Ok((cost_matrix, extra_matrices))
 }
 
-/// The least-cost route of each pair, as its arcs from the origin to the destination.
+/// The shortest route of each pair, as its arcs from the origin to the destination.
 ///
 /// Returns the number of arcs of each pair's route, in the pairs' order, and the arcs of all
 /// routes one after the other. A pair without a route, or from a node to itself, has no arc.

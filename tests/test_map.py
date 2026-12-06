@@ -216,8 +216,8 @@ def pairs_result(car_trips=(60.0, 20.0), named=("car;bike", "car;bike")):
         ({"routes": "logit", "congestion": True, "objective": "user"}, {"car": "SUE route-based", "bike": "logit", "walk": "AON", "transit": "strategies"}),
     ],
 )
-def test_the_page_names_each_modes_assignment_as_the_lectures_do(tmp_path, car, names):
-    # A run's record of how it assigned each mode, named as the course's lectures name the assignments.
+def test_the_page_names_each_modes_assignment_as_it_is_usually_named(tmp_path, car, names):
+    # A run's record of how it assigned each mode, named as the assignments are usually named.
     settings = {"car": car, "bike": {"routes": "logit", "congestion": False}, "walk": {"routes": "shortest", "congestion": False}, "transit": {"routes": "strategies"}}
     result = omn.Result({"model": "run", "settings": settings}, modes=pairs_result().modes, routes=pairs_result().routes)
     meta, _ = read(result.map(tmp_path / "run.html", network()))
@@ -231,6 +231,15 @@ def test_the_page_names_a_link_based_sue_apart(tmp_path):
     result = omn.Result({"model": "run", "settings": settings}, modes=pairs_result().modes, routes=pairs_result().routes)
     meta, _ = read(result.map(tmp_path / "run.html", network()))
     assert meta["assignments"]["car"][0] == "SUE link-based"
+
+
+def test_the_page_names_a_grown_set_without_congestion_all_or_nothing(tmp_path):
+    # A set grows only under congestion: without it every pair keeps its cheapest route.
+    settings = {"car": {"routes": "logit", "congestion": False, "route_set": "grown"}, "bike": {"routes": "logit", "congestion": False},
+                "walk": {"routes": "shortest", "congestion": False}, "transit": {"routes": "strategies"}}  # fmt: skip
+    result = omn.Result({"model": "run", "settings": settings}, modes=pairs_result().modes, routes=pairs_result().routes)
+    meta, _ = read(result.map(tmp_path / "run.html", network()))
+    assert meta["assignments"]["car"][0] == "AON"
 
 
 def test_the_page_names_only_the_modes_a_run_assigned(tmp_path):
@@ -427,8 +436,8 @@ def test_the_page_shows_the_networks_credit(tmp_path):
 
 
 def test_a_source_given_replaces_the_networks_credit(tmp_path):
-    meta, _ = read(with_credit(network()).map(tmp_path / "net.html", source="drawn for a lecture"))
-    assert meta["source"] == "drawn for a lecture"
+    meta, _ = read(with_credit(network()).map(tmp_path / "net.html", source="drawn for a study"))
+    assert meta["source"] == "drawn for a study"
 
 
 def test_a_result_page_shows_the_credit_of_the_network_it_was_run_on(tmp_path):

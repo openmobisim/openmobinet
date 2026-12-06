@@ -1,6 +1,7 @@
 """The link-based stochastic user equilibrium (SUE, `route_set = "grown"`): route sets that grow by each pair's
-cheapest route at the costs of each iteration, trimmed at the end to `max_routes` routes. Every expected value is
-worked out by hand, found by bisection in the test, given by networkx, or a property.
+cheapest routes at the costs of the iterations, every route found keeping its flow; and the routes the choice of
+mode prices and the map draws. Every expected value is worked out by hand, found by bisection in the test, given
+by networkx, or a property.
 """
 
 import math
@@ -307,3 +308,21 @@ def test_the_map_draws_a_pairs_cheapest_routes_and_counts_those_the_assignment_u
     _, arrays = read(result.map(tmp_path / "three.html"))
     car = MODES.index("car")
     assert (int((arrays["om"] == car).sum()), int(arrays["qu"][car])) == (2, 3)
+
+
+def test_without_congestion_a_cars_logit_is_on_the_fixed_set_by_default():
+    # Seven links side by side, 10 to 16 min, no congestion: the set made at once holds max_routes, 6, of them.
+    links = [(f"l{minutes}", float(minutes), np.nan) for minutes in range(10, 17)]
+    case = parallel(links, 100.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(case.network, case.demand, mode="car", routes="logit", congestion=False)
+    assert len(result.routes) == 6
+
+
+def test_a_grown_set_asked_without_congestion_is_warned_of_once():
+    # A set grows only under congestion: every pair keeps its cheapest route, all-or-nothing.
+    case = parallel(TWO_LINKS, 2000.0)
+    with pytest.warns(omn.TableWarning, match="^grown_without_congestion") as caught:
+        omn.assign(case.network, case.demand, mode="car", routes="logit", route_set="grown", congestion=False)
+    assert len([one for one in caught if str(one.message).startswith("grown_without_congestion")]) == 1

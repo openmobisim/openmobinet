@@ -59,8 +59,8 @@ class Loads:
     `kind` says what the loads make: `user equilibrium`, `system optimum` or `all-or-nothing` (one loading).
     """
 
-    def __init__(self, network, graph, rows, mix, final_costs, final_times, kind, max_routes=1):
-        self.graph, self.kind, self.max_routes = graph, kind, max_routes
+    def __init__(self, network, graph, rows, mix, final_costs, final_times, kind, max_routes=1, gap=0.0):
+        self.graph, self.kind, self.max_routes, self.gap = graph, kind, max_routes, gap
         self.felt, self.other, self.weights = mix.felt, mix.other, np.asarray(mix.weights, dtype=float)
         self.final_costs = {c: np.asarray(cost, dtype=float)[graph.link_rows] for c, cost in final_costs.items()}
         self.times = np.asarray(final_times, dtype=float)[graph.link_rows]
@@ -68,12 +68,12 @@ class Loads:
         self.pairs = pairs_of(rows)
 
     @classmethod
-    def one(cls, network, graph, rows, class_costs, final_times, max_routes=1):
+    def one(cls, network, graph, rows, class_costs, final_times, max_routes=1, gap=0.0):
         """The single load of an assignment without congestion, made at the classes' costs `class_costs` (per
         link of the table; a missing cost is no link, as for the loading)."""
         other = {c: np.where(np.isnan(cost[graph.link_rows]), np.inf, cost[graph.link_rows]) for c, cost in class_costs.items()}
         single = SimpleNamespace(felt=[np.zeros(len(graph.link_rows))], other=other, weights=np.ones(1))
-        return cls(network, graph, rows, single, class_costs, final_times, "all-or-nothing", max_routes)
+        return cls(network, graph, rows, single, class_costs, final_times, "all-or-nothing", max_routes, gap)
 
     @property
     def mode(self):
@@ -167,12 +167,13 @@ class Loads:
 class SetRoutes:
     """The routes of a mode's assignment by the logit, its route sets (made at once or grown), kept with its result
     in memory only, as `Loads` keeps those of the other assignments. `chosen` holds per class its route set, its
-    pairs and its route flows; `final_costs` each class's cost of every link at the final times `final_times`."""
+    pairs and its route flows; `final_costs` each class's cost of every link at the final times `final_times`;
+    `max_routes` and `gap` the assignment's, for `picked`."""
 
     kind = "logit"
 
-    def __init__(self, network, graph, chosen, final_costs, final_times, max_routes):
-        self.graph, self.chosen, self.max_routes = graph, chosen, max_routes
+    def __init__(self, network, graph, chosen, final_costs, final_times, max_routes, gap):
+        self.graph, self.chosen, self.max_routes, self.gap = graph, chosen, max_routes, gap
         self.final_costs = {c: np.asarray(cost, dtype=float)[graph.link_rows] for c, cost in final_costs.items()}
         self.times = np.asarray(final_times, dtype=float)[graph.link_rows]
 
@@ -202,14 +203,18 @@ class SetRoutes:
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
 
 
-def picked(found, max_routes):
+def picked(found, max_routes, gap=0.0):
     """The routes of each pair and class, of those its assignment used (`found`: `origin`, `destination`,
     `class_id`, `cost` at the final times, `flow`, `number` the order found), that the choice of mode prices and
-    the map draws: its `max_routes` routes of lowest cost (of equal cost the one of more flow, then the one found
-    first), or all of them when the assignment used fewer. The assignment itself keeps every route, with its
-    flow. Returns those rows of `found`, cheapest first."""
-    order = found.sort_values(["origin", "destination", "class_id", "cost", "flow", "number"], ascending=[True, True, True, True, False, True], kind="stable")
-    return order[order.groupby(["origin", "destination", "class_id"], sort=False).cumcount().to_numpy() < max_routes]
+    the map draws: its `max_routes` routes of lowest cost, or all of them when the assignment used fewer. Costs
+    within the relative `gap` of the pair's cheapest count as equal (a DUE's used routes cost the same to its
+    gap); of equal cost the route of more flow comes first, then the one found first. The assignment itself keeps
+    every route, with its flow. Returns those rows of `found`, cheapest first."""
+    pair = ["origin", "destination", "class_id"]
+    least = found.groupby(pair)["cost"].transform("min")
+    ranked = found.assign(ranked=found["cost"].where(found["cost"] - least > gap * least, least))
+    order = ranked.sort_values([*pair, "ranked", "flow", "number"], ascending=[True, True, True, True, False, True], kind="stable")
+    return order[order.groupby(pair, sort=False).cumcount().to_numpy() < max_routes].drop(columns="ranked")
 
 
 class TransitChoice:

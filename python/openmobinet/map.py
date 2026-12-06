@@ -45,6 +45,7 @@ import numpy as np
 import pandas as pd
 
 from openmobinet import _core, tables
+from openmobinet.assign import DEFAULTS
 from openmobinet.loads import picked
 from openmobinet.network import DEGREES, EARTH_RADIUS_M
 
@@ -372,14 +373,14 @@ def _pair_tables(result):
     return pairs, by_mode[["trips", "cost", "time"]]
 
 
-def _road_journeys(found, max_routes, mode):
+def _road_journeys(found, max_routes, gap, mode):
     """Per pair, of the routes `found` a road mode's assignment used (with each route's links' rows, `rows`), those
     the map draws (`loads.picked`), the classes added: [links' rows, trips per hour, time at the final times,
     None]; and per pair the number of routes the assignment used (the classes added)."""
     found = found.assign(key=[rows.tobytes() for rows in found["rows"]])
     used = found.groupby(["origin", "destination"])["key"].nunique()
     out, place = {}, {}
-    for origin, destination, key, rows, flow, time in picked(found, max_routes)[["origin", "destination", "key", "rows", "flow", "time_min"]].itertuples(index=False):
+    for origin, destination, key, rows, flow, time in picked(found, max_routes, gap)[["origin", "destination", "key", "rows", "flow", "time_min"]].itertuples(index=False):
         journeys = out.setdefault((origin, destination, mode), [])
         at = place.setdefault((origin, destination, key), len(journeys))
         if at == len(journeys):
@@ -391,16 +392,16 @@ def _road_journeys(found, max_routes, mode):
 def _load_journeys(kept, held):
     """`_road_journeys` of the pairs `held`, from a mode's routes kept in memory (`openmobinet.loads`)."""
     found = kept.found([o for o, _ in held], [d for _, d in held])
-    return _road_journeys(found.assign(rows=[kept.graph.link_rows[arcs] for arcs in found["arcs"]]), kept.max_routes, kept.mode)
+    return _road_journeys(found.assign(rows=[kept.graph.link_rows[arcs] for arcs in found["arcs"]]), kept.max_routes, kept.gap, kept.mode)
 
 
-def _table_journeys(routes, network, held, max_routes):
+def _table_journeys(routes, network, held, max_routes, gap):
     """`_road_journeys` of the pairs `held`, from the `routes` table (a result opened from a folder)."""
     routes = routes[pd.MultiIndex.from_frame(routes[["origin", "destination"]]).isin(held) & routes["links"].notna()]
     link_row = pd.Series(np.arange(len(network._links)), index=network._links["link_id"].to_numpy())
     rows = [link_row.reindex([link for link in links.split(";") if link]).dropna().to_numpy(dtype=np.int64) for links in routes["links"]]
     mode = routes["mode"].iloc[0] if len(routes) else None
-    return _road_journeys(routes.assign(rows=rows, number=routes["route"]), max_routes, mode)
+    return _road_journeys(routes.assign(rows=rows, number=routes["route"]), max_routes, gap, mode)
 
 
 def _line_calls(transit):
@@ -493,8 +494,9 @@ def _journeys(result, transit, network, held, modes):
             out.update(drawn), used.update(counted)
             notes[mode] = NOTES[kept[mode].kind].format(Mode=word, routes=kept[mode].max_routes)
         elif mode != "transit" and "links" in tabled.columns and tabled["links"].notna().any():
-            max_routes = _settings_of(result, mode).get("max_routes", 6)
-            drawn, counted = _table_journeys(tabled, network, held, max_routes)
+            settings = {**DEFAULTS, **_settings_of(result, mode)}
+            max_routes = settings["max_routes"]
+            drawn, counted = _table_journeys(tabled, network, held, max_routes, settings["gap"])
             out.update(drawn), used.update(counted)
             notes[mode] = NOTES["logit"].format(Mode=word, routes=max_routes)
         elif mode == "transit" and transit is None and (mode in kept or len(tabled)):
@@ -595,7 +597,7 @@ def _provenance(network, result):
 
 
 def _assignment_of(mode, settings):
-    """How a run assigned a mode, as the lectures name it: a short name and a long one, or None."""
+    """How a run assigned a mode, as the assignments are usually named: a short name and a long one, or None."""
     routes = settings.get("routes")
     if mode == "transit":
         return {"strategies": ["strategies", "optimal strategies"], "logit": ["logit", "stochastic assignment (logit)"]}.get(routes)
@@ -605,6 +607,8 @@ def _assignment_of(mode, settings):
                 return ["SUE link-based", "stochastic user equilibrium, link-based (SUE)"]
             return ["SUE route-based", "stochastic user equilibrium, route-based (SUE)"]
         return ["SO", "system optimum"] if settings.get("objective") == "system" else ["DUE", "deterministic user equilibrium (DUE)"]
+    if routes == "logit" and settings.get("route_set") == "grown":  # a set grows only under congestion
+        return ["AON", "all-or-nothing (shortest path)"]
     return {"logit": ["logit", "stochastic assignment (logit)"], "shortest": ["AON", "all-or-nothing (shortest path)"]}.get(routes)
 
 

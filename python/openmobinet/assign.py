@@ -26,7 +26,7 @@ from openmobinet.result import Result
 from openmobinet.skim import pairs_table, zone_costs
 
 #: The settings of an assignment and their defaults; `routes`, `congestion` and `route_set` depend on the mode
-#: (below).
+#: (`settings_of`).
 DEFAULTS = {
     "routes": None,
     "congestion": None,
@@ -62,14 +62,14 @@ STEP_PRECISION = 1e-12
 #: How each mode chooses its routes by default: spread by a logit model (cars at the SUE), or all on the shortest
 #: route (walkers, all-or-nothing).
 DEFAULT_ROUTES = {"car": "logit", "bike": "logit", "walk": "shortest"}
-#: Each mode's route sets under the logit by default: grown for cars (the link-based SUE), made at once for the others.
-DEFAULT_ROUTE_SET = {"car": "grown", "bike": "fixed", "walk": "fixed"}
 
 
-def settings_of(mode, given):
-    """The settings of a run for `mode`: those given, the others at their defaults.
+def settings_of(mode, given, counts=None):
+    """The settings of a run for `mode`: those given, the others at their defaults. Its warnings are counted in
+    `counts` (a dict).
 
-    `routes` is `shortest` or `logit` (default: car and bike logit, walk shortest). `congestion` is true by
+    `routes` is `shortest` or `logit` (default: car and bike logit, walk shortest). Walking never has an
+    alternative: `logit` for walkers is warned of once and replaced by their shortest path. `congestion` is true by
     default for cars; bike and walk times never depend on flow. Under congestion: `method` is
     `biconjugate_frank_wolfe` (the default: the best step towards a mix of the all-or-nothing flows, or under
     the logit of its shares, and the two points before, which needs fewer iterations), `frank_wolfe` (the best
@@ -82,27 +82,35 @@ def settings_of(mode, given):
     SUE, whose route flows move until their residual is `gap`: by the best step on Fisk's objective, or under
     `msa` by 1 / (n + 1) ** `step_exponent` (0.75 by default; 1 is the method of successive averages; a smaller
     exponent takes larger steps, and above 1 the steps die out before the equilibrium is reached). `route_set` is
-    `fixed` (the default for bikes and walkers: each pair's set is made once, at free-flow cost; the SUE is
-    route-based) or `grown` (the default for cars: the SUE is link-based: each pair's set starts from its
+    `grown` (the default under congestion: the SUE is link-based: each pair's set starts from its
     `search_routes` cheapest routes at free-flow cost, or from the `seed_routes` routes the route-set search finds
     for it there, as for a fixed set of that size, and takes each pair's `search_routes` cheapest routes at the
     costs of an iteration when they are new: whenever the residual on the present sets is at or under
-    `search_gap` (0.001 by default; infinity: at every iteration). Every route found keeps its flow. `threads` is 0 for one per core, and a run never uses more
-    threads than the machine has cores, whatever is asked."""
+    `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow) or `fixed`
+    (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the SUE is
+    route-based). A set grows only under congestion: `grown` asked without it is warned of once, and every pair
+    keeps its cheapest route (all-or-nothing). `threads` is 0 for one per core, and a run never uses more threads
+    than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
     if unknown:
         raise ValueError(f"settings: {sorted(unknown)} are not settings; the settings are {', '.join(DEFAULTS)}")
-    run = {**DEFAULTS, **given}
+    run, counts = {**DEFAULTS, **given}, {} if counts is None else counts
     if run["routes"] is None:
         run["routes"] = DEFAULT_ROUTES[mode]
-    if run["route_set"] is None:
-        run["route_set"] = DEFAULT_ROUTE_SET[mode]
+    if mode == "walk" and run["routes"] == "logit":
+        tables.warn(counts, "walking_by_logit", ["walk"], "mode asked to choose routes by the logit, which walking never does: walkers take their shortest path")
+        run["routes"] = "shortest"
+    run["congestion"] = mode == "car" if run["congestion"] is None else bool(run["congestion"]) and mode == "car"
+    if run["route_set"] is None:  # a set grows only under congestion
+        run["route_set"] = "grown" if run["congestion"] else "fixed"
+    elif run["routes"] == "logit" and run["route_set"] == "grown" and not run["congestion"]:
+        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so every pair keeps its cheapest route (all-or-nothing)"
+        tables.warn(counts, "grown_without_congestion", [mode], about)
     for name, words in CHOICES.items():
         if run[name] not in words:
             raise ValueError(f"settings: {name} is '{run[name]}'; it is one of {', '.join(words)}")
-    run["congestion"] = mode == "car" if run["congestion"] is None else bool(run["congestion"]) and mode == "car"
     for name in ("link_penalty", "path_size_penalty"):
         if isinstance(run[name], (bool, str)):
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a number, zero or more")
@@ -665,8 +673,8 @@ def assign(network, demand, classes=None, mode="car", **settings):
     """
     started = time.perf_counter()
     classes = Classes() if classes is None else classes
-    run = settings_of(mode, settings)
     counts = {}
+    run = settings_of(mode, settings, counts)
     graph = mode_graph(network, mode)
     rows, lost, intrazonal_trips = demand_rows(demand, classes, mode, graph, counts)
     free_flow = costs.free_flow_min(network, mode)
@@ -732,11 +740,11 @@ def loads_of(network, mode, graph, rows, run, mix, class_costs, time_min, chosen
     the choice of mode and the map): under the logit its route sets (`chosen`); else the loads of its equilibrium
     (`mix`), or its one loading at the classes' final costs."""
     if run["routes"] == "logit":
-        return {mode: SetRoutes(network, graph, chosen, class_costs, time_min, run["max_routes"])}
+        return {mode: SetRoutes(network, graph, chosen, class_costs, time_min, run["max_routes"], run["gap"])}
     if not run["congestion"]:
-        return {mode: Loads.one(network, graph, rows, class_costs, time_min, run["max_routes"])}
+        return {mode: Loads.one(network, graph, rows, class_costs, time_min, run["max_routes"], run["gap"])}
     kind = "system optimum" if run["objective"] == "system" else "user equilibrium"
-    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind, run["max_routes"])}
+    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind, run["max_routes"], run["gap"])}
 
 
 def link_costs(network, classes, mode, time_min, with_trips):

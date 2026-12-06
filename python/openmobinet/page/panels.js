@@ -344,7 +344,7 @@ function legendSections(forExport) {
     const rows = [tripLegendItems(), [["origin", "", "mark:A"], ["destination", "", "mark:B"]]];
     out.push({ title: "Trips between two zones", rows: forExport ? [tripJourneyItems(), ...rows] : rows, note: "line = mode; colour = journey" + (forExport ? "" : ", as in the list") + "; journeys on one street drawn side by side as one ribbon" });
   }
-  // How the run assigned each mode, as the lectures name it.
+  // How the run assigned each mode, as the assignments are usually named.
   const how = MODES.filter((name) => HOW[name]);
   if (how.length) out.push({ title: "Assignment", rows: how.map((name) => [[name + ": " + HOW[name][1], TH.modes[MODES.indexOf(name)], STYLE_OF_MODE[MODES.indexOf(name)]]]) });
   if (S.ly.links && (Q || WQ)) {

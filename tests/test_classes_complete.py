@@ -115,7 +115,7 @@ def test_toll_the_free_link_takes_two_minutes_more_than_the_tolled_one():
     assert times == pytest.approx([bpr(10.0, x1), bpr(10.0, 2000.0 - x1)], rel=1e-9)
 
 
-def test_toll_every_classs_used_links_have_its_least_cost():
+def test_toll_every_classs_used_links_are_on_its_shortest_routes():
     """Wardrop's condition per class, from the result's tables: a class's cost of a link is its time plus the
     class's coefficient times 2 euros on link two; a link the class uses (above 1e-6 veh/h) costs at most 1e-6 min
     more than the class's cheapest link."""
@@ -337,7 +337,7 @@ def test_twins_at_equilibrium_load_the_links_as_one_class():
     assert flows.tolist() == pytest.approx([x1, 2000.0 - x1], rel=1e-6)
 
 
-def test_twins_at_equilibrium_each_use_only_links_of_least_cost():
+def test_twins_at_equilibrium_each_use_only_links_of_their_shortest_routes():
     # Wardrop's condition per class: a link a class uses (above 1e-6 veh/h) takes at most 1e-6 min more than the
     # quicker link.
     result = run(parallel([10.0, 12.0]), TWIN_ROWS, TWINS, gap=1e-12)
@@ -379,7 +379,7 @@ CONSTANT = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5
 ONE_CLASS = [("A", "B", "c", "car", 100.0)]
 
 
-def test_constant_the_skim_of_least_cost_routes_holds_it():
+def test_constant_the_skim_of_shortest_routes_holds_it():
     # The least route costs 10, plus 5.
     assert run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, congestion=False).skims["cost"].tolist() == [15.0]
 

@@ -59,8 +59,9 @@ UNCONGESTED = ("routes", "nest_scale", "max_routes", "link_penalty", "path_size_
 ROUTE_SET = ("nest_scale", "max_routes")
 
 
-def settings_of(given):
-    """The settings of each part of a run: of the mode loop, of each road mode's assignment, of transit's.
+def settings_of(given, counts=None):
+    """The settings of each part of a run: of the mode loop, of each road mode's assignment, of transit's; their
+    warnings counted in `counts`.
 
     `routes` is a dict that may name each mode's way of choosing routes (`{"car": "logit"}`; the others at their
     defaults); `mode_iterations` and `mode_gap` end the mode loop, `max_seconds` ends it and each car
@@ -79,11 +80,10 @@ def settings_of(given):
     if not loop["mode_gap"] >= 0:
         raise ValueError(f"settings: mode_gap is {loop['mode_gap']}; it is zero or more")
     shared = {name: value for name, value in given.items() if name in ROAD_DEFAULTS and name != "routes"}
-    by_mode = {"car": road_settings("car", {**shared, "routes": routes.get("car")})}
+    by_mode = {"car": road_settings("car", {**shared, "routes": routes.get("car")}, counts)}
     for mode in ("bike", "walk"):
-        by_mode[mode] = road_settings(mode, {name: value for name, value in shared.items() if name in UNCONGESTED} | {"routes": routes.get(mode)})
-    if by_mode["walk"]["routes"] != "logit":  # walkers take their shortest path: their route set is that one route
-        by_mode["walk"]["max_routes"] = 1
+        by_mode[mode] = road_settings(mode, {name: value for name, value in shared.items() if name in UNCONGESTED} | {"routes": routes.get(mode)}, counts)
+    by_mode["walk"]["max_routes"] = 1  # walkers take their shortest path: their route set is that one route
     taken = {name: given[name] for name in ("wait_factor", "max_routes", "nest_scale", "threads") if name in given}
     by_mode["transit"] = transit_settings({**taken, "routes": routes.get("transit", TRANSIT_DEFAULTS["routes"])})
     loop["max_seconds"] = by_mode["car"]["max_seconds"]
@@ -135,7 +135,7 @@ def mode_costs(network, classes, mode, run, rows, result):
     infinite for a row without a route."""
     graph = mode_graph(network, mode)
     lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
-    found = picked(result.loads[mode].found(rows["origin"], rows["destination"]), run["max_routes"])
+    found = picked(result.loads[mode].found(rows["origin"], rows["destination"]), run["max_routes"], run["gap"])
     found = found.sort_values(["origin", "destination", "class_id", "number"], kind="stable")  # each set in its own order
     cost = {}
     for class_id, mine in found.groupby("class_id", sort=False):
@@ -209,8 +209,8 @@ def run(network, demand, classes=None, transit=None, **settings):
     """
     started = time.perf_counter()
     classes = Classes() if classes is None else classes
-    loop, by_mode = settings_of(settings)
     counts = {}
+    loop, by_mode = settings_of(settings, counts)
     rows, named, intrazonal_trips, lost = demand_of_run(demand, network, classes, transit, counts)
     trips = rows["trips_per_h"].to_numpy(dtype=float)
     cost = np.full(named.shape, np.inf)

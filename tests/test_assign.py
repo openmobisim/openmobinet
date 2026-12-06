@@ -118,7 +118,7 @@ HAND_FLOWS = {
 }  # fmt: skip
 
 
-def test_each_trip_uses_the_connectors_of_its_least_cost_route():
+def test_each_trip_uses_the_connectors_of_its_shortest_route():
     network, demand = hand_case(HAND_DEMAND)
     links = omn.assign(network, demand, mode="car", routes="shortest", congestion=False).links.set_index("link_id")
     expected = {link: HAND_FLOWS.get(link, 0.0) for link in links.index}
@@ -220,7 +220,7 @@ def test_the_shortest_route_from_a_zone_to_itself_is_an_empty_table():
     assert len(omn.shortest_route(network, "A", "A", mode="car")) == 0
 
 
-def test_a_link_column_called_cost_does_not_replace_a_pairs_cost_in_a_least_cost_skim():
+def test_a_link_column_called_cost_does_not_replace_a_pairs_cost_in_a_shortest_route_skim():
     # A to B costs 2.2 min on its links; a link column named `cost` (7 on every link) at a coefficient of 0.1 adds
     # 0.7 on each of the route's three links: the pair's cost is 4.3, and the column's sum, 21, is in `link_cost`.
     network, _ = hand_case(HAND_DEMAND)
@@ -257,7 +257,7 @@ def tolled(mode="car"):
     return omn.Network.from_tables(nodes, links, zones)
 
 
-def test_a_skim_sums_the_time_the_length_and_the_toll_along_the_least_cost_route():
+def test_a_skim_sums_the_time_the_length_and_the_toll_along_the_shortest_route():
     # Coefficients 0.1 per minute and 0.5 per euro: route 1 costs 1.0 + 1.5 = 2.5, route 2 costs 1.2, the least:
     # time 12 min, length 5 000 m, toll 0.
     classes = omn.Classes({"payer": {"coefficients": {"car_drive_min": 0.1, "money_eur": 0.5}}})
@@ -539,6 +539,12 @@ def test_routes_least_cost_is_refused_as_any_unknown_word():
     # The routes of all-or-nothing and of the DUE are named `shortest`.
     with pytest.raises(ValueError, match="routes is 'least_cost'"):
         settings_of("car", {"routes": "least_cost"})
+
+
+def test_walking_asked_by_logit_takes_its_shortest_path_and_is_warned_of():
+    # Walking never has an alternative.
+    with pytest.warns(omn.TableWarning, match="^walking_by_logit"):
+        assert settings_of("walk", {"routes": "logit"})["routes"] == "shortest"
 
 
 def test_congestion_asked_for_bikes_stays_off():
