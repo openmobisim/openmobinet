@@ -504,7 +504,7 @@ def test_the_limit_on_a_stops_distance_is_not_among_a_read_cases_run_settings(tm
 
 
 #: The credit each case's network licence asks of a map: Delft's network is OpenStreetMap data (ODbL 1.0, its
-#: LICENCE.md), DOTNET's a synthetic city under CC BY 4.0 (the user, 2026-12-05).
+#: LICENCE.md), DOTNET's a synthetic city under CC BY 4.0.
 CREDITS = {"delft": "© OpenStreetMap contributors", "dotnet": "DOTNET, a synthetic city, CC BY 4.0"}
 
 

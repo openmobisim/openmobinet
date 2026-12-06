@@ -208,7 +208,7 @@ def test_a_run_records_the_route_set_settings_of_cars_and_bikes():
 
 
 def test_walking_is_costed_by_its_shortest_path_alone():
-    # Walkers take their shortest path (the user, 2026-12-06): with three walk routes of 2 500, 2 550 and 2 750 m
+    # Walkers take their shortest path: with three walk routes of 2 500, 2 550 and 2 750 m
     # at 5 km/h and the default 6 routes, walking's cost is the shortest's 30 minutes (coefficient 1), not a logsum.
     links = {**side_step_links(), "modes": "walk", "walk_speed_km_h": 5.0}
     case = case_of(SIDE_STEP_NODES, links, modes="walk")

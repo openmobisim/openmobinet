@@ -310,8 +310,8 @@ def test_the_step_exponent_bends_the_steps():
 
 
 def test_a_step_exponent_above_one_is_taken():
-    # 1 / (n + 1) ** 2: a quarter, a ninth. (Such steps die out before the equilibrium is reached; it is the user's
-    # to choose.)
+    # 1 / (n + 1) ** 2: a quarter, a ninth. (Such steps die out before the equilibrium is reached; the
+    # setting is taken as given.)
     assert stochastic(3, step_exponent=2.0).iterations["step"].tolist()[:2] == [1 / 4, 1 / 9]
 
 

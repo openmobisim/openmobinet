@@ -647,8 +647,9 @@ def assign(network, demand, classes=None, mode="car", **settings):
     """Assign the demand of one mode: every demand row naming `mode` travels by it.
 
     Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
-    `max_iterations`, `gap`, `nest_scale`, `max_routes`, `step_exponent`, `route_set`, `search_gap`,
-    `search_routes`, `seed_routes`, `threads`. With shortest routes and without congestion this is the all-or-nothing assignment
+    `max_iterations`, `max_seconds`, `gap`, `nest_scale`, `max_routes`, `link_penalty`, `path_size_penalty`,
+    `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`, `threads`. With shortest routes and
+    without congestion this is the all-or-nothing assignment
     at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
     With logit routes the trips of a pair spread over its route set: one loading without congestion, the
     stochastic user equilibrium (SUE) with it, route-based or link-based (`route_set`; the record of a

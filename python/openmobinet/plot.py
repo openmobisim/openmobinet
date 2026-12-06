@@ -669,5 +669,7 @@ def run_convergence(result, axes=None, path=None):
     left.set_xlabel("mode iteration")
     right.set_xlabel("iteration of the last car equilibrium")
     _title(left, "the mode loop")
-    _title(right, "the cars' user equilibrium")
+    car_settings = settings.get("car", {}) if isinstance(settings.get("car"), dict) else {}
+    equilibrium = "SUE" if car_settings.get("routes") == "logit" else "system optimum" if car_settings.get("objective") == "system" else "DUE"
+    _title(right, f"the cars' {equilibrium}")
     return _saved(axes, path)
