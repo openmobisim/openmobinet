@@ -520,14 +520,15 @@ function drawPick() {
   }
   if (S.picking === 2) drawMark(ctx, "A", sx(ZX[S.pickFrom]), sy(ZY[S.pickFrom]));
 }
-// The zone at (px, py): the one whose mark is nearest, within 10 px; else the one whose outline holds the point; else
-// the zone without an outline whose mark is nearest, within 20 px; else none (-1).
+// The zone at (px, py): the one whose mark is nearest, within 10 px; else the zone without an outline (it can be
+// taken only by its mark) whose mark is nearest, within 20 px; else the one whose outline holds the point; else none.
 function zoneUnder(px, py) {
   const near = (limit, only) => { let best = -1, bd = limit; for (let z = 0; z < NZ; z++) { if (only && !only(z)) continue; const d = Math.hypot(sx(ZX[z]) - px, sy(ZY[z]) - py); if (d < bd) { bd = d; best = z; } } return best; };
   const marked = near(10); if (marked >= 0) return marked;
+  const bare = near(20, (z) => ZONE_POLY[z].length < 6); if (bare >= 0) return bare;
   const mx = S.cx + (px - W / 2) * S.mpp, my = S.cy - (py - H / 2) * S.mpp;
   for (let z = 0; z < NZ; z++) if (ZONE_POLY[z].length >= 6 && insideZone(z, mx, my)) return z;
-  return near(20, (z) => ZONE_POLY[z].length < 6);
+  return -1;
 }
 function pickAt(px, py) {
   const z = zoneUnder(px, py);

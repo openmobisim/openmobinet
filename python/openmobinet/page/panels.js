@@ -180,6 +180,9 @@ function pairText(p) { return "#" + (p + 1) + " · " + placeName(p, 0) + " → "
 function selectPair(k, fit) {
   if (!HAS_ROUTES || !(Number.isInteger(k) && k >= -1 && k < NP)) return;
   S.pair = k; S.hoverOpt = -1; JLEGS = new Map(); S.picking = 0; S.pickFrom = null;
+  // Until a mode's chip is ticked or unticked, a pair shows its busiest mode's journeys (the first in its list), each
+  // in a colour of its own; once chosen, the modes shown stay from pair to pair.
+  if (k >= 0 && !S.modesChosen) S.hidden = new Set(MODES.map((_, m) => m).filter((m) => m !== A.om[A.qs[k]]));
   if (k >= 0) {
     const box = [Math.min(ZX[A.qo[k]], ZX[A.qd[k]]), Math.min(ZY[A.qo[k]], ZY[A.qd[k]]), Math.max(ZX[A.qo[k]], ZX[A.qd[k]]), Math.max(ZY[A.qo[k]], ZY[A.qd[k]])];
     for (const o of pairOptions(k)) { const legs = journeyLegs(o); JLEGS.set(o, legs); legsBox(legs, box); }
@@ -222,6 +225,7 @@ function tripPanel() {
   const modes = [...byMode.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
   const costOf = (m) => { const o = opts.find((q) => A.om[q] === m); return o === undefined || !isFinite(A.oc[o]) ? "" : ", cost " + num(A.oc[o]); };
   h += '<div class="chips">' + modes.map(([m, n]) => '<label class="chip' + (S.hidden.has(m) ? " off" : "") + '" title="Draw this mode\'s journeys on the map, or not' + escHtml(costOf(m)) + '"><input type="checkbox" data-m="' + m + '"' + (S.hidden.has(m) ? "" : " checked") + "> " + MODES[m] + " " + (100 * n / all).toFixed(1) + "%</label>").join("") + "</div>";
+  if (!S.modesChosen && modes.length > 1) h += '<div class="more">Drawn: the mode with the most trips. Tick a mode to draw its journeys too.</div>';
   h += '<div class="opthead"><span>Journey</span><span title="The share of the route\'s length on its mode\'s route 1">on 1st</span><span>share</span><span>time</span></div>';
   for (const o of opts) {
     if (!listedOption(o)) continue;
@@ -242,7 +246,7 @@ function tripPanel() {
   if (closed.length) h += '<div class="more">' + escHtml(closed.map((name) => name[0].toUpperCase() + name.slice(1)).join(", ") + ": none of this pair's demand rows names " + (closed.length > 1 ? "them" : "it") + ", so none of its trips can go by " + (closed.length > 1 ? "them" : "it") + ".") + "</div>";
   box.title = "Shares of the pair's trips per hour, all classes; a route's time at the run's final times (a transit route's with its waits), a mode's without routes drawn from the skims (the mean over classes, weighted by trips). Hover a journey to see it alone; click it to zoom to it.";
   box.innerHTML = h;
-  box.querySelectorAll(".chip input").forEach((c) => c.addEventListener("change", () => { const m = +c.dataset.m; if (c.checked) S.hidden.delete(m); else S.hidden.add(m); S.hoverOpt = -1; tripPanel(); renderLegend(); redraw(false); writeHash(); }));
+  box.querySelectorAll(".chip input").forEach((c) => c.addEventListener("change", () => { const m = +c.dataset.m; S.modesChosen = true; if (c.checked) S.hidden.delete(m); else S.hidden.add(m); S.hoverOpt = -1; tripPanel(); renderLegend(); redraw(false); writeHash(); }));
   box.querySelectorAll(".opt").forEach((row) => {
     const o = +row.dataset.o;
     row.addEventListener("pointerenter", () => { if (S.hidden.has(A.om[o]) || !isDrawn(o)) return; S.hoverOpt = o; redraw(false); });
@@ -366,7 +370,7 @@ function renderLegend() {
 function writeHash() {
   const p = new URLSearchParams(); p.set("t", S.theme); p.set("m", S.mode); p.set("c", S.colour); p.set("w", S.width);
   if (S.pair >= 0) p.set("p", S.pair); if (S.sel) p.set("li", S.sel.kind[0] + S.sel.id);
-  if (S.hidden.size) p.set("hm", [...S.hidden].join(".")); if (S.allOpts) p.set("ao", "1");
+  if (S.modesChosen) p.set("hm", [...S.hidden].join(".") || "-"); if (S.allOpts) p.set("ao", "1");
   p.set("ly", Object.keys(LAYER_KEY).filter((k) => S.ly[k]).map((k) => LAYER_KEY[k]).join("") || "-");
   p.set("z", [S.cx.toFixed(1), S.cy.toFixed(1), S.mpp.toFixed(3)].join(","));
   history.replaceState(null, "", "#" + p.toString());
@@ -377,7 +381,7 @@ function readHash() {
   if (p.get("m") && (p.get("m") === "all" || p.get("m") in MODE_BIT)) S.mode = p.get("m");
   if (p.get("c")) S.colour = p.get("c"); if (p.get("w")) S.width = p.get("w");
   if (p.get("ly") !== null) for (const k of Object.keys(LAYER_KEY)) S.ly[k] = p.get("ly").includes(LAYER_KEY[k]);
-  if (p.get("hm")) for (const m of p.get("hm").split(".")) if (/^[0-3]$/.test(m)) S.hidden.add(+m);
+  if (p.get("hm") !== null) { S.modesChosen = true; for (const m of p.get("hm").split(".")) if (/^[0-3]$/.test(m)) S.hidden.add(+m); }
   if (p.get("ao") === "1") S.allOpts = true;
   return p;
 }

@@ -215,7 +215,7 @@ function categoryColours(names) {
   let i = 0;
   return names.map((n) => (n in modeColour ? modeColour[n] : free[i++ % free.length]));
 }
-const S = { theme: "paper", mode: "all", colour: "none", width: "none", pair: -1, link: -1, zone: -1, sel: null, hover: -1, hoverItem: null, hoverOpt: -1, allOpts: false, allPairs: false, hidden: new Set(), picking: 0, pickFrom: null, cx: 0, cy: 0, mpp: 1, ly: { links: true, bike: false, walk: false, transit: false, zones: true, connectors: true } };
+const S = { theme: "paper", mode: "all", colour: "none", width: "none", pair: -1, link: -1, zone: -1, sel: null, hover: -1, hoverItem: null, hoverOpt: -1, allOpts: false, allPairs: false, hidden: new Set(), modesChosen: false, picking: 0, pickFrom: null, cx: 0, cy: 0, mpp: 1, ly: { links: true, bike: false, walk: false, transit: false, zones: true, connectors: true } };
 let TH = TOK[S.theme], TABLES = {};
 // What the links are drawn by now: Q the colour's quantity (null: one colour), WQ the width's, and their scales.
 let Q = null, WQ = null, QLO = 0, QHI = 1, WMAX = 1, CATS = [];
