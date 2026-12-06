@@ -1,0 +1,97 @@
+# Route sets
+
+The logit assignments (the stochastic assignment, the two stochastic user equilibria, and the logit among transit
+routes) spread each pair's trips over a set of routes, and the choice of mode prices each mode by the routes its
+assignment used. This page says how the sets are made, which settings shape them, and which routes the choice of
+mode and the map take.
+
+## The settings
+
+| Setting | Unit | Default | Meaning |
+|---|---|---|---|
+| `max_routes` | routes | 6 | The size of a fixed route set; and, for every assignment, how many of a pair's routes the choice of mode prices and the map draws. |
+| `link_penalty` | none | 0.2 | How the routes of a set are made to differ: each route after the first is the cheapest loopless route at link costs raised by the routes already in the set, a link that $n$ of them take costing `link_penalty` × $n$ × its cost more. |
+| `path_size_penalty` | cost | 0 | A second way to make them differ, in cost units: a link that $n$ routes of the set take costs `path_size_penalty` × (its length / the first route's length) × $n/(n+1)$ more. |
+| `route_set` | none | `grown` for cars, `fixed` for bikes and walkers | `fixed`: each pair's `max_routes` routes are made once, at free-flow cost (the route-based SUE). `grown`: the sets grow during the assignment (the link-based SUE). |
+| `search_gap` | none | 0.001 | Under `grown`: new routes are looked for when the residual of the route flows on the present sets is at or under this number (infinity: at every iteration). |
+| `search_routes` | routes | 1 | Under `grown`: the routes each pair gains at a search, its cheapest loopless routes at the costs of the iteration (1: its cheapest route). |
+| `seed_routes` | routes | 0 | Under `grown`: the sets start from each pair's cheapest route at free-flow cost (0), or from the `seed_routes` routes a fixed set of that size would hold. |
+
+[Parameters](parameters) gives where each default comes from.
+
+## A fixed set
+
+A fixed set is made once, at the class's free-flow costs. Its first route is the pair's cheapest loopless route.
+Each next route is the cheapest loopless route at raised costs that is not in the set yet: a link that $n$ routes
+of the set already take costs $(1 + \lambda n)$ times its cost, plus $\pi\,(l_a / L_1)\,n/(n+1)$, with
+$\lambda$ the `link_penalty`, $\pi$ the `path_size_penalty`, $l_a$ the link's length and $L_1$ the first route's
+length. The raised costs only choose the routes: the routes are then costed at their own costs and listed
+cheapest first. With both penalties 0 the set is the pair's `max_routes` cheapest loopless routes; on a grid of
+city streets these are nearly one route (they differ by a block here and there), which is why the default penalty
+is above 0. A penalty below about 0.05 can make the search slower than none, because the routes already found then
+cost little more and have to be stepped past.
+
+`omn.routes(network, origin, destination, mode, k, ...)` gives the fixed set of one pair at free-flow times, with
+each route's probability by the logit within the set. On DOTNET, the bike routes of one pair, without and with
+the default penalty:
+
+```python
+import openmobinet as omn
+
+dotnet = omn.case("dotnet")
+for penalty in (0.0, 0.2):
+    routes = omn.routes(dotnet.network, "z037", "z026", mode="bike", classes=dotnet.classes,
+                        class_id="bike_only", link_penalty=penalty)
+    print(routes[["route", "links", "length_m", "time_min", "path_size", "probability"]].round(3).to_string(index=False))
+```
+
+```
+ route                                                             links  length_m  time_min  path_size  probability
+     0                       bike:41-40;bike:40-35;bike:35-34;bike:34-28    6000.0      24.0      0.306        0.227
+     1                       bike:41-40;bike:40-35;bike:35-29;bike:29-28    6000.0      24.0      0.306        0.227
+     2                       bike:41-36;bike:36-35;bike:35-34;bike:34-28    6000.0      24.0      0.472        0.227
+     3                       bike:41-36;bike:36-35;bike:35-29;bike:29-28    6000.0      24.0      0.472        0.227
+     4 bike:41-40;bike:40-35;bike:35-34;bike:34-33;bike:33-27;bike:27-28    8000.0      32.0      0.542        0.046
+     5 bike:41-40;bike:40-35;bike:35-29;bike:29-23;bike:23-22;bike:22-28    8000.0      32.0      0.542        0.046
+ route                                                  links  length_m  time_min  path_size  probability
+     0            bike:41-40;bike:40-35;bike:35-34;bike:34-28    6000.0      24.0      0.444        0.227
+     1            bike:41-40;bike:40-35;bike:35-29;bike:29-28    6000.0      24.0      0.444        0.227
+     2            bike:41-36;bike:36-35;bike:35-34;bike:34-28    6000.0      24.0      0.444        0.227
+     3            bike:41-36;bike:36-35;bike:35-29;bike:29-28    6000.0      24.0      0.444        0.227
+     4 bike:41-40;bike:40-39;bike:39-33;bike:33-27;bike:27-28    8000.0      32.0      0.833        0.046
+     5 bike:41-36;bike:36-24;bike:24-23;bike:23-22;bike:22-28    8000.0      32.0      0.833        0.046
+```
+
+The four routes of 6 000 m (24 minutes) are the same in both sets. Without a penalty, the two routes of 8 000 m
+are detours of the first two that keep half their links (path size 0.542); with the penalty they take other
+streets (path size 0.833). The bike classes of DOTNET have a path-size coefficient of 0, so the probabilities
+depend on the times alone: each 24-minute route gets 22.7 % and each 32-minute route 4.6 %. The sets are kept with
+the network, by mode, size, penalty and cost: runs on the same network reuse them, and a changed network makes its
+own.
+
+## A set that grows
+
+Under `route_set="grown"` (the link-based SUE, the cars' default), each pair's set starts from its cheapest route
+at free-flow cost (or from `seed_routes` routes made as for a fixed set). Whenever the residual of the route flows
+on the present sets is at or under `search_gap`, each pair's `search_routes` cheapest loopless routes at the
+current link times join its set if they are new. A new route starts without flow and takes its share from the next
+iterations; every route found keeps its flow to the end, even when it is no longer among the cheapest. A route is
+numbered in the order it was found. [Assignments](assignments) compares the two kinds of set on the built-in cases.
+
+## The routes an assignment keeps, and the routes the choice of mode and the map take
+
+**An assignment keeps every route it uses, with its flow.** For a logit assignment they are its route sets, in the
+result's `routes` table. For an assignment to shortest routes (all-or-nothing, the DUE, the system optimum) they are
+the shortest routes of its all-or-nothing loadings, each with the weight of the loadings that took it;
+`result.routes_between(origin, destination)` finds them again from the loadings, which the result keeps in memory.
+
+**The choice of mode and the map take, of those routes, each pair's `max_routes` routes of lowest cost** at the
+final times (of two routes of equal cost the one of more flow, then the one found first), or all of them when the
+assignment used fewer. The choice of mode prices the mode by the logsum over those routes, with path sizes taken
+over them, so that every mode is priced over at most `max_routes` routes and the modes compare fairly; the map
+draws them, each with its trips, and says on the pair's card when the assignment used more. **Walking**, assigned
+to its shortest path by default, always has that one route.
+
+The skims keep each assignment's own meaning: a DUE's skim is its least cost, a logit's the logsum over all its
+routes. So when a link-based SUE used more than `max_routes` routes for a pair, its skim and its cost in the choice
+of mode differ (see [The choice of mode](mode-choice)).

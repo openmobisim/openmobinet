@@ -1,19 +1,100 @@
 # openmobinet
 
 openmobinet is a static, multimodal network model for strategic planning and for teaching it: cars, bikes, walkers
-and frequency-based transit are assigned to a network, modes are chosen by a logit model, and the results feed
-accessibility, appraisal, resilience and network design studies. It is in development, and this manual will grow
-with it.
+and frequency-based transit are assigned to a network, and travellers choose among the modes by a nested logit
+model whose costs come from those assignments. It is written for planners and for students and teachers of
+transport network modelling. The methods are written in Python with numpy, so that they can be read and changed;
+the searches on the graph run in a compiled core, in parallel on the processor's cores.
+
+```
+pip install openmobinet
+```
+
+## Getting started
+
+- [Getting started](getting-started): installing the package, and a first run of the built-in case DOTNET with its
+  summary, its map and a figure.
+
+## Data
+
+- [The tables](tables): every column of the nodes, links, zones, demand, classes and transit tables, with its unit.
+- [Zones, centroids and connectors](zones): where a zone's trips enter the network, and how to give zones
+  centroids.
+- [The built-in cases](cases): DOTNET and Delft, a case as a folder, and the converters of the TNTP and GMNS Plus
+  formats.
+- [Changing a network](changing-a-network): closing links, changing capacities, adding links, and comparing two
+  runs.
+
+## Models
+
+- [Classes and costs](classes-and-costs): every cost is the sum of coefficient times attribute; the coefficients,
+  tolls and the path size.
+- [Assignments](assignments): all-or-nothing, the stochastic assignment, the deterministic and stochastic user
+  equilibria, the system optimum, each with how it works, its settings, its advantages and disadvantages, and a
+  comparison on the built-in cases.
+- [Route sets](route-sets): how a pair's routes are found, and which routes the choice of mode and the map take.
+- [The path-size logit](path-size-logit): why the route with the largest share is not always the cheapest.
+- [The choice of mode](mode-choice): the nested logit, the logsum and the mode loop.
+- [Transit](transit): optimal strategies and logit transit routes, waits and the parts of a journey.
+- [Parameters](parameters): every setting with its unit, its default and where that default comes from.
+
+## Results
+
+- [Reading results](results): every table of a result, the record, saving and opening.
+- [The interactive map](map): what it shows and how to use it.
+- [Figures](figures): the figures of `omn.plot`.
 
 ## Validation and performance
 
 - [The user equilibrium of cars](benchmarks): the three methods (successive averages, Frank-Wolfe, biconjugate
   Frank-Wolfe) on five networks whose equilibrium is known: how close each run's link flows are to the known
   flows when it stops, what stopped it, and how long it took.
+- [The methods and their tests](tests): what the tests of each method check, and where their expected values come
+  from.
+
+```{toctree}
+:hidden:
+:caption: Getting started
+
+getting-started
+```
+
+```{toctree}
+:hidden:
+:caption: Data
+
+tables
+zones
+cases
+changing-a-network
+```
+
+```{toctree}
+:hidden:
+:caption: Models
+
+classes-and-costs
+assignments
+route-sets
+path-size-logit
+mode-choice
+transit
+parameters
+```
+
+```{toctree}
+:hidden:
+:caption: Results
+
+results
+map
+figures
+```
 
 ```{toctree}
 :hidden:
 :caption: Validation and performance
 
 benchmarks
+tests
 ```

@@ -1,0 +1,299 @@
+# Assignments
+
+An assignment puts the trips of one mode on the network's routes. openmobinet has the classical assignments of
+transport network modelling, each under its usual name. `omn.assign` assigns one mode (car, bike or walk), every
+demand row that names the mode travelling by it; `omn.assign_transit` assigns transit; `omn.run` assigns every
+mode inside the choice of mode, each by its own assignment. The settings `routes`, `congestion` and `route_set`
+choose the assignment:
+
+| Assignment | Settings | Modes | Default for |
+|---|---|---|---|
+| All-or-nothing (AON) | `routes="shortest"`, without congestion | car, bike, walk | walkers |
+| Stochastic assignment (logit, without congestion) | `routes="logit"`, without congestion | car, bike, walk | bikes |
+| Deterministic user equilibrium (DUE) | `routes="shortest"`, cars with congestion | car | |
+| System optimum | `routes="shortest"`, `objective="system"` | car | |
+| Stochastic user equilibrium (SUE), route-based | `routes="logit"`, `route_set="fixed"`, cars with congestion | car | |
+| Stochastic user equilibrium (SUE), link-based | `routes="logit"`, `route_set="grown"`, cars with congestion | car | cars |
+| Optimal strategies | `omn.assign_transit(..., routes="strategies")` | transit | transit |
+| Logit transit routes | `omn.assign_transit(..., routes="logit")` | transit | |
+
+Car times rise with flow by default (`congestion=True` for cars; `congestion=False` gives cars the assignments
+without congestion); bike and walking times never depend on flow. In `omn.assign` the settings are keywords; in
+`omn.run`, `routes` is a dict by mode and the other settings apply to every mode that reads them:
+
+```python
+import openmobinet as omn
+
+dotnet = omn.case("dotnet")
+due = omn.assign(dotnet.network, dotnet.demand, dotnet.classes, mode="car", routes="shortest")
+run = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, routes={"car": "shortest"})
+```
+
+`omn.assign` here is the DUE of the cars alone (every demand row naming the car travels by car); `omn.run` a whole
+run whose cars are at the DUE. The [transit](transit) page describes the two assignments of transit; this page
+describes the others, and ends with a comparison of all of them on the two built-in cases.
+
+## The delay function
+
+A car link's time rises with its flow by the function of the Bureau of Public Roads (1964):
+
+$$t_a(X_a) = t_{0,a} \left(1 + \alpha \left(\frac{X_a}{C_a}\right)^{\beta}\right),$$
+
+with $t_{0,a}$ the free-flow time (minutes), $X_a$ the flow in car equivalents per hour, $C_a$ the capacity in
+vehicles per hour, and $\alpha$ and $\beta$ the settings `bpr_alpha` (0.15) and `bpr_beta` (4), or the link's own
+columns of those names. A link without a capacity keeps its free-flow time. The flow may exceed the capacity: the
+time then rises steeply, but the link still carries the flow.
+
+## All-or-nothing (AON)
+
+**How it works.** Every pair's trips, per class, go on the pair's cheapest route at the free-flow costs. One tree
+of cheapest routes from each origin zone serves all its destinations.
+
+**Settings.** `routes="shortest"`; for cars also `congestion=False`.
+
+**Advantages.** It is the simplest assignment and the fastest (0.02 seconds for the cars of DOTNET, 0.5 seconds
+for those of Delft), and it is exact. For walkers it is the default: a walker takes the shortest path, and in the
+choice of mode walking has that one route, never a set of alternatives.
+
+**Disadvantages.** It ignores congestion: on DOTNET, cars alone, its most loaded car link carries 3.6 times its
+capacity. All of a pair's trips take one route, so a small change of cost can move all of them at once to another route;
+among routes of equal cost the one taken is fixed but follows no rule to rely on.
+
+## Stochastic assignment (logit, without congestion)
+
+**How it works.** Each pair has a route set of `max_routes` routes (6 by default), found once at free-flow costs:
+its cheapest route, then routes that differ from those found before (see [Route sets](route-sets)). The pair's
+trips spread over them by the logit of their costs with the path-size term (see
+[Classes and costs](classes-and-costs)), in one loading:
+
+$$P_r \propto \exp(-c_r/\mu - b\,\ln PS_r).$$
+
+**Settings.** `routes="logit"`, `max_routes`, `nest_scale` ($\mu$, 0.5 cost units), `link_penalty`,
+`path_size_penalty`, and the class's coefficient `<mode>_ln_path_size` ($b$).
+
+**Advantages.** Travellers who perceive costs differently spread over routes that are nearly as good, so a pair's
+trips are not all on one route, and the result changes smoothly with the costs. It is the default for bikes, whose
+times do not depend on flow.
+
+**Disadvantages.** Without congestion, the shares do not respond to crowding. The result depends on the route set
+and on $\mu$: every route of the set gets a share, also one much slower than the cheapest (on DOTNET, at free-flow
+times, 56.5 % of the car trips would take a route more than 10 % slower than their pair's fastest).
+
+## Deterministic user equilibrium (DUE)
+
+**How it works.** Wardrop's first principle (1952): at the equilibrium no traveller can lower their cost by
+changing route, so every route that carries a pair's trips has the pair's least cost, and no unused route costs
+less. The link flows that meet it minimise Beckmann's objective (Beckmann, McGuire and Winsten 1956),
+
+$$\min_x \; \sum_a \int_0^{X_a} t_a(u)\,du \;+\; \text{the classes' other costs},$$
+
+and they are found by repeating all-or-nothing loadings at the current times and moving the flows a step towards
+each:
+
+1. $x$ = the all-or-nothing flows at free-flow times.
+2. At iteration $n$: load all-or-nothing at the times of $x$, giving $y$; compute the relative gap
+   $(\sum_a x_a m_a - \sum_a y_a m_a) / \sum_a x_a m_a$, with $m_a$ each class's cost of the link in minutes; stop
+   when it is at most `gap`, or after `max_iterations` iterations or `max_seconds` seconds.
+3. Move $x \leftarrow x + s\,(y - x)$ and go back to 2.
+
+The `method` sets the step $s$ and the point moved towards:
+
+- `msa`, the method of successive averages: $s = 1/(n+1)$;
+- `frank_wolfe` (Frank and Wolfe 1956): the step that minimises Beckmann's objective on the line from $x$ to $y$;
+- `biconjugate_frank_wolfe` (Mitradjieva and Lindberg 2013), the default: the best step towards a mix of $y$ and
+  the points of the two iterations before, chosen so that each move is conjugate to the two moves before it; near
+  the equilibrium it does not zigzag as Frank and Wolfe does, and needs far fewer iterations.
+
+When the classes with car trips count as different numbers of cars, the line search has no objective to follow,
+and successive averages are used whatever `method` asks.
+
+**Settings.** `routes="shortest"` (with congestion), `method`, `gap` (0.0001), `max_iterations` (500),
+`max_seconds` (3 600 s), `bpr_alpha`, `bpr_beta`. The record of the result says what stopped the loop
+(`stopped_by`: `gap`, `max_iterations` or `max_seconds`); a run stopped above its gap is counted under the warning
+`gap_not_reached`.
+
+**Routes.** Because every used route has the least cost, a pair often uses one route: in a whole run of DOTNET with
+its cars at the DUE (`omn.run(..., routes={"car": "shortest"})`, 2.66 seconds), 1 142 of its 1 640 pairs of zones
+have one car route. The link flows of the equilibrium are unique when every link's cost rises with its flow (as on the built-in
+cases), but
+how a pair's trips split among its routes of equal cost is not: it is what the iterations leave, each all-or-nothing
+loading carrying the weight the steps gave it. `result.routes_between(origin, destination)` finds those routes
+again, each with its weight and flow:
+
+```python
+import openmobinet as omn
+
+dotnet = omn.case("dotnet")
+due = omn.assign(dotnet.network, dotnet.demand, dotnet.classes, mode="car", routes="shortest", gap=1e-5)
+print(due.routes_between("z037", "z026", class_id="car_and_bike")[["route", "links", "time_min", "weight", "flow"]])
+```
+
+For this pair of DOTNET, cars alone, the three methods give these weights to the pair's four routes of 23.14
+minutes (the routes through node `n35`; route numbers as the biconjugate method numbers them):
+
+| Method | Iterations | Relative gap at the stop | Run time (s) | Weight of route 0 | Weight of route 1 | Weight of route 2 | Weight of route 3 | Weight of other routes |
+|---|---|---|---|---|---|---|---|---|
+| `biconjugate_frank_wolfe` | 552 | 0.0000094 | 0.97 | 0.287 | 0.255 | 0.237 | 0.221 | 0 |
+| `frank_wolfe` | 5 000 | 0.000023 | 8.11 | 0.267 | 0.260 | 0.245 | 0.228 | 0.00003 |
+| `msa` | 5 000 | 0.00014 | 4.00 | 0.272 | 0.250 | 0.240 | 0.238 | 0.0004 |
+
+(The runs asked a gap of 0.00001 within 5 000 iterations; only the biconjugate method reached it.)
+
+**Advantages.** It is the classical equilibrium, and its link flows are unique; the biconjugate method finds them
+fast (0.46 seconds to a gap of 0.0001 for the cars of DOTNET, 0.82 seconds for Delft's).
+
+**Disadvantages.** No trips spread over routes that are nearly as cheap as the cheapest: a route 1 % dearer
+carries nothing. The shares of a pair's routes of equal cost depend on the method and on where it stopped.
+
+## System optimum
+
+**How it works.** The flows that minimise the total time of all travellers, $\sum_a X_a\, t_a(X_a)$ (plus the
+classes' other costs). It is the same loop as the DUE, with each traveller choosing routes on the time they add to
+all, the marginal time $t_a(X_a) + X_a\, t_a'(X_a)$, instead of their own; the times reported are the real ones.
+
+**Settings.** `routes="shortest"`, `objective="system"`, and the settings of the DUE.
+
+**Use.** It is the benchmark the DUE is compared with: the difference is the cost of each traveller choosing for
+themselves (on DOTNET, cars alone, the system optimum's vehicle hours are 0.4 % below the DUE's; on Delft 2.4 %).
+Its skims still hold each pair's least cost at the real times, which is not what its travellers pay: they are
+spread so that the total is least. There is no system optimum under logit routes.
+
+## Stochastic user equilibrium (SUE)
+
+The SUE is the logit of the stochastic assignment under congestion (Daganzo and Sheffi 1977): no traveller can
+lower the cost they perceive by changing route. Its route flows $f$ minimise Fisk's objective (Fisk 1980),
+
+$$\sum_a \int_0^{X_a} t_a(u)\,du \;+\; \text{the other costs} \;+\; \sum_c \frac{\mu}{k_c} \sum_{r} f_r \left(\ln f_r - 1 + b_c \ln PS_r\right),$$
+
+with $k_c$ the class's coefficient on car time and $b_c$ its path-size coefficient, and they are found by the loop
+of the DUE on route flows: at each iteration the point $y$ is the logit's shares of each pair's trips at the
+current times, and the gap is the residual $\sum_r |f_r - y_r| / \sum$ trips, which stops the loop at `gap`. Under
+`biconjugate_frank_wolfe` (the default) and `frank_wolfe` the step is the best on Fisk's objective; under `msa`
+the step is $1/(n+1)^{e}$, with $e$ the setting `step_exponent` (0.75; 1 is successive averages, a smaller value
+takes larger steps). openmobinet has two SUEs, which differ in where each pair's routes come from.
+
+### Route-based SUE
+
+**How it works.** Each pair's `max_routes` routes are found before the loading, at free-flow costs (the cheapest,
+then routes that differ by the `link_penalty`), and stay fixed; the trips spread over them by the path-size logit,
+$P_r \propto \exp(-c_r/\mu - b\,\ln PS_r)$, at the congested costs.
+
+**Settings.** `routes="logit"`, `route_set="fixed"`, and those of the stochastic assignment and of the loop.
+
+**Advantages.** The result is smooth: on the cars alone, 1 % more demand moves only 0.16 % (DOTNET) and 0.068 %
+(Delft) of the link flow beyond that 1 % (see the comparison below). Every pair has several routes, so every pair
+spreads its trips.
+
+**Disadvantages.** The set is fixed before congestion, and can hold routes far slower than the fastest at the
+congested times: on DOTNET, cars alone, the slowest route of a pair takes a median 225 % longer than its fastest,
+and 37.8 % of the trips take a route more than 10 % slower than their pair's fastest (Delft: 19.5 % longer, and
+25.6 % of the trips).
+
+### Link-based SUE
+
+**How it works.** Each pair's set starts from its cheapest route at free-flow costs and grows during the
+assignment, by column generation: whenever the residual of the route flows on the present sets is at or under
+`search_gap` (0.001 by default, so when the flows have settled), each pair's cheapest route at the current times
+joins its set if it is new. Every route found keeps its flow, and the trips spread over the routes found by the
+path-size logit. With the default method, the step is the biconjugate Frank-Wolfe step on Fisk's objective.
+
+**Settings.** `routes="logit"`, `route_set="grown"` (the cars' default), `search_gap`, `search_routes` (the routes
+each pair gains at a search: 1, its cheapest; more, its cheapest loopless routes at those costs), `seed_routes`
+(0: the sets start from the cheapest route; more: from that many routes found as for a fixed set), and those of
+the stochastic assignment and of the loop. The record of the result says, under `route_sets`, how many routes were
+found and at which iteration the sets last grew.
+
+**Advantages.** Its routes are the cheapest at some congested state, so few trips take a route much slower than
+their pair's fastest (cars alone: 14.7 % of the trips on DOTNET and 4.2 % on Delft take a route more than 10 %
+slower, against 37.8 % and 25.6 % in the route-based SUE). It is fast (0.34 seconds on DOTNET, 0.62 on Delft).
+
+**Disadvantages.** A pair whose cheapest route never changes keeps that one route, and for it the result is the
+all-or-nothing (cars alone: 30.6 % of DOTNET's trips and 44.5 % of Delft's are in such pairs). On some networks
+the result jumps with a small change of demand, because a route nearly as cheap as the cheapest joins only when it
+becomes the cheapest, and then takes a large share at once: on Delft, 1 % more demand moves 1.9 % of the link flow
+beyond that 1 %, against 0.077 % on DOTNET. `search_routes=2` adds each pair's two cheapest routes at each search;
+it cures this on Delft (0.065 %), but on DOTNET it moves 0.40 %, puts more trips on slower routes (19.1 % on
+routes more than 10 % slower) and takes longer (0.75 seconds against 0.34).
+
+## The assignments compared on the built-in cases
+
+Every car assignment of this page, run with `omn.assign` on the cars alone of each built-in case (every demand row
+naming the car travels by car: 23 960 trips per hour on DOTNET, 23 751 on Delft), at the default settings but
+those named, each on a freshly read network. The gap at the stop is the relative gap for the DUE and the system
+optimum, the residual of the route flows for the SUE. The run times are those of an Apple M2 Pro laptop (12 cores)
+shared with other work at the time; they vary from run to run.
+
+**DOTNET, cars alone**
+
+| Assignment | Iterations | Gap at the stop | Stopped by | Run time (s) | Mean car trip time (min) | Car hours travelled per hour (h/h) |
+|---|---|---|---|---|---|---|
+| All-or-nothing (at free-flow times) | 1 | | | 0.02 | 7.40 | 2 956 |
+| Stochastic assignment (logit, at free-flow times) | 1 | | | 0.12 | 9.16 | 3 657 |
+| DUE, `msa` | 500 | 0.0014 | `max_iterations` | 0.41 | 14.94 | 5 965 |
+| DUE, `frank_wolfe` | 500 | 0.00032 | `max_iterations` | 0.86 | 14.92 | 5 957 |
+| DUE, `biconjugate_frank_wolfe` | 229 | 0.000099 | `gap` | 0.46 | 14.91 | 5 955 |
+| System optimum, `biconjugate_frank_wolfe` | 500 | 0.000093 | `gap` | 0.94 | 14.85 | 5 932 |
+| SUE route-based, `msa` | 145 | 0.000098 | `gap` | 0.38 | 17.75 | 7 088 |
+| SUE route-based, `biconjugate_frank_wolfe` | 21 | 0.000058 | `gap` | 0.26 | 17.75 | 7 088 |
+| SUE link-based, `msa` | 417 | 0.000098 | `gap` | 0.60 | 15.85 | 6 329 |
+| SUE link-based, `biconjugate_frank_wolfe` | 75 | 0.000059 | `gap` | 0.34 | 15.85 | 6 330 |
+| SUE link-based, `search_routes=2` | 65 | 0.000091 | `gap` | 0.75 | 16.15 | 6 448 |
+
+**Delft, cars alone**
+
+| Assignment | Iterations | Gap at the stop | Stopped by | Run time (s) | Mean car trip time (min) | Car hours travelled per hour (h/h) |
+|---|---|---|---|---|---|---|
+| All-or-nothing (at free-flow times) | 1 | | | 0.50 | 5.76 | 2 211 |
+| Stochastic assignment (logit, at free-flow times) | 1 | | | 1.13 | 6.23 | 2 394 |
+| DUE, `msa` | 271 | 0.000099 | `gap` | 8.54 | 6.22 | 2 390 |
+| DUE, `frank_wolfe` | 13 | 0.000098 | `gap` | 0.86 | 6.22 | 2 390 |
+| DUE, `biconjugate_frank_wolfe` | 11 | 0.000085 | `gap` | 0.82 | 6.22 | 2 391 |
+| System optimum, `biconjugate_frank_wolfe` | 34 | 0.000092 | `gap` | 1.67 | 6.07 | 2 333 |
+| SUE route-based, `msa` | 20 | 0.000091 | `gap` | 1.07 | 6.58 | 2 533 |
+| SUE route-based, `biconjugate_frank_wolfe` | 3 | 0.000029 | `gap` | 1.01 | 6.58 | 2 533 |
+| SUE link-based, `msa` | 47 | 0.000086 | `gap` | 0.74 | 6.19 | 2 381 |
+| SUE link-based, `biconjugate_frank_wolfe` | 6 | 0.0000083 | `gap` | 0.62 | 6.19 | 2 381 |
+| SUE link-based, `search_routes=2` | 6 | 0.000070 | `gap` | 1.68 | 6.19 | 2 380 |
+
+The mean trip time counts the connectors; the hours travelled leave them out (Delft has connectors, DOTNET none).
+The route-based runs include the search of the route sets; on Delft it takes most of their second.
+
+The routes each assignment used, per pair of zones and class (3 196 pairs and classes on DOTNET, 1 632 on Delft),
+and how much 1 % more demand moves the link flows: the sum over the car links of $|x'_a - 1.01\,x_a|$ over the
+sum of $1.01\,x_a$, with $x$ the flows at the demand and $x'$ those at 1.01 times it (each run stopped at the
+default gap, which itself leaves differences of this order). For the DUE, its routes are those
+`routes_between` finds again.
+
+**DOTNET, cars alone**
+
+| Assignment | Routes per pair and class (mean) | Routes of the pair and class with the most | Trips in pairs and classes with one route (%) | Trips on a route more than 10 % slower than the pair's fastest (%) | Slowest route over fastest, median over pairs and classes (% longer) | Link flow moved beyond 1 % by 1 % more demand (%) |
+|---|---|---|---|---|---|---|
+| Stochastic assignment (logit, at free-flow times) | 6.0 | 6 | 0 | 56.5 | 66.7 | 0 |
+| DUE, `biconjugate_frank_wolfe` | 1.4 | 9 | 48.3 | 0 | 0 | 0.39 |
+| SUE route-based | 6.0 | 6 | 0 | 37.8 | 224.7 | 0.16 |
+| SUE link-based | 1.9 | 7 | 30.6 | 14.7 | 0 | 0.077 |
+| SUE link-based, `search_routes=2` | 3.0 | 8 | 0 | 19.1 | 24.0 | 0.40 |
+
+**Delft, cars alone**
+
+| Assignment | Routes per pair and class (mean) | Routes of the pair and class with the most | Trips in pairs and classes with one route (%) | Trips on a route more than 10 % slower than the pair's fastest (%) | Slowest route over fastest, median over pairs and classes (% longer) | Link flow moved beyond 1 % by 1 % more demand (%) |
+|---|---|---|---|---|---|---|
+| Stochastic assignment (logit, at free-flow times) | 6.0 | 6 | 0.7 | 27.8 | 20.6 | 0 |
+| DUE, `biconjugate_frank_wolfe` | 1.2 | 5 | 62.8 | 0 | 0 | 0.34 |
+| SUE route-based | 6.0 | 6 | 0.7 | 25.6 | 19.5 | 0.068 |
+| SUE link-based | 1.3 | 3 | 44.5 | 4.2 | 0 | 1.9 |
+| SUE link-based, `search_routes=2` | 2.3 | 6 | 0.7 | 5.6 | 0.6 | 0.065 |
+
+What the tables show:
+
+- **Spread against realism.** The route-based SUE spreads every pair's trips but keeps routes chosen before
+  congestion, many of them slow; the link-based SUE keeps only routes that were the cheapest at some congested
+  state, but leaves many pairs on one route. The DUE leaves most pairs on one route by its principle.
+- **Smoothness.** Under congestion, 1 % more demand does not scale every link's flow by 1 %: the busiest routes
+  grow dearer and some trips move to others, so some flow moves in every equilibrium. The route-based SUE moves
+  little; so does the link-based SUE on DOTNET, but not on Delft, where routes join the sets in steps;
+  `search_routes=2` cures Delft at the cost of more routes and time. The DUE's figure falls with a smaller gap
+  (at a gap of 0.000001: 0.27 % on DOTNET, in 1 390 and 1 488 iterations and 2.45 and 2.58 seconds; 0.16 % on
+  Delft, in 33 and 53 iterations and 1.60 and 2.12 seconds), so part of it is the error left at the default gap.
+- **Speed.** The biconjugate method needs the fewest iterations for every equilibrium; on Delft the DUE by
+  successive averages takes ten times as long as by the biconjugate method.

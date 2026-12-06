@@ -1,0 +1,132 @@
+# The choice of mode
+
+`omn.run(network, demand, classes, transit, **settings)` shares each demand row's trips among the modes the row
+names, and assigns each mode its share by its own assignment. Car times depend on the car flows, so the shares
+and the car flows are found together, by a loop of successive averages.
+
+## The nested logit
+
+The choice is a nested logit: the modes are the nests, and each mode's routes are the options inside its nest.
+The cost of a mode for a pair and class is the logsum of its routes' costs, plus the mode's constant:
+
+$$C_m = -\mu \ln \sum_{r} \exp\!\left(-\frac{c_r}{\mu} - b_m \ln PS_r\right) + \text{is}_m,$$
+
+with $c_r$ the cost of route $r$ by the mode (see [Classes and costs](classes-and-costs)), $\mu$ the `nest_scale`
+(0.5 cost units), $b_m$ the class's path-size coefficient for the mode and $\text{is}_m$ its constant
+(`is_car`, `is_bike`, `is_walk`, `is_transit`). The share of each mode the row names is the logit of those costs:
+
+$$P_m = \frac{\exp(-C_m)}{\sum_{k} \exp(-C_k)},$$
+
+the sum over the row's modes. The logsum is the cost of the whole set of routes as travellers perceive it, each
+choosing the route that is best for them: with $b_m = 0$ it is at most the cost of the cheapest route, and falls
+with every route added; with one route it is that route's cost. The scale of the choice among modes is 1 cost unit
+and that of the routes within a mode is $\mu$; in the theory of the nested logit (McFadden 1978), a nest's scale
+at most that of the choice above it, as $\mu = 0.5$ is, keeps the model consistent with travellers who each choose
+the option of least cost.
+
+## Which routes a mode is priced by
+
+- **A road mode** (car, bike, walk) is priced by the routes its assignment used, and of them each pair's
+  `max_routes` routes of lowest cost at the final times (or all, when it used fewer), path sizes taken over those:
+  a DUE's routes of its loadings, a logit's route set, made at once or grown (see [Route sets](route-sets)).
+  Walkers on their shortest path, the default, have that one route, so walking's cost is the cost of the shortest
+  walk plus `is_walk`. Before its first assignment, the car is priced by the routes its assignment starts from at
+  free-flow times.
+- **Transit** is priced by the logsum over each pair's `max_routes` cheapest transit routes, whichever way it is
+  assigned; under optimal strategies, its flows on the lines are the strategies' (see [Transit](transit)).
+
+So every mode is priced by the logsum of at most `max_routes` routes, and the modes compare fairly.
+
+## The mode loop
+
+The loop works on the mode demands $D$: the trips of each row by each mode.
+
+1. $D$ = the trips times the shares at free-flow costs.
+2. At iteration $n$: assign each mode its trips $D$ (cars to their own gap); price every mode at the costs found;
+   take the target $T$ = the trips times the shares at those costs.
+3. The mode gap is $\sum |D - T| / \sum \text{trips}$, over the rows and their modes: the share of all trips that
+   the shares at the current costs would put in another mode. Stop when it is at most `mode_gap`, after
+   `mode_iterations` iterations, or after `max_seconds` seconds; the iteration that stops takes no step.
+4. Move $D \leftarrow D + (T - D)/(n+1)$ and go back to 2.
+
+Bike, walking and transit times do not depend on flow: their costs are found once, and they are assigned once,
+with the last $D$ (their loadings are in proportion to the trips, so assigning them at every iteration would change
+nothing).
+
+| Setting | Unit | Default | Meaning |
+|---|---|---|---|
+| `routes` | a dict by mode | car `logit` (link-based SUE), bike `logit`, walk `shortest`, transit `strategies` | How each mode is assigned, for example `routes={"car": "shortest"}` for cars at the DUE; the modes not named keep their default. |
+| `mode_gap` | none | 0.005 | The mode gap at which the loop stops (half a percent of the trips). |
+| `mode_iterations` | iterations | 50 | The most iterations of the loop. |
+| `max_seconds` | s | 3 600 | The most seconds of the loop, and of each car equilibrium. |
+
+Every other setting of `omn.assign` and `omn.assign_transit` is passed to the assignments that read it (for
+example `max_routes`, `nest_scale` and `threads` to all; `gap` and `method` to the cars').
+
+On the two built-in cases at the defaults, the loop stops after few iterations, and more iterations change the
+mode shares little:
+
+| Case | Mode iterations | Mode gap at the stop | Run time (s) | Largest difference of a mode's share from the run of 100 iterations (percentage points) |
+|---|---|---|---|---|
+| DOTNET, defaults | 5 | 0.0041 | 1.99 | 0.024 (transit) |
+| DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | 0.00018 | 22.16 | |
+| Delft, defaults | 1 | 0.0010 | 3.64 | 0.008 (bike and car) |
+| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | 0.000010 | 34.37 | |
+
+(Run times on the laptop of [Getting started](getting-started), shared with other work.)
+
+## What a run returns
+
+A run's result holds every mode's tables (see [Reading results](results)) and two of its own:
+
+- `modes`: one row per demand row and mode it may use, with the mode's `cost` ($C_m$, its constant included), its
+  `share` of the row's trips and its `trips_per_h`. The shares are those of the loop's last $D$, within the mode
+  gap of the logit at the final costs.
+- `iterations`: the rows of the mode loop (`model = "modes"`), each with its mode gap (`gap`), its step and the
+  car's relative gap at its end (`car_gap`); then the rows of the last car assignment.
+
+For one pair of DOTNET at the defaults:
+
+```python
+import openmobinet as omn
+
+dotnet = omn.case("dotnet")
+result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit)
+pair = result.modes[(result.modes["origin"] == "z037") & (result.modes["destination"] == "z026")]
+print(pair.round(3).to_string(index=False))
+```
+
+```
+origin destination     class_id                 modes    mode   cost  share  trips_per_h
+  z037        z026    bike_only     bike;walk;transit    bike  1.659  0.997       58.825
+  z037        z026    bike_only     bike;walk;transit    walk 12.875  0.000        0.001
+  z037        z026    bike_only     bike;walk;transit transit  7.480  0.003        0.174
+  z037        z026 car_and_bike car;bike;walk;transit     car  0.760  0.705       42.298
+  z037        z026 car_and_bike car;bike;walk;transit    bike  1.659  0.294       17.649
+  z037        z026 car_and_bike car;bike;walk;transit    walk 12.875  0.000        0.000
+  z037        z026 car_and_bike car;bike;walk;transit transit  7.480  0.001        0.052
+  z037        z026     car_only      car;walk;transit     car  0.760  0.999       29.963
+  z037        z026     car_only      car;walk;transit    walk 12.875  0.000        0.000
+  z037        z026     car_only      car;walk;transit transit  7.480  0.001        0.037
+```
+
+The walk of 75 minutes costs 75 × 0.165 + 0.5 = 12.875; the car, at 0.1 per minute and with no constant, costs
+0.760, the logsum of its routes; the bike 1.659. The travellers of `car_and_bike` take the car for 70.5 % of their
+trips and the bike for 29.4 %; those of `bike_only` ride for 99.7 %.
+
+## Skims and the cost in the choice of mode
+
+The skims keep each assignment's own meaning: a DUE's skim is the pair's least cost; a logit's, the logsum over all
+the routes it used; optimal strategies', the strategy's expected cost. The cost in the choice of mode is the logsum
+over at most `max_routes` routes. The two are the same where the assignment used at most `max_routes` routes by the
+logit, and differ elsewhere:
+
+- **A link-based SUE that used more than `max_routes` routes for a pair** has a skim over all of them and a cost in
+  the choice of mode over the `max_routes` cheapest. In the default runs of the built-in cases no pair and class
+  used more than 6 car routes (the most were 5 on DOTNET and 3 on Delft), so the two are equal there.
+- **A DUE** has its least cost as its skim, while the choice of mode prices it by the logsum over the routes its
+  loadings used. In a run of DOTNET with its cars at the DUE (`routes={"car": "shortest"}`, 2.66 seconds), 987 of
+  the 3 196 pairs and classes used several routes, and their cost in the choice of mode lies below the skim by up
+  to 0.58 cost units (5.8 minutes of driving).
+- **Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's expected cost is 7.912
+  and the cost in the choice of mode 7.480.

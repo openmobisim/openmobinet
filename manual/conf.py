@@ -37,6 +37,6 @@ html_theme_options = {
     "show_toc_level": 2,
     "navigation_with_keys": False,
 }
-# The whole manual in the left sidebar, the four parts each folding open to their pages.
+# The whole manual in the left sidebar, the five parts each folding open to their pages.
 templates_path = ["_templates"]
 html_sidebars = {"**": ["sidebar-global"]}
