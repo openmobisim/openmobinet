@@ -76,9 +76,9 @@ def settings_of(mode, given):
     routes: `max_routes` is the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often
     written theta), `link_penalty` (0.2 by default) and `path_size_penalty` (0 by default) make the routes after a
     pair's first differ (both 0: its `max_routes` cheapest routes; see `logit.route_set`); with congestion this is
-    the SUE, whose route flows move by 1 / (n + 1) ** `step_exponent` until their residual is `gap` (0.75 by
-    default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1 the steps
-    die out before the equilibrium is reached). `route_set` is
+    the SUE, whose route flows move until their residual is `gap`: by 1 / (n + 1) ** `step_exponent` under `msa`
+    (0.75 by default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1
+    the steps die out before the equilibrium is reached), or by the best step on Fisk's objective. `route_set` is
     `fixed` (the default: each pair's set is made once, at free-flow cost; the SUE is route-based) or `grown`
     (the SUE is link-based: each pair's set starts from its cheapest route, or from the first `seed_routes`
     routes of the fixed set, and takes each pair's cheapest route at the costs of an iteration when it is new; a
@@ -278,11 +278,13 @@ def method_used(classes, rows, run):
     """The method an equilibrium of cars runs by: the one asked, but successive averages when the classes that
     have car trips count as different numbers of cars. Then a link's cost for one class depends on the other
     classes' flows otherwise than theirs on its own, and Frank and Wolfe's line search has no objective to
-    search; successive averages are the usual method for such asymmetric costs. Under logit routes (SUE) the
-    route flows move by successive averages."""
+    search; successive averages are the usual method for such asymmetric costs. Under logit routes (SUE) also when
+    such a class has no coefficient on time above zero: Fisk's objective, which the line search follows there, is
+    divided by it."""
     with_trips = set(rows["class_id"]) & set(classes.ids)
     equivalents = {classes[c]["car_equivalent"] for c in with_trips}
-    return "msa" if len(equivalents) > 1 or run["routes"] == "logit" else run["method"]
+    timeless = run["routes"] == "logit" and any(not classes[c]["coefficients"][costs.TIME_COEFFICIENT["car"]] > 0 for c in with_trips)
+    return "msa" if len(equivalents) > 1 or timeless else run["method"]
 
 
 def relative_gap(cost_of_flows, cost_of_least):
@@ -333,6 +335,8 @@ class Problem:
                 self.loading[c] = graph.pairs(mine["origin_node"], mine["destination_node"], mine["trips_per_h"])
         self.payable = {c: np.where(np.isfinite(other), other, 0.0) for c, other in self.other.items()}
         self.payable_cost = {c: np.where(np.isfinite(other), other, 0.0) for c, other in self.other_cost.items()}
+        # The car equivalent of the classes with trips, one value whenever the line search is used (`method_used`).
+        self.car_weight = max([self.weight[c] for c in set(rows["class_id"]) & set(classes.ids)], default=1.0)
 
     def real_time(self, total):
         """The links' times at the flows `total` (in car equivalents); without congestion their free-flow times."""
@@ -449,27 +453,64 @@ def averages_step(n, exponent):
 
 
 def best_step(p, sets, flows, point, total):
-    """Frank and Wolfe's step (DUE): the least, on the line from the flows towards `point`, of Beckmann's
-    objective, where its slope along the move, sum m(x + s * (y - x)) * (y - x) over the links and classes, is zero
-    (`line_search`). `total`: the flows on the links in car equivalents."""
+    """Frank and Wolfe's step: the least, on the line from the flows towards `point`, of the objective the
+    equilibrium minimises, where its slope along the move is zero (`line_search`). `total`: the flows on the
+    links in car equivalents."""
+    return line_search(objective_slope(p, sets, flows, point, total))
+
+
+def objective_slope(p, sets, flows, point, total):
+    """The slope of the objective along the move from the flows towards `point`, as a function of the step s.
+    DUE: Beckmann's objective, whose slope is sum m(x + s * (y - x)) * (y - x) over the links and classes. SUE:
+    Fisk's, which adds the logit's own term (`entropy_slope`)."""
     move = {c: point[c] - flows[c] for c in p.ids}
-    move_total, move_vehicles, move_other = p.car_equivalents(move), sum(move.values()), p.other_costs(move)
+    on = on_links(sets, move)
+    move_total, move_vehicles, move_other = p.car_equivalents(on), sum(on.values()), p.other_costs(on)
+    entropy = None if sets is None else entropy_slope(p, sets, flows, move)
 
     def slope(s):
-        return float(p.felt_time(total + s * move_total) @ move_vehicles) + move_other
+        value = float(p.felt_time(total + s * move_total) @ move_vehicles) + move_other
+        return value if entropy is None else value + entropy(s)
 
-    return line_search(slope)
+    return slope
+
+
+def entropy_slope(p, sets, flows, move):
+    """SUE: the slope along `move`, as a function of the step s, of the logit's own term of Fisk's objective (in
+    minutes), sum over the classes c of (mu / k_c) * sum over the routes r of f_r * (ln f_r - 1 + b_c * ln PS_r):
+    sum over c of (mu / k_c) * sum over the routes that move of move_r * (ln(f_r + s * move_r) + b_c * ln PS_r)."""
+    parts = []
+    for c in p.ids:
+        moving = move[c] != 0.0
+        if moving.any():
+            scale, step = p.run["nest_scale"] / p.per_minute[c], move[c][moving]
+            parts.append((scale, flows[c][moving], step, scale * p.b[c] * float(step @ np.log(sets[c].path_size[moving]))))
+
+    def slope(s):
+        with np.errstate(divide="ignore"):  # a route without flow (s = 0) has the slope minus infinity
+            return sum(scale * float(step @ np.log(np.maximum(f + s * step, 0.0))) + fixed for scale, f, step, fixed in parts)
+
+    return slope
 
 
 def whole(p, sets, flows):
-    """The vector the conjugate products run over (`conjugate_point`, DUE): the links' flows in car equivalents.
-    None stays None."""
-    return None if flows is None else p.car_equivalents(flows)
+    """The vector the conjugate products run over (`conjugate_point`): the links' flows in car equivalents, and
+    under route sets (SUE) every class's route flows after them. None stays None."""
+    if flows is None:
+        return None
+    links = p.car_equivalents(on_links(sets, flows))
+    return links if sets is None else np.concatenate([links, *(flows[c] for c in p.ids)])
 
 
 def curvature(p, sets, flows, total):
-    """The objective's second derivatives along `whole`: the slope t'(X) of the links' times."""
-    return p.felt_time_slope(total)
+    """The objective's second derivatives along `whole`: the slope t'(X) of the links' times (DUE), and under
+    route sets (SUE, Fisk's objective) t'(X) over the classes' car equivalent and mu / (k_c * f_r) on each route r
+    of class c, infinite on a route without flow (a move from it is then plain)."""
+    links = p.felt_time_slope(total)
+    if sets is None:
+        return links
+    with np.errstate(divide="ignore"):
+        return np.concatenate([links / p.car_weight, *(p.run["nest_scale"] / (p.per_minute[c] * flows[c]) for c in p.ids)])
 
 
 def iterate(p, find, watch=None, sets=None, flows=None, iterations=()):
@@ -505,7 +546,8 @@ def iterate(p, find, watch=None, sets=None, flows=None, iterations=()):
         if not done:
             point, shares = y, (1.0, 0.0, 0.0)
             if p.method == "biconjugate_frank_wolfe":
-                mixed = conjugate_point(*(whole(p, sets, v) for v in (flows, y, previous, before)), last_step, curvature(p, sets, flows, total))
+                with np.errstate(invalid="ignore"):  # a product over a route without flow: the move is plain
+                    mixed = conjugate_point(*(whole(p, sets, v) for v in (flows, y, previous, before)), last_step, curvature(p, sets, flows, total))
                 if mixed[1] > 0.0 or mixed[2] > 0.0:
                     of_y, of_previous, of_before = shares = mixed
                     point = {c: of_y * y[c] + of_previous * previous[c] + (of_before * before[c] if before is not None else 0.0) for c in p.ids}
@@ -582,10 +624,12 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     of y and the points the two iterations before moved towards (`conjugate_point`).
 
     Frank and Wolfe's step is the least, on the line from x to y, of the objective the equilibrium minimises when
-    the links' costs are symmetric: the sum over the links of the integral of t from 0 to X, plus the classes'
-    other costs (Beckmann, McGuire and Winsten 1956); sum m * (y - x) is its slope. When classes count as different
-    numbers of cars the costs are not symmetric and that slope is the slope of nothing: such a run is made by
-    successive averages, whatever `method` asks (see `method_used`). The SUE moves by successive averages.
+    the links' costs are symmetric. DUE: the sum over the links of the integral of t from 0 to X, plus the
+    classes' other costs (Beckmann, McGuire and Winsten 1956); sum m * (y - x) is its slope. SUE: Fisk's (1980),
+    which adds sum over the classes of (mu / k_c) * sum over the routes of f_r * (ln f_r - 1 + b_c * ln PS_r) and
+    is least at the logit's shares. When classes count as different numbers of cars the costs are not symmetric
+    and that slope is the slope of nothing: such a run is made by successive averages, whatever `method` asks
+    (see `method_used`).
 
     For the system optimum, t is replaced in the costs, in the gap and in the objective by the time a vehicle
     adds to all, t(X) + X * t'(X); the objective is then the total time sum X * t(X) plus the other costs, each
