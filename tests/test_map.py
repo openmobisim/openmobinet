@@ -190,12 +190,13 @@ def test_the_vehicles_of_each_hop_are_60_over_the_headway(tmp_path):
     assert vehicles == {("s1", "s2"): 6.0, ("s2", "s3"): 6.0, ("s3", "s2"): 3.0, ("s2", "s1"): 3.0}
 
 
-def pairs_result():
-    """Two classes from S to T: 60 + 20 trips by car, 15 + 5 by bike on two routes (9 + 3 and 6 + 2 trips)."""
+def pairs_result(car_trips=(60.0, 20.0), named=("car;bike", "car;bike")):
+    """Two classes from S to T: 60 + 20 trips by car (or `car_trips`), 15 + 5 by bike on two routes (9 + 3 and 6 + 2
+    trips); each class's demand row names `named`."""
     modes = pd.DataFrame(
         {
-            "origin": ["S"] * 4, "destination": ["T"] * 4, "class_id": ["a", "a", "b", "b"], "modes": ["car;bike"] * 4,
-            "mode": ["car", "bike", "car", "bike"], "cost": [1.0, 2.0, 1.0, 2.0], "share": [0.8, 0.2, 0.8, 0.2], "trips_per_h": [60.0, 15.0, 20.0, 5.0],
+            "origin": ["S"] * 4, "destination": ["T"] * 4, "class_id": ["a", "a", "b", "b"], "modes": [named[0], named[0], named[1], named[1]],
+            "mode": ["car", "bike", "car", "bike"], "cost": [1.0, 2.0, 1.0, 2.0], "share": [0.8, 0.2, 0.8, 0.2], "trips_per_h": [car_trips[0], 15.0, car_trips[1], 5.0],
         }
     )  # fmt: skip
     routes = pd.DataFrame(
@@ -217,6 +218,19 @@ def test_a_pairs_journeys_are_its_routes_and_its_modes_without_routes_the_classe
     """Car (80 trips, no routes table), the bike's two routes (12 and 8 trips), the most trips first."""
     _, arrays = read(pairs_result().map(tmp_path / "run.html", network()))
     assert list(zip(arrays["om"], arrays["on"])) == [(0, 80.0), (1, 12.0), (1, 8.0)]
+
+
+def test_a_pairs_journeys_are_grouped_by_mode_the_mode_with_the_most_trips_first(tmp_path):
+    """Car 10 + 5 = 15 trips (no routes table), the bike 20 on two routes (12 and 8): the bike's routes come first,
+    though the car carries more trips than either of them."""
+    _, arrays = read(pairs_result(car_trips=(10.0, 5.0)).map(tmp_path / "run.html", network()))
+    assert list(zip(arrays["om"], arrays["on"])) == [(1, 12.0), (1, 8.0), (0, 15.0)]
+
+
+def test_a_pair_holds_the_modes_its_demand_rows_name(tmp_path):
+    """Class a's row names car and bike, class b's bike and walk: the pair's modes are car, bike and walk, 1 + 2 + 4."""
+    _, arrays = read(pairs_result(named=("car;bike", "bike;walk")).map(tmp_path / "run.html", network()))
+    assert list(arrays["qm"]) == [7]
 
 
 def test_a_route_is_held_with_its_links_in_order(tmp_path):

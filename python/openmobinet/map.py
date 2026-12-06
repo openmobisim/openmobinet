@@ -28,7 +28,7 @@ latitude), y = R · Δlatitude, R = 6 371 008.8 m). The arrays (4 294 967 295 in
 | `tsx`, `tsy` (i32), `tsb` (f64) | stop | position; boardings per hour (NaN before a run) |
 | `ta`, `tb` (u32), `tk` (u8), `tl`, `tv` (f64) | hop | from stop, to stop, kind, riders per hour (NaN before a run), vehicles per hour |
 | `hs`, `hl` (u32) | hop + 1, line | the lines of each hop, as their place in `meta.lines` |
-| `qo`, `qd` (u32), `qn`, `qr` (f64), `qs` (u32) | pair | its zones, its trips per hour, of them on rows naming one mode, its first journey |
+| `qo`, `qd` (u32), `qn`, `qr` (f64), `qs` (u32), `qm` (u8) | pair | its zones, its trips per hour, of them on rows naming one mode, its first journey, the modes its demand rows name (1 car + 2 bike + 4 walk + 8 transit) |
 | `om` (u8), `on`, `ot`, `oc` (f64), `ol`, `os` (u32) | journey, + 1 for `ol`, `os` | mode (0 car, 1 bike, 2 walk, 3 transit), trips per hour, time (min), the mode's cost, first link in `pl`, first point in `xs` |
 | `pl` (u32) | — | the journeys' links in order |
 | `xs`, `xl` (u32), `xr` (u8) | point of a transit journey | its stop; 1 when ridden to from the point before (on the line `xl`), 0 when walked to (from the origin's point, for the first) |
@@ -505,10 +505,11 @@ def _journeys(result, transit, network, held, modes):
 
 def _add_pairs(blob, network, transit, result, most):
     """The `most` busiest pairs of zones of a run (most trips first, then by origin and destination), each with
-    its journeys, most trips first: every mode's routes (`_journeys`), or a mode without routes drawn (no links,
-    no points). Returns the pairs held, the pairs in all, and what the page says of each mode's routes."""
-    names = ("qo", "qd", "qn", "qr", "qs", "om", "on", "ot", "oc", "ol", "pl", "os", "xs", "xr", "xl")
-    kinds = dict(zip(names, ("u32", "u32", "f64", "f64", "u32", "u8", "f64", "f64", "f64", "u32", "u32", "u32", "u32", "u8", "u32")))
+    its journeys by mode (the mode with the most trips first), each mode's most trips first: every mode's routes
+    (`_journeys`), or a mode without routes drawn (no links, no points); and the modes its demand rows name.
+    Returns the pairs held, the pairs in all, and what the page says of each mode's routes."""
+    names = ("qo", "qd", "qn", "qr", "qs", "qm", "om", "on", "ot", "oc", "ol", "pl", "os", "xs", "xr", "xl")
+    kinds = dict(zip(names, ("u32", "u32", "f64", "f64", "u32", "u8", "u8", "f64", "f64", "f64", "u32", "u32", "u32", "u32", "u8", "u32")))
     if result is None or getattr(result, "modes", None) is None or len(result.modes) == 0:
         for name in names:
             blob.add(name, kinds[name], [0] if name in ("qs", "ol", "os") else [])
@@ -519,6 +520,9 @@ def _add_pairs(blob, network, transit, result, most):
     zone_row = pd.Series(np.arange(len(network._zones)), index=network._zones["zone_id"].to_numpy())
     modes = [mode for mode in MODES if mode in set(result.modes["mode"])]
     drawn_of, notes = _journeys(result, transit, network, list(zip(held["origin"], held["destination"])), modes)
+    rows_named = result.modes.drop_duplicates(["origin", "destination", "class_id", "modes"])
+    bits = rows_named["modes"].astype(str).map(lambda text: sum(1 << MODES.index(m) for m in set(text.split(";")) if m in MODES))
+    named = bits.groupby([rows_named["origin"], rows_named["destination"]]).agg(np.bitwise_or.reduce).to_dict()
     arrays = {name: [] for name in names}
     arrays["qs"], arrays["ol"], arrays["os"] = [0], [0], [0]
     by_mode_rows = by_mode.to_dict("index")
@@ -529,9 +533,9 @@ def _add_pairs(blob, network, transit, result, most):
             if of_mode is None:
                 continue
             for rows, n, time, points in drawn_of.get((origin, destination, mode)) or [(None, of_mode["trips"], of_mode["time"], None)]:
-                journeys.append((-n, m, rows, points, n, time, of_mode["cost"]))
-        journeys.sort(key=lambda j: (j[0], j[1]))
-        for _, m, rows, points, n, time, cost in journeys:
+                journeys.append((-of_mode["trips"], m, -n, rows, points, n, time, of_mode["cost"]))
+        journeys.sort(key=lambda j: j[:3])
+        for _, m, _, rows, points, n, time, cost in journeys:
             arrays["om"].append(m), arrays["on"].append(n), arrays["ot"].append(time), arrays["oc"].append(cost)
             arrays["pl"].extend([] if rows is None else rows)
             arrays["ol"].append(len(arrays["pl"]))
@@ -540,6 +544,7 @@ def _add_pairs(blob, network, transit, result, most):
             arrays["os"].append(len(arrays["xs"]))
         arrays["qo"].append(zone_row.get(origin, NONE)), arrays["qd"].append(zone_row.get(destination, NONE))
         arrays["qn"].append(trips), arrays["qr"].append(alone), arrays["qs"].append(len(arrays["om"]))
+        arrays["qm"].append(named.get((origin, destination), 0))
     for name in names:
         blob.add(name, kinds[name], np.asarray(arrays[name], dtype=float if kinds[name] == "f64" else np.int64))
     return len(held), len(order), notes

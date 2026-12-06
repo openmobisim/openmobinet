@@ -179,6 +179,9 @@ const NP = META.n_pairs, HAS_ROUTES = NP > 0, ROUTE_NOTES = META.route_notes || 
 const MODES = META.modes;
 const OPT_PAIR = new Uint32Array(A.om.length);
 for (let p = 0; p < NP; p++) for (let o = A.qs[p]; o < A.qs[p + 1]; o++) OPT_PAIR[o] = p;
+// The pair of an origin and a destination zone (origin × NZ + destination), when the page holds it.
+const PAIR_OF = new Map();
+for (let p = 0; p < NP; p++) PAIR_OF.set(A.qo[p] * NZ + A.qd[p], p);
 // Which journeys use each link: a clicked link lists the pairs whose journeys use it.
 const LOPT_START = new Uint32Array(NL + 1);
 const LOPTS = (() => {
