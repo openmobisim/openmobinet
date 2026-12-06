@@ -159,7 +159,7 @@ def route_set(network, graph, arc_cost, origins, destinations, k, threads=0, sto
     costs about `path_size_penalty` more, one it does not touch nothing more. The routes are then costed at their
     own costs, cheapest first. With both 0 the set is the `k` cheapest routes. (A first route of length 0 gives
     no raise by path size.) A penalty below about 0.05 can make the search slower than none: the routes already
-    in the set then cost little more and have to be stepped past (on Delft, `link_penalty` 0.001 takes about three
+    in the set then cost little more and have to be stepped past (on Delft, `link_penalty` 0.001 takes 2.1 to 2.4
     times as long as 0, and 0.2 less than 0).
     """
     arc_cost = np.where(np.isnan(arc_cost), np.inf, np.asarray(arc_cost, dtype=float))
