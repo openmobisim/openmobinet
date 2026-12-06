@@ -44,7 +44,7 @@ its expected flows. The skim's `cost` is the strategy's expected cost, its const
 **Settings.** `routes="strategies"`, `wait_factor` (0.5), `threads`.
 
 **Advantages.** It is the classical assignment of frequency-based transit, it accounts for common lines (a
-traveller served by two lines waits for whichever comes first), and it is fast: 0.04 seconds for DOTNET, 0.93
+traveller served by two lines waits for whichever comes first), and it is fast: 0.01 seconds for DOTNET, 0.60
 seconds for Delft (every demand row naming transit).
 
 **Disadvantages.** Every traveller of a pair follows the one strategy of least expected cost: no trips spread to a
@@ -72,19 +72,19 @@ their ride (the same line boarded one stop earlier) count as nearly one.
 **Disadvantages.** Each line is waited for on its own, so the common-lines effect of the strategies is lost and
 waits are longer. With $b = -1$ the cost of transit can lie above the cost of its cheapest route, and rise with
 `max_routes`, because a poor route that shares a good route's ride lowers the good route's path size. On DOTNET it
-took 0.41 seconds, on Delft 0.41 seconds.
+took 0.24 seconds, on Delft 0.27 seconds.
 
 ## The two compared
 
 Both assignments of every demand row naming transit (all 39 919 trips per hour of DOTNET; 18 186 trips per hour of
-Delft between two different zones), on the laptop of [Getting started](getting-started), shared with other work:
+Delft between two different zones), on the laptop of [Getting started](getting-started), each run time the median of three runs after a first one:
 
 | Case | Assignment | Run time (s) | Boardings per hour | Mean time of a trip, ridden, waited and walked (min) |
 |---|---|---|---|---|
-| DOTNET | Optimal strategies | 0.04 | 71 015 | 25.88 |
-| DOTNET | Logit transit routes | 0.41 | 75 507 | 27.11 |
-| Delft | Optimal strategies | 0.93 | 21 528 | 30.30 |
-| Delft | Logit transit routes | 0.41 | 21 354 | 33.56 |
+| DOTNET | Optimal strategies | 0.01 | 71 015 | 25.88 |
+| DOTNET | Logit transit routes | 0.24 | 75 507 | 27.11 |
+| Delft | Optimal strategies | 0.60 | 21 528 | 30.30 |
+| Delft | Logit transit routes | 0.27 | 21 354 | 33.56 |
 
 For one pair of DOTNET, from zone `z037` to zone `z026`:
 

@@ -52,7 +52,7 @@ of cheapest routes from each origin zone serves all its destinations.
 
 **Settings.** `routes="shortest"`; for cars also `congestion=False`.
 
-**Advantages.** It is the simplest assignment and the fastest (0.02 seconds for the cars of DOTNET, 0.5 seconds
+**Advantages.** It is the simplest assignment and the fastest (0.01 seconds for the cars of DOTNET, 0.24 seconds
 for those of Delft), and it is exact. For walkers it is the default: a walker takes the shortest path, and in the
 choice of mode walking has that one route, never a set of alternatives.
 
@@ -115,7 +115,7 @@ and successive averages are used whatever `method` asks.
 `gap_not_reached`.
 
 **Routes.** Because every used route has the least cost, a pair often uses one route: in a whole run of DOTNET with
-its cars at the DUE (`omn.run(..., routes={"car": "shortest"})`, 2.66 seconds), 1 142 of its 1 640 pairs of zones
+its cars at the DUE (`omn.run(..., routes={"car": "shortest"})`, 1.28 seconds), 1 142 of its 1 640 pairs of zones
 have one car route. The link flows of the equilibrium are unique when every link's cost rises with its flow (as on the built-in
 cases), but
 how a pair's trips split among its routes of equal cost is not: it is what the iterations leave, each all-or-nothing
@@ -135,14 +135,14 @@ minutes (the routes through node `n35`; route numbers as the biconjugate method 
 
 | Method | Iterations | Relative gap at the stop | Run time (s) | Weight of route 0 | Weight of route 1 | Weight of route 2 | Weight of route 3 | Weight of other routes |
 |---|---|---|---|---|---|---|---|---|
-| `biconjugate_frank_wolfe` | 552 | 0.0000094 | 0.97 | 0.287 | 0.255 | 0.237 | 0.221 | 0 |
-| `frank_wolfe` | 5 000 | 0.000023 | 8.11 | 0.267 | 0.260 | 0.245 | 0.228 | 0.00003 |
-| `msa` | 5 000 | 0.00014 | 4.00 | 0.272 | 0.250 | 0.240 | 0.238 | 0.0004 |
+| `biconjugate_frank_wolfe` | 552 | 0.0000094 | 0.38 | 0.287 | 0.255 | 0.237 | 0.221 | 0 |
+| `frank_wolfe` | 5 000 | 0.000023 | 3.06 | 0.267 | 0.260 | 0.245 | 0.228 | 0.00003 |
+| `msa` | 5 000 | 0.00014 | 1.66 | 0.272 | 0.250 | 0.240 | 0.238 | 0.0004 |
 
 (The runs asked a gap of 0.00001 within 5 000 iterations; only the biconjugate method reached it.)
 
 **Advantages.** It is the classical equilibrium, and its link flows are unique; the biconjugate method finds them
-fast (0.46 seconds to a gap of 0.0001 for the cars of DOTNET, 0.82 seconds for Delft's).
+fast (0.17 seconds to a gap of 0.0001 for the cars of DOTNET, 0.43 seconds for Delft's).
 
 **Disadvantages.** No trips spread over routes that are nearly as cheap as the cheapest: a route 1 % dearer
 carries nothing. The shares of a pair's routes of equal cost depend on the method and on where it stopped.
@@ -209,7 +209,7 @@ found and at which iteration the sets last grew (in the record of `omn.assign`; 
 
 **Advantages.** Its routes are the cheapest at some congested state, so few trips take a route much slower than
 their pair's fastest (cars alone: 14.7 % of the trips on DOTNET and 4.2 % on Delft take a route more than 10 %
-slower, against 37.8 % and 25.6 % in the route-based SUE). It is fast (0.34 seconds on DOTNET, 0.62 on Delft).
+slower, against 37.8 % and 25.6 % in the route-based SUE). It is fast (0.23 seconds on DOTNET, 0.37 on Delft).
 
 **Disadvantages.** A pair whose cheapest route never changes keeps that one route, and for it the result is the
 all-or-nothing (cars alone: 30.6 % of DOTNET's trips and 44.5 % of Delft's are in such pairs). On some networks
@@ -217,50 +217,50 @@ the result jumps with a small change of demand, because a route nearly as cheap 
 becomes the cheapest, and then takes a large share at once: on Delft, 1 % more demand moves 1.9 % of the link flow
 beyond that 1 %, against 0.077 % on DOTNET. `search_routes=2` adds each pair's two cheapest routes at each search;
 it cures this on Delft (0.065 %), but on DOTNET it moves 0.40 %, puts more trips on slower routes (19.1 % on
-routes more than 10 % slower) and takes longer (0.75 seconds against 0.34).
+routes more than 10 % slower) and takes longer (0.39 seconds against 0.23).
 
 ## The assignments compared on the built-in cases
 
 Every car assignment of this page, run with `omn.assign` on the cars alone of each built-in case (every demand row
 naming the car travels by car: 23 960 trips per hour on DOTNET, 23 751 on Delft), at the default settings but
 those named, each on a freshly read network. The gap at the stop is the relative gap for the DUE and the system
-optimum, the residual of the route flows for the SUE. The run times are those of an Apple M2 Pro laptop (12 cores)
-shared with other work at the time; they vary from run to run.
+optimum, the residual of the route flows for the SUE. The run times are those of an Apple M2 Pro laptop (12 cores),
+each the median of three runs after a first one.
 
 **DOTNET, cars alone**
 
 | Assignment | Iterations | Gap at the stop | Stopped by | Run time (s) | Mean car trip time (min) | Car hours travelled per hour (h/h) |
 |---|---|---|---|---|---|---|
-| All-or-nothing (at free-flow times) | 1 | | | 0.02 | 7.40 | 2 956 |
-| Stochastic assignment (logit, at free-flow times) | 1 | | | 0.12 | 9.16 | 3 657 |
-| DUE, `msa` | 500 | 0.0014 | `max_iterations` | 0.41 | 14.94 | 5 965 |
-| DUE, `frank_wolfe` | 500 | 0.00032 | `max_iterations` | 0.86 | 14.92 | 5 957 |
-| DUE, `biconjugate_frank_wolfe` | 229 | 0.000099 | `gap` | 0.46 | 14.91 | 5 955 |
-| System optimum, `biconjugate_frank_wolfe` | 500 | 0.000093 | `gap` | 0.94 | 14.85 | 5 932 |
-| SUE route-based, `msa` | 145 | 0.000098 | `gap` | 0.38 | 17.75 | 7 088 |
-| SUE route-based, `biconjugate_frank_wolfe` | 21 | 0.000058 | `gap` | 0.26 | 17.75 | 7 088 |
-| SUE link-based, `msa` | 417 | 0.000098 | `gap` | 0.60 | 15.85 | 6 329 |
-| SUE link-based, `biconjugate_frank_wolfe` | 75 | 0.000059 | `gap` | 0.34 | 15.85 | 6 330 |
-| SUE link-based, `search_routes=2` | 65 | 0.000091 | `gap` | 0.75 | 16.15 | 6 448 |
+| All-or-nothing (at free-flow times) | 1 | | | 0.01 | 7.40 | 2 956 |
+| Stochastic assignment (logit, at free-flow times) | 1 | | | 0.06 | 9.16 | 3 657 |
+| DUE, `msa` | 500 | 0.0014 | `max_iterations` | 0.18 | 14.94 | 5 965 |
+| DUE, `frank_wolfe` | 500 | 0.00032 | `max_iterations` | 0.32 | 14.92 | 5 957 |
+| DUE, `biconjugate_frank_wolfe` | 229 | 0.000099 | `gap` | 0.17 | 14.91 | 5 955 |
+| System optimum, `biconjugate_frank_wolfe` | 500 | 0.000093 | `gap` | 0.36 | 14.85 | 5 932 |
+| SUE route-based, `msa` | 145 | 0.000098 | `gap` | 0.23 | 17.75 | 7 088 |
+| SUE route-based, `biconjugate_frank_wolfe` | 21 | 0.000058 | `gap` | 0.19 | 17.75 | 7 088 |
+| SUE link-based, `msa` | 417 | 0.000098 | `gap` | 0.27 | 15.85 | 6 329 |
+| SUE link-based, `biconjugate_frank_wolfe` | 75 | 0.000059 | `gap` | 0.23 | 15.85 | 6 330 |
+| SUE link-based, `search_routes=2` | 65 | 0.000091 | `gap` | 0.39 | 16.15 | 6 448 |
 
 **Delft, cars alone**
 
 | Assignment | Iterations | Gap at the stop | Stopped by | Run time (s) | Mean car trip time (min) | Car hours travelled per hour (h/h) |
 |---|---|---|---|---|---|---|
-| All-or-nothing (at free-flow times) | 1 | | | 0.50 | 5.76 | 2 211 |
-| Stochastic assignment (logit, at free-flow times) | 1 | | | 1.13 | 6.23 | 2 394 |
-| DUE, `msa` | 271 | 0.000099 | `gap` | 8.54 | 6.22 | 2 390 |
-| DUE, `frank_wolfe` | 13 | 0.000098 | `gap` | 0.86 | 6.22 | 2 390 |
-| DUE, `biconjugate_frank_wolfe` | 11 | 0.000085 | `gap` | 0.82 | 6.22 | 2 391 |
-| System optimum, `biconjugate_frank_wolfe` | 34 | 0.000092 | `gap` | 1.67 | 6.07 | 2 333 |
-| SUE route-based, `msa` | 20 | 0.000091 | `gap` | 1.07 | 6.58 | 2 533 |
-| SUE route-based, `biconjugate_frank_wolfe` | 3 | 0.000029 | `gap` | 1.01 | 6.58 | 2 533 |
-| SUE link-based, `msa` | 47 | 0.000086 | `gap` | 0.74 | 6.19 | 2 381 |
-| SUE link-based, `biconjugate_frank_wolfe` | 6 | 0.0000083 | `gap` | 0.62 | 6.19 | 2 381 |
-| SUE link-based, `search_routes=2` | 6 | 0.000070 | `gap` | 1.68 | 6.19 | 2 380 |
+| All-or-nothing (at free-flow times) | 1 | | | 0.24 | 5.76 | 2 211 |
+| Stochastic assignment (logit, at free-flow times) | 1 | | | 0.68 | 6.23 | 2 394 |
+| DUE, `msa` | 271 | 0.000099 | `gap` | 3.68 | 6.22 | 2 390 |
+| DUE, `frank_wolfe` | 13 | 0.000098 | `gap` | 0.47 | 6.22 | 2 390 |
+| DUE, `biconjugate_frank_wolfe` | 11 | 0.000085 | `gap` | 0.43 | 6.22 | 2 391 |
+| System optimum, `biconjugate_frank_wolfe` | 34 | 0.000092 | `gap` | 0.83 | 6.07 | 2 333 |
+| SUE route-based, `msa` | 20 | 0.000091 | `gap` | 0.78 | 6.58 | 2 533 |
+| SUE route-based, `biconjugate_frank_wolfe` | 3 | 0.000029 | `gap` | 0.73 | 6.58 | 2 533 |
+| SUE link-based, `msa` | 47 | 0.000086 | `gap` | 0.45 | 6.19 | 2 381 |
+| SUE link-based, `biconjugate_frank_wolfe` | 6 | 0.0000083 | `gap` | 0.37 | 6.19 | 2 381 |
+| SUE link-based, `search_routes=2` | 6 | 0.000070 | `gap` | 1.21 | 6.19 | 2 380 |
 
 The mean trip time counts the connectors; the hours travelled leave them out (Delft has connectors, DOTNET none).
-The route-based runs include the search of the route sets; on Delft it takes most of their second.
+The route-based runs include the search of the route sets; on Delft it takes 0.56 of their 0.73 seconds.
 
 The routes each assignment used, per pair of zones and class (3 196 pairs and classes on DOTNET, 1 632 on Delft),
 and how much 1 % more demand moves the link flows: the sum over the car links of $|x'_a - 1.01\,x_a|$ over the
@@ -297,7 +297,7 @@ What the tables show:
   grow dearer and some trips move to others, so some flow moves in every equilibrium. The route-based SUE moves
   little; so does the link-based SUE on DOTNET, but not on Delft, where routes join the sets in steps;
   `search_routes=2` cures Delft at the cost of more routes and time. The DUE's figure falls with a smaller gap
-  (at a gap of 0.000001: 0.27 % on DOTNET, in 1 390 and 1 488 iterations and 2.45 and 2.58 seconds; 0.16 % on
-  Delft, in 33 and 53 iterations and 1.60 and 2.12 seconds), so part of it is the error left at the default gap.
+  (at a gap of 0.000001: 0.27 % on DOTNET, in 1 390 and 1 488 iterations and 0.94 and 1.00 seconds; 0.16 % on
+  Delft, in 33 and 53 iterations and 0.80 and 1.15 seconds), so part of it is the error left at the default gap.
 - **Speed.** The biconjugate method needs the fewest iterations for every equilibrium; on Delft the DUE by
-  successive averages takes ten times as long as by the biconjugate method.
+  successive averages takes 8.5 times as long as by the biconjugate method.

@@ -68,12 +68,13 @@ mode shares little:
 
 | Case | Mode iterations | Mode gap at the stop | Run time (s) | Largest difference of a mode's share from the run of 100 iterations (percentage points) |
 |---|---|---|---|---|
-| DOTNET, defaults | 5 | 0.0041 | 1.99 | 0.024 (transit) |
-| DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | 0.00018 | 22.16 | |
-| Delft, defaults | 1 | 0.0010 | 3.64 | 0.008 (bike and car) |
-| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | 0.000010 | 34.37 | |
+| DOTNET, defaults | 5 | 0.0041 | 1.06 | 0.024 (transit) |
+| DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | 0.00018 | 13.08 | |
+| Delft, defaults | 1 | 0.0010 | 2.17 | 0.008 (bike and car) |
+| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | 0.000010 | 21.22 | |
 
-(Run times on the laptop of [Getting started](getting-started), shared with other work.)
+(Run times on the laptop of [Getting started](getting-started): at the defaults the median of three runs after a
+first one; with 100 iterations one run.)
 
 ## What a run returns
 
@@ -125,7 +126,7 @@ logit, and differ elsewhere:
   the choice of mode over the `max_routes` cheapest. In the default runs of the built-in cases no pair and class
   used more than 6 car routes (the most were 5 on DOTNET and 3 on Delft), so the two are equal there.
 - **A DUE** has its least cost as its skim, while the choice of mode prices it by the logsum over the routes its
-  loadings used. In a run of DOTNET with its cars at the DUE (`routes={"car": "shortest"}`, 2.66 seconds), 987 of
+  loadings used. In a run of DOTNET with its cars at the DUE (`routes={"car": "shortest"}`, 1.28 seconds), 987 of
   the 3 196 pairs and classes used several routes, and their cost in the choice of mode lies below the skim by up
   to 0.58 cost units (5.8 minutes of driving).
 - **Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's expected cost is 7.912

@@ -143,7 +143,7 @@ print(f"largest difference from the published flows: {100 * difference.max():.3f
 
 ```
 Case('SiouxFalls': Network(24 nodes, 76 links, 24 zones), Demand(576 rows, 360600 trips per hour), Classes(everyone))
-508 iterations, relative gap 9.5e-07, 0.63 s
+508 iterations, relative gap 9.5e-07, 0.20 s
 largest difference from the published flows: 0.053 %
 ```
 

@@ -69,7 +69,7 @@ link is no longer in the network), 147 car trips per hour leave the car: 102 for
 two links that follow it, `car:8-9` and `car:9-10`, lose 1 866 and 884 vehicles per hour, and other streets take
 the traffic; the largest gain, 1 175 vehicles per hour, is on `car:2-3`. The car's mean trip time rises from 9.73 to 10.27 minutes and its
 vehicle hours from 2 857 to 2 991 per hour (both from `summary()`). On the laptop of
-[Getting started](getting-started), shared with other work, the two runs took 1.95 and 2.32 seconds.
+[Getting started](getting-started), the two runs took 1.06 and 1.30 seconds.
 
 ## Other changes
 

@@ -59,7 +59,7 @@ The run prints its summary (shortened here; the full table has 27 rows), then th
 23        trips inside one zone                     0.0      trips/h
 24        trips without a route                     0.0      trips/h
 25  car equilibrium: stopped by      car            gap
-26                     run time                1.796753            s
+26                     run time                1.064233            s
 Map written: file:///.../dotnet.html
 Figure saved: file:///.../dotnet_mode_shares.png
 ```
@@ -71,9 +71,8 @@ route flows when the last car assignment stopped (0.000026, under the default 0.
 of the trips that the mode loop would still move to another mode (0.004089, under the default 0.005); the loop
 stopped after 5 iterations because it reached that gap. [Reading results](results) explains every row.
 
-As an example of the time it takes: on a laptop with an Apple M2 Pro processor (12 cores), shared with other work
-at the time, the run itself took 1.8 seconds and the whole script, with the import, the map and the figure, 4.4
-seconds.
+As an example of the time it takes: on a laptop with an Apple M2 Pro processor (12 cores), the run itself took 1.1
+seconds and the whole script, with the import, the map and the figure, 2.5 seconds.
 
 ### The figure
 
