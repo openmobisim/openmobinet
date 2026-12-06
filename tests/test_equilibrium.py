@@ -37,7 +37,7 @@ def case_of(links, trips, classes=None):
 def run(case, **settings):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(case.network, case.demand, case.classes, mode="car", **settings)
+        return omn.assign(case.network, case.demand, case.classes, mode="car", **{"routes": "least_cost", **settings})
 
 
 def flows(result):
@@ -164,7 +164,7 @@ def test_the_iteration_that_stops_takes_no_step():
 
 def test_a_run_that_reaches_its_gap_at_its_last_iteration_does_not_warn():
     # The second iteration is the last allowed, and its gap is under the 0.5 asked.
-    result = omn.assign(two_links(10.0, 12.0).network, two_links(10.0, 12.0).demand, mode="car", gap=0.5, max_iterations=2)
+    result = omn.assign(two_links(10.0, 12.0).network, two_links(10.0, 12.0).demand, mode="car", routes="least_cost", gap=0.5, max_iterations=2)
     assert "gap_not_reached" not in result.record["warnings"]
 
 
@@ -367,7 +367,7 @@ def test_a_gap_that_is_not_a_number_counts_as_not_reached():
     case = case_of(links, [("A", "B", 4000.0)])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = omn.assign(case.network, case.demand, mode="car", max_iterations=5)
+        result = omn.assign(case.network, case.demand, mode="car", routes="least_cost", max_iterations=5)
     assert result.record["warnings"].get("gap_not_reached") == 1
 
 
@@ -630,7 +630,7 @@ def watched(case, iterations, method="frank_wolfe"):  # noqa: the flows of every
     def watch(n, x, numbers):
         seen.append({"iteration": n, "flow": x["everyone"].copy(), "seconds": time.perf_counter() - started, **numbers})
 
-    equilibrium(case.network, case.classes, graph, rows, settings_of("car", {"gap": 0.0, "max_iterations": iterations, "method": method}), watch)
+    equilibrium(case.network, case.classes, graph, rows, settings_of("car", {"routes": "least_cost", "gap": 0.0, "max_iterations": iterations, "method": method}), watch)
     return seen
 
 
@@ -651,7 +651,7 @@ def test_a_biconjugate_runs_moves_are_nearly_conjugate_to_the_move_before_the_la
 
 def test_a_run_stopped_above_its_gap_warns_once(sioux_falls):
     with pytest.warns(omn.TableWarning, match="^gap_not_reached: 1 ") as caught:
-        result = omn.assign(sioux_falls.network, sioux_falls.demand, mode="car", max_iterations=3)
+        result = omn.assign(sioux_falls.network, sioux_falls.demand, mode="car", routes="least_cost", max_iterations=3)
     assert len(caught) == 1 and result.record["warnings"]["gap_not_reached"] == 1
 
 

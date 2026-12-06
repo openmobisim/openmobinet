@@ -34,26 +34,26 @@ It prints what the run found (shortened here), then the address of each file it 
 
 ```
                        quantity     mode          value         unit
-0                         trips      car   18522.633407      trips/h
-1                         share      car      46.400545            %
-2               hours travelled      car    3049.249646          h/h
-3          kilometres travelled      car  119627.058572         km/h
-4           mean time of a trip      car       9.877374          min
+0                         trips      car   17626.557749      trips/h
+1                         share      car      44.155810            %
+2               hours travelled      car    2857.303372          h/h
+3          kilometres travelled      car  115629.353295         km/h
+4           mean time of a trip      car       9.726131          min
 ...
-16                        share  transit      23.457005            %
+16                        share  transit      24.237051            %
 ...
-19                  gap of cars                0.000099
-20                     mode gap                0.004644
+19                  gap of cars                0.000026
+20                     mode gap                0.004089
 21        mode loop: iterations                       5
 22        mode loop: stopped by                mode_gap
 ...
-26                     run time                0.822684            s
+26                     run time                1.053241            s
 Map written: file:///.../dotnet.html
 Figure saved: file:///.../dotnet_mode_shares.png
 ```
 
 As an example of the time it takes: on a laptop with an Apple M2 Pro processor (12 cores), the run itself took
-0.8 seconds and the whole script, with the import, the map and the figure, 3.0 seconds. The map is one HTML file
+1.1 seconds and the whole script, with the import, the map and the figure, 2.5 seconds. The map is one HTML file
 that opens from disk in any current browser, with no server and no network connection. In a Jupyter notebook the
 figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
 
@@ -63,8 +63,10 @@ figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
   link times that rise with flow by the Bureau of Public Roads function, found by the method of successive
   averages, by Frank-Wolfe or by biconjugate Frank-Wolfe (the default); the system optimum; and logit route choice
   (the plain or the path-size logit) among each pair's routes, made to differ by a penalty on the links that the
-  routes found before take, which under congestion is the stochastic user equilibrium (SUE). By default cars are at
-  DUE, bikes spread over their routes by the logit and walkers take their shortest path.
+  routes found before take, which under congestion is the stochastic user equilibrium (SUE): route-based, on each
+  pair's routes found once at free-flow costs, or link-based, on routes that each pair gains as its cheapest at the
+  costs of the iterations. By default cars are at the link-based SUE, bikes spread over their routes by the logit,
+  walkers take their shortest path (all-or-nothing) and transit is assigned by optimal strategies.
 - **Transit by frequency** (`omn.assign_transit`): optimal strategies (the default), or the logit among each pair's
   transit routes. The cost of a journey is the sum of its parts: the access walk, the first wait, the time in
   vehicles, the transfer walks and waits, the transfers, the egress walk and the fares.

@@ -36,7 +36,7 @@ def sioux_falls_times(sioux_falls):
 
 
 def all_or_nothing(case, **settings):
-    return omn.assign(case.network, case.demand, case.classes, mode="car", congestion=False, **settings)
+    return omn.assign(case.network, case.demand, case.classes, mode="car", routes="least_cost", congestion=False, **settings)
 
 
 def test_sioux_falls_skims_equal_networkx_least_times(sioux_falls, sioux_falls_times):
@@ -120,7 +120,7 @@ HAND_FLOWS = {
 
 def test_each_trip_uses_the_connectors_of_its_least_cost_route():
     network, demand = hand_case(HAND_DEMAND)
-    links = omn.assign(network, demand, mode="car", congestion=False).links.set_index("link_id")
+    links = omn.assign(network, demand, mode="car", routes="least_cost", congestion=False).links.set_index("link_id")
     expected = {link: HAND_FLOWS.get(link, 0.0) for link in links.index}
     assert links["flow"].to_dict() == expected
 
@@ -128,7 +128,7 @@ def test_each_trip_uses_the_connectors_of_its_least_cost_route():
 def test_no_flow_passes_through_a_centroid():
     """The 30 trips from C to B would save 7.8 min through centroid A: its connectors carry none of them."""
     network, demand = hand_case([("C", "B", "everyone", "car", 30.0)])
-    links = omn.assign(network, demand, mode="car", congestion=False).links.set_index("link_id")
+    links = omn.assign(network, demand, mode="car", routes="least_cost", congestion=False).links.set_index("link_id")
     at_centroid_a = links[links.index.str.startswith("connector_A_")]
     assert len(at_centroid_a) == 6 and (at_centroid_a["flow"] == 0.0).all()
     assert links.loc["a1-b1", "flow"] == 30.0
@@ -136,7 +136,7 @@ def test_no_flow_passes_through_a_centroid():
 
 def test_the_skims_of_a_run_are_the_hand_costs_of_its_pairs():
     network, demand = hand_case(HAND_DEMAND)
-    skims = omn.assign(network, demand, mode="car", congestion=False).skims.set_index(["origin", "destination"])
+    skims = omn.assign(network, demand, mode="car", routes="least_cost", congestion=False).skims.set_index(["origin", "destination"])
     assert skims["cost"].to_dict() == pytest.approx({("A", "B"): 2.2, ("B", "A"): 3.2, ("C", "B"): 11.1}, rel=1e-12)
 
 
@@ -160,14 +160,14 @@ def run_without_route():
     network, demand = hand_case(WITHOUT_ROUTE)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(network, demand, mode="car", congestion=False)
+        return omn.assign(network, demand, mode="car", routes="least_cost", congestion=False)
 
 
 def run_without_route_only():
     network, demand = hand_case(WITHOUT_ROUTE[:3])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(network, demand, mode="car", congestion=False)
+        return omn.assign(network, demand, mode="car", routes="least_cost", congestion=False)
 
 
 def test_a_row_without_a_route_is_counted_once_per_demand_row():
@@ -177,7 +177,7 @@ def test_a_row_without_a_route_is_counted_once_per_demand_row():
 def test_a_row_without_a_route_is_shown_in_a_warning():
     network, demand = hand_case(WITHOUT_ROUTE)
     with pytest.warns(omn.TableWarning, match="^trips_without_route: 3 "):
-        omn.assign(network, demand, mode="car", congestion=False)
+        omn.assign(network, demand, mode="car", routes="least_cost", congestion=False)
 
 
 def test_the_trips_without_a_route_are_in_the_record():
@@ -193,7 +193,7 @@ def run_with_a_row_inside_one_zone():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         network, demand = hand_case([("A", "A", "everyone", "car", 7.0), ("A", "B", "everyone", "car", 100.0)])
-        return omn.assign(network, demand, mode="car", congestion=False)
+        return omn.assign(network, demand, mode="car", routes="least_cost", congestion=False)
 
 
 def test_a_row_from_a_zone_to_itself_is_counted():
@@ -211,7 +211,7 @@ def test_a_row_from_a_zone_to_itself_is_not_loaded():
 
 def test_a_row_naming_another_mode_only_is_not_assigned():
     network, demand = hand_case([("A", "B", "everyone", "bike", 40.0), ("A", "B", "everyone", "car;bike", 100.0)])
-    links = omn.assign(network, demand, mode="car", congestion=False).links.set_index("link_id")
+    links = omn.assign(network, demand, mode="car", routes="least_cost", congestion=False).links.set_index("link_id")
     assert links.loc["a3-b3", "flow"] == 100.0
 
 
@@ -380,7 +380,7 @@ TWO_CLASS_DEMAND = [("P", "Q", "car", "car", 10.0), ("P", "Q", "truck", "car", 4
 
 def two_class_run():
     network, demand = three_modes(TWO_CLASS_DEMAND)
-    return omn.assign(network, demand, TWO_CLASSES, mode="car", congestion=False)
+    return omn.assign(network, demand, TWO_CLASSES, mode="car", routes="least_cost", congestion=False)
 
 
 def test_the_flow_of_each_class_on_each_link():
@@ -485,7 +485,7 @@ def test_a_saved_result_opens_with_equal_tables_and_record(sioux_falls, tmp_path
 
 def hand_record(**settings):
     network, demand = hand_case(HAND_DEMAND)
-    return omn.assign(network, demand, mode="car", congestion=False, **settings).record
+    return omn.assign(network, demand, mode="car", routes="least_cost", congestion=False, **settings).record
 
 
 def test_the_record_holds_the_settings_the_run_used():
@@ -523,10 +523,16 @@ def test_a_record_without_an_assigned_trip_is_equal_to_itself_when_opened(tmp_pa
     assert omn.Result.open(tmp_path / "run").record == result.record
 
 
-@pytest.mark.parametrize("mode, routes, congestion", [("car", "least_cost", True), ("bike", "logit", False), ("walk", "least_cost", False)])
+@pytest.mark.parametrize("mode, routes, congestion", [("car", "logit", True), ("bike", "logit", False), ("walk", "least_cost", False)])
 def test_the_default_routes_and_congestion_of_each_mode(mode, routes, congestion):
     run = settings_of(mode, {})
     assert (run["routes"], run["congestion"]) == (routes, congestion)
+
+
+@pytest.mark.parametrize("mode, route_set", [("car", "grown"), ("bike", "fixed")])
+def test_the_default_route_set_of_each_mode(mode, route_set):
+    # Cars at the link-based SUE, bikes by the logit on a set made once.
+    assert settings_of(mode, {})["route_set"] == route_set
 
 
 def test_congestion_asked_for_bikes_stays_off():
@@ -549,7 +555,7 @@ def test_a_setting_that_does_not_exist_is_refused():
 def test_threads_that_are_not_a_whole_number_from_zero_are_refused(threads):
     network, demand = hand_case(HAND_DEMAND)
     with pytest.raises(ValueError, match="threads"):
-        omn.assign(network, demand, mode="car", congestion=False, threads=threads)
+        omn.assign(network, demand, mode="car", routes="least_cost", congestion=False, threads=threads)
 
 
 def test_a_mode_that_does_not_exist_is_refused_by_a_skim():

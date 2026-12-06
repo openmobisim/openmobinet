@@ -107,7 +107,7 @@ def test_fisks_objective_never_rises_from_one_iteration_to_the_next_under_frank_
     # route-based set of the two classes, 30 iterations.
     network, graph, rows = two_classes()
     seen = []
-    run_settings = settings_of("car", {"routes": "logit", "method": "frank_wolfe", "nest_scale": MU, "gap": 0.0, "max_iterations": 30})
+    run_settings = settings_of("car", {"routes": "logit", "route_set": "fixed", "method": "frank_wolfe", "nest_scale": MU, "gap": 0.0, "max_iterations": 30})
     found = equilibrium(network, CLASSES, graph, rows, run_settings, lambda n, flows, numbers: seen.append({c: f.copy() for c, f in flows.items()}))
     names = route_names(graph, {c: one["set"] for c, one in found.routes.items()})
     objective = np.array([fisk(flows, names) for flows in seen])

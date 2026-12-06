@@ -45,7 +45,7 @@ def braess(bridge=True, **settings):
     settings = {"gap": 1e-12, "max_iterations": 5000, **settings}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(network, omn.Demand.from_table(case.demand.table, network), mode="car", **settings)
+        return omn.assign(network, omn.Demand.from_table(case.demand.table, network), mode="car", **{"routes": "least_cost", **settings})
 
 
 def test_braess_without_the_bridge_splits_in_two():
@@ -245,7 +245,7 @@ def test_the_gap_of_successive_averages_falls_over_5000_iterations(sioux_falls):
 # of them is 7.5 veh/h at a residual of 1e-3 and 0.0009 at 1e-7 (the largest link carries 23 000).
 def test_the_three_methods_of_the_route_based_sue_of_sioux_falls_meet_as_the_gap_shrinks(sioux_falls):
     def spread(gap):
-        found = [run(sioux_falls, routes="logit", method=m, gap=gap, max_iterations=5000).links["flow"].to_numpy() for m in ("msa", "frank_wolfe", "biconjugate_frank_wolfe")]
+        found = [run(sioux_falls, routes="logit", route_set="fixed", method=m, gap=gap, max_iterations=5000).links["flow"].to_numpy() for m in ("msa", "frank_wolfe", "biconjugate_frank_wolfe")]
         return max(np.abs(a - b).max() for a in found for b in found) / max(one.max() for one in found)
 
     loose, tight = spread(1e-3), spread(1e-7)

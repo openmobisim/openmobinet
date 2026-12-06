@@ -25,7 +25,8 @@ from openmobinet.loads import Loads, SetRoutes
 from openmobinet.result import Result
 from openmobinet.skim import pairs_table, zone_costs
 
-#: The settings of an assignment and their defaults; `routes` and `congestion` depend on the mode (below).
+#: The settings of an assignment and their defaults; `routes`, `congestion` and `route_set` depend on the mode
+#: (below).
 DEFAULTS = {
     "routes": None,
     "congestion": None,
@@ -41,7 +42,7 @@ DEFAULTS = {
     "link_penalty": 0.2,
     "path_size_penalty": 0.0,
     "step_exponent": 0.75,
-    "route_set": "fixed",
+    "route_set": None,
     "search_gap": 1e-3,
     "search_routes": 1,
     "seed_routes": 0,
@@ -58,14 +59,17 @@ CHOICES = {
 CONJUGATE_LIMIT = 0.99
 #: How far the line search of Frank and Wolfe narrows the step.
 STEP_PRECISION = 1e-12
-#: How each mode chooses its routes by default: all on the least-cost route, or spread by a logit model.
-DEFAULT_ROUTES = {"car": "least_cost", "bike": "logit", "walk": "least_cost"}
+#: How each mode chooses its routes by default: spread by a logit model (cars at the SUE), or all on the shortest
+#: route (walkers, all-or-nothing).
+DEFAULT_ROUTES = {"car": "logit", "bike": "logit", "walk": "least_cost"}
+#: Each mode's route sets under the logit by default: grown for cars (the link-based SUE), made at once for the others.
+DEFAULT_ROUTE_SET = {"car": "grown", "bike": "fixed", "walk": "fixed"}
 
 
 def settings_of(mode, given):
     """The settings of a run for `mode`: those given, the others at their defaults.
 
-    `routes` is `least_cost` or `logit` (default: car and walk least cost, bike logit). `congestion` is true by
+    `routes` is `least_cost` or `logit` (default: car and bike logit, walk least cost). `congestion` is true by
     default for cars; bike and walk times never depend on flow. Under congestion: `method` is
     `biconjugate_frank_wolfe` (the default: the best step towards a mix of the all-or-nothing flows, or under
     the logit of its shares, and the two points before, which needs fewer iterations), `frank_wolfe` (the best
@@ -78,12 +82,12 @@ def settings_of(mode, given):
     SUE, whose route flows move until their residual is `gap`: by the best step on Fisk's objective, or under
     `msa` by 1 / (n + 1) ** `step_exponent` (0.75 by default; 1 is the method of successive averages; a smaller
     exponent takes larger steps, and above 1 the steps die out before the equilibrium is reached). `route_set` is
-    `fixed` (the default: each pair's set is made once, at free-flow cost; the SUE is route-based) or `grown`
-    (the SUE is link-based: each pair's set starts from its `search_routes` cheapest routes at free-flow cost, or
-    from the `seed_routes` routes the route-set search finds for it there, as for a fixed set of that size, and
-    takes each pair's `search_routes` cheapest routes at the costs of an iteration when they are new: whenever
-    the residual on the present sets is at or under `search_gap` (0.001 by default; infinity: at every
-    iteration). Every route found keeps its flow. `threads` is 0 for one per core, and a run never uses more
+    `fixed` (the default for bikes and walkers: each pair's set is made once, at free-flow cost; the SUE is
+    route-based) or `grown` (the default for cars: the SUE is link-based: each pair's set starts from its
+    `search_routes` cheapest routes at free-flow cost, or from the `seed_routes` routes the route-set search finds
+    for it there, as for a fixed set of that size, and takes each pair's `search_routes` cheapest routes at the
+    costs of an iteration when they are new: whenever the residual on the present sets is at or under
+    `search_gap` (0.001 by default; infinity: at every iteration). Every route found keeps its flow. `threads` is 0 for one per core, and a run never uses more
     threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
@@ -93,6 +97,8 @@ def settings_of(mode, given):
     run = {**DEFAULTS, **given}
     if run["routes"] is None:
         run["routes"] = DEFAULT_ROUTES[mode]
+    if run["route_set"] is None:
+        run["route_set"] = DEFAULT_ROUTE_SET[mode]
     for name, words in CHOICES.items():
         if run[name] not in words:
             raise ValueError(f"settings: {name} is '{run[name]}'; it is one of {', '.join(words)}")

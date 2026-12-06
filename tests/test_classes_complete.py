@@ -36,7 +36,8 @@ def run(network, rows, classes, mode="car", **settings):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         demand = omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
-        return omn.assign(network, demand, classes, mode=mode, **settings)
+        named = {"routes": "least_cost", "route_set": "fixed"} if mode == "car" else {}  # cars: DUE, or the route-based SUE
+        return omn.assign(network, demand, classes, mode=mode, **{**named, **settings})
 
 
 def class_flows(result):

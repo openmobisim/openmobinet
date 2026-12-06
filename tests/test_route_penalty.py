@@ -94,7 +94,7 @@ def test_the_route_set_of_cars_takes_the_penalty_too():
     case = side_step()
     table = case.demand.table.assign(modes="car")
     demand = omn.Demand.from_table(table, case.network)
-    result = quietly(omn.assign, case.network, demand, mode="car", routes="logit", congestion=False, max_routes=2, link_penalty=0.3)
+    result = quietly(omn.assign, case.network, demand, mode="car", routes="logit", route_set="fixed", congestion=False, max_routes=2, link_penalty=0.3)
     assert sorted(result.routes["links"]) == ["od", "om;md"]
 
 

@@ -58,7 +58,7 @@ METRES_PER_MILE = 1609.344
 #: The three methods of `omn.assign` for the user equilibrium of cars, and their names in the tables.
 METHODS = {"msa": "successive averages", "frank_wolfe": "Frank-Wolfe", "biconjugate_frank_wolfe": "biconjugate Frank-Wolfe"}
 #: The one setting of every run; every other setting keeps its default.
-SETTINGS = {"gap": 1e-6, "max_iterations": 2000, "max_seconds": 600, "threads": 0}
+SETTINGS = {"routes": "least_cost", "gap": 1e-6, "max_iterations": 2000, "max_seconds": 600, "threads": 0}
 #: The relative gaps the compact table gives the iterations and the seconds to.
 GAPS = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6)
 #: The kind of machine the stored outputs were run on (change it when running the page elsewhere), and its threads.

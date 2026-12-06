@@ -29,7 +29,7 @@ def case_of(nodes, links, trips, mode, classes=None):
 def run(case, mode, **settings):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(case.network, case.demand, case.classes, mode=mode, **settings)
+        return omn.assign(case.network, case.demand, case.classes, mode=mode, **{"route_set": "fixed", **settings})
 
 
 # Three bike routes of the same length: O -> A is 2 km, two links side by side from A to D are 4 km each, and a
@@ -173,7 +173,7 @@ def test_a_skim_under_logit_routes_holds_the_expected_value_of_a_cost_attribute(
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.stress_m": 0.005}}})
     network = case.network.with_column("stress_m", [0.0, 600.0])
     table = pd.DataFrame([("O", "D", "c", "car", 2000.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
-    skims = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", congestion=False, nest_scale=1.0).skims
+    skims = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", route_set="fixed", congestion=False, nest_scale=1.0).skims
     assert skims["stress_m"].tolist() == pytest.approx([600.0 / (1 + math.exp(6.0))], rel=1e-12)
 
 
@@ -484,7 +484,7 @@ def test_a_link_column_called_cost_does_not_replace_a_pairs_cost_in_the_skims():
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.cost": 0.1}}})
     network = case.network.with_column("cost", [0.0, 30.0])
     table = pd.DataFrame([("O", "D", "c", "car", 2000.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
-    skims = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", congestion=False, nest_scale=1.0).skims
+    skims = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", route_set="fixed", congestion=False, nest_scale=1.0).skims
     # Costs 10 and 13 + 3 = 16: P(two) = 1 / (1 + exp(6)); logsum = 10 - ln(1 + exp(-6)).
     assert skims["cost"].tolist() == pytest.approx([10 - math.log(1 + math.exp(-6.0))], rel=1e-12)
     assert skims["link_cost"].tolist() == pytest.approx([30.0 / (1 + math.exp(6.0))], rel=1e-12)

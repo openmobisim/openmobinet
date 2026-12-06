@@ -69,7 +69,7 @@ def test_the_page_names_no_file_and_no_address(tmp_path):
     folder = tmp_path / "a folder"
     folder.mkdir()
     net = network()
-    result = omn.assign(net, demand(net), mode="car", congestion=False)
+    result = omn.assign(net, demand(net), mode="car", routes="least_cost", congestion=False)
     text = result.map(folder / "run.html", net).read_text(encoding="utf-8")
     assert "://" not in text
     for loads in ("<link", "<img", "<iframe", " src=", "@import", "url(", "fetch(", "XMLHttpRequest", "import("):
@@ -79,7 +79,7 @@ def test_the_page_names_no_file_and_no_address(tmp_path):
 
 def test_a_result_is_drawn_on_the_network_it_was_run_on_when_none_is_given(tmp_path):
     net = network()
-    result = omn.assign(net, demand(net), mode="car", congestion=False)
+    result = omn.assign(net, demand(net), mode="car", routes="least_cost", congestion=False)
     (tmp_path / "given").mkdir(), (tmp_path / "kept").mkdir()
     given = result.map(tmp_path / "given" / "run.html", net).read_bytes()
     assert result.map(tmp_path / "kept" / "run.html").read_bytes() == given
@@ -87,14 +87,14 @@ def test_a_result_is_drawn_on_the_network_it_was_run_on_when_none_is_given(tmp_p
 
 def test_a_result_opened_from_a_folder_is_drawn_only_on_a_network_given(tmp_path):
     net = network()
-    omn.assign(net, demand(net), mode="car", congestion=False).save(tmp_path / "saved")
+    omn.assign(net, demand(net), mode="car", routes="least_cost", congestion=False).save(tmp_path / "saved")
     with pytest.raises(ValueError, match="network"):
         omn.Result.open(tmp_path / "saved").map(tmp_path / "run.html")
 
 
 def test_the_flows_read_back_from_the_page_equal_the_result_table(tmp_path):
     net = network()
-    result = omn.assign(net, demand(net), mode="car", congestion=False)
+    result = omn.assign(net, demand(net), mode="car", routes="least_cost", congestion=False)
     _, arrays = read(result.map(tmp_path / "run.html", net))
     ids = texts(arrays["lid"])
     read_back = pd.Series(arrays["Mcar.flow"], index=[ids[i] for i in arrays["Mcar"]])
@@ -104,7 +104,7 @@ def test_the_flows_read_back_from_the_page_equal_the_result_table(tmp_path):
 
 def test_volume_over_capacity_read_back_equals_the_result_table(tmp_path):
     net = network()
-    result = omn.assign(net, demand(net), mode="car", congestion=False)
+    result = omn.assign(net, demand(net), mode="car", routes="least_cost", congestion=False)
     _, arrays = read(result.map(tmp_path / "run.html", net))
     ids = texts(arrays["lid"])
     read_back = pd.Series(arrays["Mcar.volume_capacity"], index=[ids[i] for i in arrays["Mcar"]])
@@ -293,7 +293,7 @@ def test_a_text_that_would_end_a_script_is_held_as_given(tmp_path):
 
 def test_two_writes_give_the_same_bytes(tmp_path):
     net = network()
-    result = omn.assign(net, demand(net), mode="car", congestion=False)
+    result = omn.assign(net, demand(net), mode="car", routes="least_cost", congestion=False)
     first = result.map(tmp_path / "one.html", net, title="run").read_bytes()
     assert result.map(tmp_path / "two.html", net, title="run").read_bytes() == first
 
@@ -333,7 +333,7 @@ def journeys(arrays, origin, destination):
 def car_run(net):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.run(net, demand(net))
+        return omn.run(net, demand(net), routes={"car": "least_cost"})
 
 
 def test_the_car_routes_of_the_equilibrium_are_read_back_from_the_page(tmp_path):
