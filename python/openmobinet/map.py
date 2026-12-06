@@ -590,8 +590,10 @@ def _assignment_of(mode, settings):
     if mode == "transit":
         return {"strategies": ["strategies", "optimal strategies"], "logit": ["logit", "stochastic assignment (logit)"]}.get(routes)
     if settings.get("congestion", mode == "car"):
-        if routes == "logit":
-            return ["SUE", "stochastic user equilibrium (SUE)"]
+        if routes == "logit":  # a record without `route_set` is of a route-based SUE
+            if settings.get("route_set") == "grown":
+                return ["SUE link-based", "stochastic user equilibrium, link-based (SUE)"]
+            return ["SUE route-based", "stochastic user equilibrium, route-based (SUE)"]
         return ["SO", "system optimum"] if settings.get("objective") == "system" else ["DUE", "deterministic user equilibrium (DUE)"]
     return {"logit": ["logit", "stochastic assignment (logit)"], "least_cost": ["AON", "all-or-nothing (shortest path)"]}.get(routes)
 

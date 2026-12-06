@@ -237,3 +237,17 @@ def test_the_gap_of_successive_averages_falls_over_5000_iterations(sioux_falls):
     gaps = run(sioux_falls, method="msa", gap=1e-4, max_iterations=5000).iterations["gap"]
     print(f"Sioux Falls, successive averages: gap {gaps.iloc[0]:.2e} at iteration 1, {gaps.iloc[-1]:.2e} at iteration {len(gaps)}")
     assert gaps.iloc[-1] < gaps.iloc[0]
+
+
+# The stochastic user equilibrium (SUE) of Sioux Falls on its route-based sets: the route flows have one fixed point
+# on a set (theory), so successive averages, Frank and Wolfe's line search on Fisk's objective and its biconjugate
+# form end nearer one another the smaller the gap. Measured: the largest difference of a link's flow between two
+# of them is 7.5 veh/h at a residual of 1e-3 and 0.0009 at 1e-7 (the largest link carries 23 000).
+def test_the_three_methods_of_the_route_based_sue_of_sioux_falls_meet_as_the_gap_shrinks(sioux_falls):
+    def spread(gap):
+        found = [run(sioux_falls, routes="logit", method=m, gap=gap, max_iterations=5000).links["flow"].to_numpy() for m in ("msa", "frank_wolfe", "biconjugate_frank_wolfe")]
+        return max(np.abs(a - b).max() for a in found for b in found) / max(one.max() for one in found)
+
+    loose, tight = spread(1e-3), spread(1e-7)
+    print(f"Sioux Falls SUE: the three methods' largest link difference over the largest flow, {loose:.1e} at 1e-3, {tight:.1e} at 1e-7")
+    assert tight < loose and tight < 1e-6
