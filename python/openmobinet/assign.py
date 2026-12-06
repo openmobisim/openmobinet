@@ -80,11 +80,12 @@ def settings_of(mode, given):
     (0.75 by default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1
     the steps die out before the equilibrium is reached), or by the best step on Fisk's objective. `route_set` is
     `fixed` (the default: each pair's set is made once, at free-flow cost; the SUE is route-based) or `grown`
-    (the SUE is link-based: each pair's set starts from its cheapest route, or from the first `seed_routes`
-    routes of the fixed set, and takes each pair's cheapest route at the costs of an iteration when it is new; a
-    route is looked for at every iteration, or with a finite `search_gap` only when the residual on the present
-    sets is at or under it; at the end each pair keeps its `max_routes` routes of most flow). `threads` is 0 for
-    one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
+    (the SUE is link-based: each pair's set starts from its cheapest route, or from the `seed_routes` routes the
+    route-set search finds for it at free-flow cost, as for a fixed set of that size, and takes each pair's
+    cheapest route at the costs of an iteration when it is new; a route is looked for at every iteration, or with
+    a finite `search_gap` only when the residual on the present sets is at or under it; at the end each pair
+    keeps its `max_routes` routes of most flow). `threads` is 0 for one per core, and a run never uses more
+    threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -396,29 +397,25 @@ def on_links(sets, flows):
 # flows move towards, the gap, and the step.
 
 
-def no_routes(p, sets, felt, flows):
+def no_routes(p, sets, felt):
     """DUE: no route sets; the loads go straight to the links."""
     return None, 0
 
 
-def fixed_routes(p, sets, felt, flows):
+def fixed_routes(p, sets, felt):
     """SUE, route-based: each pair's `max_routes` routes at the class's free-flow cost, made at the first call."""
     return (sets if sets is not None else {c: p.route_set(c, p.run["max_routes"]) for c in p.ids}), 0
 
 
-def grown_routes(p, sets, felt, flows):
+def grown_routes(p, sets, felt):
     """SUE, link-based: each pair's cheapest route at the times `felt` joins its set when it is new. The sets
-    start from that route alone, or from the first `seed_routes` routes of the route-based set. With a finite
-    `search_gap`, a route is looked for only when the flows are settled on the present sets: their residual at
-    or under `search_gap` (or under `gap`, when it is larger). Returns the sets and the number of routes added."""
-    run = p.run
-    if sets is None and run["seed_routes"] > 0:
-        return {c: p.route_set(c, run["seed_routes"]) for c in p.ids}, 0
+    start from that route alone, or from the `seed_routes` routes the route-set search finds for the pair at
+    free-flow cost. Returns the sets and the number of routes added."""
+    if sets is None and p.run["seed_routes"] > 0:
+        return {c: p.route_set(c, p.run["seed_routes"]) for c in p.ids}, 0
     if sets is None:
         sets = {c: logit.RouteSet(len(p.free_flow), [[] for _ in p.trips[c]], p.lengths) for c in p.ids}
-    elif np.isfinite(run["search_gap"]) and residual_of(p, sets, flows, logit_point(p, sets, felt), felt)[0] > max(run["search_gap"], run["gap"]):
-        return sets, 0
-    cheapest = {c: p.graph.paths_arcs(p.per_minute[c] * felt + p.other_cost[c], *p.ends[c], run["threads"]) for c in p.ids}
+    cheapest = {c: p.graph.paths_arcs(p.per_minute[c] * felt + p.other_cost[c], *p.ends[c], p.run["threads"]) for c in p.ids}
     return sets, sum(sets[c].add(*cheapest[c]) for c in p.ids)
 
 
@@ -513,35 +510,46 @@ def curvature(p, sets, flows, total):
         return np.concatenate([links / p.car_weight, *(p.run["nest_scale"] / (p.per_minute[c] * flows[c]) for c in p.ids)])
 
 
-def iterate(p, find, watch=None, sets=None, flows=None, iterations=()):
+def iterate(p, find, watch=None, before_now=None):
     """The loop of every equilibrium (`equilibrium`), with its parts chosen by the settings: `find` the route sets.
-    It starts at free-flow times, or goes on from the route sets `sets`, the flows `flows` and the rows
-    `iterations` of a loop before (for at least one iteration). Returns the sets, the flows, the rows of the
-    `iterations` table, the `Mix` (DUE) and the iteration of the last growth of the sets."""
-    run, iterations = p.run, list(iterations)
+    It starts at free-flow times, or goes on from `before_now`, what a loop before returned (after a trim), with
+    `max_iterations` iterations of its own and the rows of the `iterations` table numbered on. Returns a
+    namespace: the route sets, the flows, the rows of the `iterations` table, the `Mix` (DUE), the iteration of
+    the last growth of the sets, and what stopped the loop (`stopped_by`)."""
+    run = p.run
     point_of, gap_of = (logit_point, residual_of) if p.logit else (all_or_nothing_point, relative_gap_of)
-    if flows is None:
+    if before_now is None:
         felt = p.felt_time(0.0)
-        sets, _ = find(p, None, felt, None)
-        flows = point_of(p, sets, felt)
+        sets, _ = find(p, None, felt)
+        flows, iterations = point_of(p, sets, felt), []
+    else:
+        sets, flows, iterations = before_now.sets, before_now.flows, list(before_now.iterations)
     mix = Mix(p.other, p.felt_time(0.0)) if sets is None else None
     exponent = run["step_exponent"] if p.logit else 1.0
     previous, before = None, None  # the points of the two iterations before, for the conjugate moves
-    last_step, counted_from, last_growth = 1.0, len(iterations), 0
-    for n in range(len(iterations) + 1, (max(run["max_iterations"], len(iterations) + 1) if run["congestion"] else 0) + 1):
+    done_before = len(iterations)
+    last_step, counted_from, last_growth, stop = 1.0, done_before, 0, None
+    rounds = run["max_iterations"] if run["congestion"] else 0
+    for n in range(done_before + 1, done_before + rounds + 1):
         total = p.car_equivalents(on_links(sets, flows))
         felt = p.felt_time(total)
-        sets, added = find(p, sets, felt, flows)
-        if added:  # new routes start without flow; the objective has changed, so the next move is plain
-            flows = {c: np.concatenate([flows[c], np.zeros(sets[c].n_routes - len(flows[c]))]) for c in p.ids}
-            previous, before, last_growth = None, None, n
-            if np.isfinite(run["search_gap"]):  # successive averages count their steps again from a growth
-                counted_from = n - 1
         y = point_of(p, sets, felt)
         gap, numbers = gap_of(p, sets, flows, y, felt)
+        # New routes are looked for when the flows are settled on the present sets (always, at the default
+        # `search_gap` of infinity); only grown sets find any.
+        if gap <= max(run["search_gap"], run["gap"]):
+            sets, added = find(p, sets, felt)
+            if added:  # new routes start without flow; the objective has changed, so the next move is plain
+                flows = {c: np.concatenate([flows[c], np.zeros(sets[c].n_routes - len(flows[c]))]) for c in p.ids}
+                previous, before, last_growth = None, None, n
+                if np.isfinite(run["search_gap"]):  # successive averages count their steps again from a growth
+                    counted_from = n - 1
+                y = point_of(p, sets, felt)
+                gap, numbers = gap_of(p, sets, flows, y, felt)
         if watch is not None:
             watch(n, flows, numbers)
-        done = stopped_by(gap, n, time.perf_counter() - p.started, run) is not None
+        stop = stopped_by(gap, n - done_before, time.perf_counter() - p.started, run)
+        done = stop is not None
         step = np.nan  # the iteration that stops takes no step: its gap belongs to the flows returned
         if not done:
             point, shares = y, (1.0, 0.0, 0.0)
@@ -562,18 +570,21 @@ def iterate(p, find, watch=None, sets=None, flows=None, iterations=()):
         )
         if done:
             break
-    return sets, flows, iterations, mix, last_growth
+    return SimpleNamespace(sets=sets, flows=flows, iterations=iterations, mix=mix, last_growth=last_growth, stopped_by=stop)
 
 
-def trimmed(p, sets, flows, iterations, watch):
+def trimmed(p, state, watch):
     """Link-based SUE: each pair keeps its `max_routes` routes of most flow (`logit.trim`), and the loop goes on
-    on the sets kept, which no longer grow, until the residual is at or under `gap` again: the flows are the SUE
-    on the routes kept, the routes loaded, priced and drawn. Also returns what the record says of the sets: the
-    routes found, the pairs trimmed, the trips on the routes dropped, the iterations after the trim, and the pairs
-    whose cheapest route at the final costs costs less than every route of their set (beyond rounding)."""
-    max_routes = p.run["max_routes"]
+    on the sets kept, which no longer grow, until the residual is at or under `gap` again (without congestion the
+    flows are the logit's shares of the sets kept): the flows are the SUE on the routes kept, the routes loaded,
+    priced and drawn. `state` is what the loop returned; returns it after the trim, and what the record says of
+    the sets: the routes found, the iteration of the last growth, the pairs trimmed, the trips on the routes
+    dropped, the iterations after the trim, and the pairs whose cheapest route at the final costs costs less
+    than every route of their set (beyond rounding)."""
+    sets, flows, max_routes = state.sets, state.flows, p.run["max_routes"]
     found = {
         "routes_found": int(sum(sets[c].n_routes for c in p.ids)),
+        "last_growth": state.last_growth,
         "pairs_trimmed": int(sum((np.bincount(sets[c].pair) > max_routes).sum() for c in p.ids)),
         "trips_on_dropped_routes_per_h": 0.0,
         "iterations_after_trim": 0,
@@ -584,9 +595,13 @@ def trimmed(p, sets, flows, iterations, watch):
             cost = sets[c].sum(p.per_minute[c] * felt + p.payable_cost[c])
             flows[c], dropped = logit.trim(sets[c], flows[c], cost, p.trips[c], max_routes)
             found["trips_on_dropped_routes_per_h"] += dropped
-        before = len(iterations)
-        sets, flows, iterations, _, _ = iterate(p, fixed_routes, watch, sets, flows, iterations)
-        found["iterations_after_trim"] = len(iterations) - before
+        if p.run["congestion"]:
+            before = len(state.iterations)
+            state = iterate(p, fixed_routes, watch, state)
+            found["iterations_after_trim"] = len(state.iterations) - before
+        else:
+            state.flows = logit_point(p, sets, p.felt_time(0.0))
+    sets, flows = state.sets, state.flows
     times = p.real_time(p.car_equivalents(on_links(sets, flows)))
     outside = 0
     for c in p.ids:
@@ -597,7 +612,7 @@ def trimmed(p, sets, flows, iterations, watch):
         np.minimum.at(in_set, sets[c].pair, sets[c].sum(cost))
         outside += int(((lengths > 0) & (in_set - least > 1e-9 * least)).sum())
     found["pairs_cheapest_route_outside_set"] = outside
-    return sets, flows, iterations, found
+    return state, found
 
 
 def equilibrium(network, classes, graph, rows, run, watch=None):
@@ -644,23 +659,23 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     `objective` is Beckmann's under DUE when every class counts as one car), `mix` (DUE: the weight of each load in
     the flows and the times it was made at, from which a pair's routes are found again, `openmobinet.loads`),
     `routes` (SUE: per class its route set, its pairs, its route flows and probabilities and each pair's logsum)
-    and `grown` (link-based SUE: what the record says of its sets). `watch(n, x, numbers)` is called at every
+    `grown` (link-based SUE: what the record says of its sets) and `stopped_by` (what stopped the loop:
+    `stopped_by` in `openmobinet.graph`; None without congestion). `watch(n, x, numbers)` is called at every
     iteration with the flows and a dict of `gap` and, under DUE, `objective`, `cost_of_flows` (sum x * m) and
     `cost_of_least` (sum y * m).
     """
     p = Problem(network, classes, graph, rows, run)
     find = (grown_routes if run["route_set"] == "grown" else fixed_routes) if p.logit else no_routes
-    sets, flows, iterations, mix, last_growth = iterate(p, find, watch)
-    grown = None
+    state, grown = iterate(p, find, watch), None
     if find is grown_routes:
-        sets, flows, iterations, grown = trimmed(p, sets, flows, iterations, watch)
-        grown["last_growth"] = last_growth
+        state, grown = trimmed(p, state, watch)
+    sets, flows = state.sets, state.flows
     on = on_links(sets, flows)
     times = p.real_time(p.car_equivalents(on))
     routes = None
     if sets is not None:
         routes = {c: dict(zip(("set", "pairs", "flow", "probability", "logsum"), (sets[c], p.pairs[c], flows[c], *p.choice(sets[c], times, c)))) for c in p.ids}
-    return SimpleNamespace(flows=on, times=times, iterations=iterations, mix=mix, routes=routes, grown=grown)
+    return SimpleNamespace(flows=on, times=times, iterations=state.iterations, mix=state.mix, routes=routes, grown=grown, stopped_by=state.stopped_by)
 
 
 def assign(network, demand, classes=None, mode="car", **settings):
@@ -689,20 +704,17 @@ def assign(network, demand, classes=None, mode="car", **settings):
     graph = mode_graph(network, mode)
     rows, lost, intrazonal_trips = demand_rows(demand, classes, mode, graph, counts)
     free_flow = costs.free_flow_min(network, mode)
-    time_min, iterations, routes, skims, mix, grown = free_flow, None, None, None, None, None
+    time_min, iterations, routes, skims, mix, grown, stop = free_flow, None, None, None, None, None, None
     if run["routes"] == "logit" or run["congestion"]:
         if run["congestion"]:
             run["method"] = method_used(classes, rows, run)  # the record holds the method the run used
         solved = equilibrium(network, classes, graph, rows, run)
         flows = {class_id: graph.per_link(flow) for class_id, flow in solved.flows.items()}
         time_min = graph.per_link(solved.times, fill=np.nan)
-        iterations, mix, grown = solved.iterations, solved.mix, solved.grown
+        iterations, mix, grown, stop = solved.iterations, solved.mix, solved.grown, solved.stopped_by
         if solved.routes is not None:
             routes = logit.routes_table(network, classes, graph, solved.routes, solved.times)
             skims = logit.skims_table(network, classes, graph, solved.routes, solved.times)
-    stop = None
-    if iterations:  # the last iteration's own seconds say what stopped it
-        stop = stopped_by(iterations[-1]["gap"], iterations[-1]["iteration"], np.inf, run)
     if stop not in (None, "gap"):
         limit = f"{run['max_iterations']} iterations" if stop == "max_iterations" else f"{run['max_seconds']:g} s"
         about = f"model(s) stopped at {limit} above the gap {run['gap']:g}"

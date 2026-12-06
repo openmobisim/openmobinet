@@ -213,7 +213,7 @@ def pairs_result(car_trips=(60.0, 20.0), named=("car;bike", "car;bike")):
     ("car", "names"),
     [
         ({"routes": "least_cost", "congestion": True, "objective": "user"}, {"car": "DUE", "bike": "logit", "walk": "AON", "transit": "strategies"}),
-        ({"routes": "logit", "congestion": True, "objective": "user"}, {"car": "SUE", "bike": "logit", "walk": "AON", "transit": "strategies"}),
+        ({"routes": "logit", "congestion": True, "objective": "user"}, {"car": "SUE route-based", "bike": "logit", "walk": "AON", "transit": "strategies"}),
     ],
 )
 def test_the_page_names_each_modes_assignment_as_the_lectures_do(tmp_path, car, names):
@@ -230,7 +230,7 @@ def test_the_page_names_a_link_based_sue_apart(tmp_path):
                 "walk": {"routes": "least_cost", "congestion": False}, "transit": {"routes": "strategies"}}  # fmt: skip
     result = omn.Result({"model": "run", "settings": settings}, modes=pairs_result().modes, routes=pairs_result().routes)
     meta, _ = read(result.map(tmp_path / "run.html", network()))
-    assert meta["assignments"]["car"][0] == "SUE, link-based"
+    assert meta["assignments"]["car"][0] == "SUE link-based"
 
 
 def test_the_page_names_only_the_modes_a_run_assigned(tmp_path):

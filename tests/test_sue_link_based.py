@@ -37,6 +37,13 @@ def run(case, **settings):
         return omn.assign(case.network, case.demand, case.classes, mode="car", routes="logit", route_set="grown", **settings)
 
 
+def run_all(case, **settings):
+    """The choice of mode with cars at a link-based SUE."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.run(case.network, case.demand, case.classes, routes={"car": "logit"}, route_set="grown", **settings)
+
+
 def by_links(table, column):
     return table.set_index("links")[column].to_dict()
 
@@ -96,20 +103,21 @@ def test_a_route_that_is_never_the_cheapest_never_joins_the_set():
     assert by_links(result.routes, "flow") == {"one": 2000.0}
 
 
-def shared_links():
+def shared_links(minutes=(4.0, 8.0, 8.5, 13.0), classes=None):
     """Car routes from O to D that share a link: O -> A (2 km, 4 min) then one of two links to D (4 km each, 8 and
-    8.5 min, 500 veh/h each), or the direct link (6 km, 13 min). Neither O -> A nor the direct link has a capacity.
-    2 000 veh/h from O to D."""
+    8.5 min, 500 veh/h each), or the direct link (6 km, 13 min); `minutes` the links' free-flow times in that
+    order. Neither O -> A nor the direct link has a capacity. 2 000 veh/h from O to D."""
     nodes = pd.DataFrame({"node_id": ["O", "A", "D"], "x_m": [0.0, 2000.0, 6000.0], "y_m": [0.0, 0.0, 0.0]})
     links = pd.DataFrame(
         {
             "link_id": ["oa", "ad1", "ad2", "od"], "upstream": ["O", "A", "A", "O"], "downstream": ["A", "D", "D", "D"], "modes": "car",
-            "length_m": [2000.0, 4000.0, 4000.0, 6000.0], "car_time_min": [4.0, 8.0, 8.5, 13.0], "capacity_veh_h": [np.nan, 500.0, 500.0, np.nan],
+            "length_m": [2000.0, 4000.0, 4000.0, 6000.0], "car_time_min": list(minutes), "capacity_veh_h": [np.nan, 500.0, 500.0, np.nan],
         }
     )  # fmt: skip
     network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
-    demand = pd.DataFrame([("O", "D", "everyone", "car", 2000.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
-    return omn.Case("shared", network, omn.Demand.from_table(demand, network))
+    class_id = "everyone" if classes is None else classes.ids[0]
+    demand = pd.DataFrame([("O", "D", class_id, "car", 2000.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
+    return omn.Case("shared", network, omn.Demand.from_table(demand, network), classes)
 
 
 def test_the_routes_are_numbered_in_the_order_they_are_found():
@@ -211,12 +219,43 @@ def test_the_record_counts_a_pair_whose_cheapest_route_was_dropped(trimmed):
     assert trimmed.record["found"]["route_sets"]["pairs_cheapest_route_outside_set"] == int(cheaper_outside)
 
 
-def test_at_a_stop_without_trim_every_pairs_cheapest_route_is_in_its_set(sioux_falls):
-    # At most 100 routes a pair: nothing is trimmed. At the final link times, networkx's least time of each pair is
-    # the least time among the pair's routes.
-    result = run(sioux_falls, max_routes=100)
-    least = result.routes.groupby(["origin", "destination"])["time_min"].min()
-    assert least.to_dict() == pytest.approx(least_times(sioux_falls, result.links.set_index("link_id")["time_min"]), rel=1e-12)
+@pytest.fixture(scope="module")
+def untrimmed(sioux_falls):
+    """Sioux Falls at a link-based SUE with at most 100 routes a pair: nothing is trimmed."""
+    return run(sioux_falls, max_routes=100)
+
+
+def test_the_loop_after_the_trim_has_its_own_budget_of_iterations():
+    # The two loops take k1 and k2 iterations with room enough; with max_iterations at the larger of them, under
+    # their sum, the run still ends at its gap.
+    case = parallel(THREE_LINKS, 3000.0)
+    roomy = run(case, nest_scale=1.0, max_routes=2, gap=1e-11, max_iterations=3000)
+    k2 = roomy.record["found"]["route_sets"]["iterations_after_trim"]
+    k1 = len(roomy.iterations) - k2
+    assert run(case, nest_scale=1.0, max_routes=2, gap=1e-11, max_iterations=max(k1, k2)).record["found"]["stopped_by"] == "gap"
+
+
+def test_without_congestion_the_flows_after_a_trim_are_the_logits_shares_of_the_routes_kept():
+    # Links of 4 min (O -> A), 8 and 9.5 (A -> D) and 12.5 (O -> D), no congestion, the path-size logit (b = -1),
+    # mu 0.5. The set starts from the three routes, 12, 13.5 and 12.5 min, with path sizes 5/6, 5/6 and 1: their
+    # weights exp(-c / mu) * PS are, against oa;ad1's, 1, exp(-3) and exp(-1) * 6 / 5. At most 2 routes: oa;ad1
+    # and od are kept, now with path size 1 each, and P(oa;ad1) = 1 / (1 + exp(-(12.5 - 12) / 0.5)).
+    classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 1.0, "car_ln_path_size": -1.0}}})
+    result = run(shared_links((4.0, 8.0, 9.5, 12.5), classes), congestion=False, seed_routes=3, max_routes=2)
+    share = 1 / (1 + math.exp(-1.0))
+    assert by_links(result.routes, "flow") == pytest.approx({"oa;ad1": 2000.0 * share, "od": 2000.0 * (1 - share)}, rel=1e-12)
+
+
+def test_at_a_stop_without_trim_every_pairs_cheapest_route_is_in_its_set(sioux_falls, untrimmed):
+    # At the final link times, networkx's least time of each pair is the least time among the pair's routes.
+    least = untrimmed.routes.groupby(["origin", "destination"])["time_min"].min()
+    assert least.to_dict() == pytest.approx(least_times(sioux_falls, untrimmed.links.set_index("link_id")["time_min"]), rel=1e-12)
+
+
+def test_the_record_counts_no_pair_whose_cheapest_route_is_outside_its_set_at_a_stop_without_trim(untrimmed):
+    # The stop's iteration looked for each pair's cheapest route at the final costs and found none new (theory:
+    # a new route would have raised the residual above the gap).
+    assert untrimmed.record["found"]["route_sets"]["pairs_cheapest_route_outside_set"] == 0
 
 
 def test_without_congestion_the_link_based_sue_is_all_or_nothing(sioux_falls):
@@ -265,6 +304,7 @@ def test_with_a_search_gap_a_route_is_looked_for_only_when_the_flows_are_settled
     # At each iteration that adds a route (to the three links), the residual of the flows on the routes there
     # before, at the times of those flows, is at or under the search gap: by hand, the links' times, the logit's
     # target over those routes (mu 1) and sum |f - target| / 3 000.
+    # (Without a growth after the first iteration there is no residual, and `max` refuses.)
     seen, _ = watched(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, search_gap=1e-3)
     residuals = []
     for (_, before, _), (n, flows, _) in zip(seen, seen[1:]):
@@ -272,15 +312,15 @@ def test_with_a_search_gap_a_route_is_looked_for_only_when_the_flows_are_settled
             times = np.array([bpr(t0, f, c) for (_, t0, c), f in zip(THREE_LINKS, flows)])[: len(before)]
             target = 3000.0 * np.exp(-times) / np.exp(-times).sum()
             residuals.append(np.abs(flows[: len(before)] - target).sum() / 3000.0)
-    assert [residual <= 1e-3 for residual in residuals] == [True]
+    assert max(residuals) <= 1e-3
 
 
 def test_with_a_search_gap_successive_averages_count_their_steps_again_from_each_growth():
-    # The iteration that adds a route takes the first step again, 1 / 2 ** 0.75; links two and three join after
-    # the first iteration.
+    # An iteration after the first that adds a route takes the first step again, 1 / 2 ** 0.75. (Without such a
+    # growth there is no step to judge, and `max` refuses.)
     seen, iterations = watched(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, search_gap=1e-3)
-    grew = [n for (_, before, _), (n, flows, _) in zip([(0, np.zeros(1), 0)] + seen, seen) if len(flows) > len(before)]
-    assert [iterations[n - 1]["step"] for n in grew] == pytest.approx([2**-0.75, 2**-0.75], rel=1e-12)
+    grew = [n for (_, before, _), (n, flows, _) in zip(seen, seen[1:]) if len(flows) > len(before)]
+    assert max(abs(iterations[n - 1]["step"] / 2**-0.75 - 1) for n in grew) < 1e-12
 
 
 def test_the_record_of_a_link_based_sue_holds_the_settings_of_its_sets():
@@ -292,3 +332,27 @@ def test_the_record_of_a_link_based_sue_holds_the_settings_of_its_sets():
 def test_a_setting_of_the_sets_out_of_its_range_is_refused(setting):
     with pytest.raises(ValueError, match=next(iter(setting))):
         omn.assign(parallel(TWO_LINKS, 2000.0).network, parallel(TWO_LINKS, 2000.0).demand, mode="car", routes="logit", **setting)
+
+
+# The choice of mode with cars at a link-based SUE.
+
+def test_a_row_whose_pair_cars_cannot_join_costs_car_infinity_in_the_mode_loop():
+    # Zone W is reached on foot only; its row names car and walk.
+    nodes = pd.DataFrame({"node_id": ["O", "D", "W"], "x_m": [0.0, 5000.0, 300.0], "y_m": [0.0, 0.0, 0.0]})
+    links = pd.DataFrame(
+        {"link_id": ["one", "two", "walkway"], "upstream": ["O", "O", "O"], "downstream": ["D", "D", "W"], "modes": ["car;walk", "car", "walk"],
+         "car_time_min": [10.0, 12.0, np.nan], "capacity_veh_h": [1000.0, 2000.0, np.nan]}
+    )  # fmt: skip
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D", "W"], "node_id": ["O", "D", "W"]}))
+    rows = [("O", "D", "everyone", "car;walk", 2000.0), ("O", "W", "everyone", "car;walk", 100.0)]
+    demand = omn.Demand.from_table(pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"]), network)
+    modes = run_all(omn.Case("walk zone", network, demand)).modes.set_index(["destination", "mode"])
+    assert modes.loc[("W", "car"), "cost"] == np.inf
+
+
+def test_the_mode_loop_costs_a_link_based_sue_by_the_logsum_of_the_routes_it_loaded():
+    # The three links, at most 2 routes: links one and three, not the two cheapest at free flow. The cost of car:
+    # -mu * ln of the sum over the routes table's routes of exp(-cost / mu), mu = 1.
+    result = run_all(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2)
+    logsum = -math.log(sum(math.exp(-cost) for cost in result.routes["cost"]))
+    assert result.modes.set_index("mode").loc["car", "cost"] == pytest.approx(logsum, rel=1e-12)

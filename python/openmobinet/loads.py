@@ -22,10 +22,8 @@ import numpy as np
 import pandas as pd
 
 from openmobinet import transit_routes
+from openmobinet.logit import link_marks, summed
 
-#: The seed of the marks that tell whether a pair's route has changed from one load to the next: two random 64-bit
-#: numbers per link, summed along the route. Fixed, so that every run finds the routes in the same order.
-SEED = 20261205
 #: The columns of the routes `Loads.routes` returns.
 COLUMNS = ("origin", "destination", "class_id", "mode", "route", "links", "length_m", "time_min", "cost", "weight", "flow")
 
@@ -44,12 +42,6 @@ def wanted(pairs, origins, destinations, class_id=None):
     if class_id is not None:
         keep &= (pairs["class_id"] == str(class_id)).to_numpy()
     return pairs[keep].reset_index(drop=True)
-
-
-def _summed(marks, arcs, starts, ends):
-    """Each route's sum of its links' marks, in 64-bit arithmetic that wraps round."""
-    running = np.concatenate([np.zeros(1, dtype=np.uint64), np.cumsum(marks[arcs], dtype=np.uint64)])
-    return running[ends] - running[starts]
 
 
 class Loads:
@@ -137,7 +129,7 @@ class Loads:
     def _distinct(self, other, origins, destinations):
         """Each node pair's distinct routes over the loads, at the loads' costs `felt[k]` + `other`: the pair of
         each route (its place in `origins`), its links and its weight. A load of weight zero takes nothing."""
-        marks = np.random.default_rng(SEED).integers(0, np.iinfo(np.uint64).max, size=(2, len(self.lengths)), dtype=np.uint64, endpoint=True)
+        marks = link_marks(len(self.lengths))  # tell whether a pair's route has changed from one load to the next
         seen, found_pair, found_arcs, taken, last = {}, [], [], [], None
         current = np.full(len(origins), -1)
         for felt, weight in zip(self.felt, self.weights):
@@ -146,7 +138,7 @@ class Loads:
             lengths, arcs = self.graph.paths_arcs(felt + other, origins, destinations)
             ends = np.cumsum(lengths)
             starts = ends - lengths
-            key = (_summed(marks[0], arcs, starts, ends), _summed(marks[1], arcs, starts, ends))
+            key = (summed(marks[0], arcs, starts, ends), summed(marks[1], arcs, starts, ends))
             changed = np.ones(len(origins), dtype=bool) if last is None else (key[0] != last[0]) | (key[1] != last[1])
             for p in np.flatnonzero(changed):  # a pair whose route is the one of the load before keeps its number
                 route = arcs[starts[p] : ends[p]]

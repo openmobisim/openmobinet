@@ -23,6 +23,22 @@ from openmobinet import _core, costs
 from openmobinet.classes import Classes
 from openmobinet.graph import _indices, _values, mode_graph, thread_count
 
+#: The seed of the marks that tell routes apart: two random 64-bit numbers per link, summed along a route. Fixed, so
+#: that every run finds the routes in the same order.
+SEED = 20261205
+
+
+def link_marks(n_arcs):
+    """Two random 64-bit numbers for each of `n_arcs` links (`SEED`)."""
+    return np.random.default_rng(SEED).integers(0, np.iinfo(np.uint64).max, size=(2, n_arcs), dtype=np.uint64, endpoint=True)
+
+
+def summed(marks, arcs, starts, ends):
+    """Each route's sum of its links' marks, in 64-bit arithmetic that wraps round: route i has the links
+    `arcs[starts[i]:ends[i]]`."""
+    running = np.concatenate([np.zeros(1, dtype=np.uint64), np.cumsum(marks[arcs], dtype=np.uint64)])
+    return running[ends] - running[starts]
+
 
 class RouteSet:
     """The routes of a list of pairs, on the links of one mode (numbered as the mode's graph numbers them).
@@ -39,7 +55,7 @@ class RouteSet:
         # One entry per link of a route: the link, and the route it belongs to.
         self.arcs = np.concatenate(flat).astype(int) if flat else np.empty(0, dtype=int)
         self.route = np.repeat(np.arange(len(flat)), [len(arcs) for arcs in flat])
-        self._known = None
+        self._known, self._link_marks = None, None
         self._measure()
 
     def _measure(self):
@@ -80,13 +96,12 @@ class RouteSet:
         self._measure()
 
     def _marks(self, pairs, lengths, arcs):
-        """Each route's mark: its pair and the sums over its links of two random 64-bit numbers per link, as
-        `openmobinet.loads` marks routes. Two routes of a pair with the same mark are, all but certainly, one."""
-        from openmobinet.loads import SEED, _summed  # here: that module imports this one
-
-        numbers = np.random.default_rng(SEED).integers(0, np.iinfo(np.uint64).max, size=(2, self.n_arcs), dtype=np.uint64, endpoint=True)
+        """Each route's mark: its pair and the sums over its links of the links' two random marks (`link_marks`,
+        made once per set). Two routes of a pair with the same mark are, all but certainly, one."""
+        if self._link_marks is None:
+            self._link_marks = link_marks(self.n_arcs)
         ends = np.cumsum(lengths)
-        sums = [_summed(one, arcs, ends - lengths, ends).tolist() for one in numbers]
+        sums = [summed(one, arcs, ends - lengths, ends).tolist() for one in self._link_marks]
         return list(zip(np.asarray(pairs).tolist(), *sums))
 
     def sum(self, arc_values):
