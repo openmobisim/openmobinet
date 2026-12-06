@@ -10,7 +10,8 @@ nests, the routes the options inside a nest):
 with mu the `nest_scale` and b the class's coefficient `<mode>_ln_path_size`. A mode with logit routes uses the
 route set its assignment loaded (cars at an SUE: the sets made at free-flow cost, or those grown); walkers on their
 shortest path (the default) that path alone; any other mode not assigned by logit (a car under DUE or at its system
-optimum, a bike all-or-nothing) the route set it would have at its assignment's final costs (its `max_routes` routes by `logit.route_set`: the cheapest, then routes that differ by `link_penalty` and
+optimum, a bike all-or-nothing) the route set it would have at its assignment's final costs (its `max_routes`
+routes by `logit.route_set`: the cheapest, then routes that differ by `link_penalty` and
 `path_size_penalty`); transit its `max_routes` cheapest transit routes, whichever way assigned its travellers. With
 one route a mode's cost is the cost of that route.
 
