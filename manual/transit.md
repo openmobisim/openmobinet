@@ -141,5 +141,6 @@ In `omn.run`, transit is priced in the choice of mode by the logsum over each pa
 routes, plus its constant, whichever way it is assigned: so every mode is priced by the logsum of at most
 `max_routes` routes. Under optimal strategies its flows on the lines are still those of the strategies. Its skims
 keep the assignment's own meaning: under strategies the skim's cost is the strategy's expected cost, which differs
-from the cost in the choice of mode (in the default runs of the built-in cases, for every pair and class, by -0.69
-to +0.35 cost units on DOTNET and -0.80 to +0.96 on Delft; for the pair above, 7.912 against 7.48).
+from the cost in the choice of mode: in the default runs of the built-in cases, the skim's cost minus the cost in
+the choice of mode is, over every pair and class, from -0.35 to +0.69 cost units on DOTNET and from -0.96 to +0.80
+on Delft; for the pair above it is 7.912 - 7.48 = +0.43.

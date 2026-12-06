@@ -9,7 +9,7 @@ choose the assignment:
 | Assignment | Settings | Modes | Default for |
 |---|---|---|---|
 | All-or-nothing (AON) | `routes="shortest"`, without congestion | car, bike, walk | walkers |
-| Stochastic assignment (logit, without congestion) | `routes="logit"`, without congestion | car, bike, walk | bikes |
+| Stochastic assignment (logit, without congestion) | `routes="logit"`, without congestion | car, bike | bikes |
 | Deterministic user equilibrium (DUE) | `routes="shortest"`, cars with congestion | car | |
 | System optimum | `routes="shortest"`, `objective="system"` | car | |
 | Stochastic user equilibrium (SUE), route-based | `routes="logit"`, `route_set="fixed"`, cars with congestion | car | |
@@ -18,7 +18,8 @@ choose the assignment:
 | Logit transit routes | `omn.assign_transit(..., routes="logit")` | transit | |
 
 Car times rise with flow by default (`congestion=True` for cars; `congestion=False` gives cars the assignments
-without congestion); bike and walking times never depend on flow. In `omn.assign` the settings are keywords; in
+without congestion); bike and walking times never depend on flow. Walking never has an alternative: `routes="logit"`
+for walkers is warned of once and replaced by their shortest path. In `omn.assign` the settings are keywords; in
 `omn.run`, `routes` is a dict by mode and the other settings apply to every mode that reads them:
 
 ```python
@@ -68,8 +69,9 @@ trips spread over them by the logit of their costs with the path-size term (see
 
 $$P_r \propto \exp(-c_r/\mu - b\,\ln PS_r).$$
 
-**Settings.** `routes="logit"`, `max_routes`, `nest_scale` ($\mu$, 0.5 cost units), `link_penalty`,
-`path_size_penalty`, and the class's coefficient `<mode>_ln_path_size` ($b$).
+**Settings.** `routes="logit"` (for cars also `congestion=False`: their set is then made at once,
+`route_set="fixed"` being the default without congestion), `max_routes`, `nest_scale` ($\mu$, 0.5 cost units),
+`link_penalty`, `path_size_penalty`, and the class's coefficient `<mode>_ln_path_size` ($b$).
 
 **Advantages.** Travellers who perceive costs differently spread over routes that are nearly as good, so a pair's
 trips are not all on one route, and the result changes smoothly with the costs. It is the default for bikes, whose
@@ -124,7 +126,7 @@ again, each with its weight and flow:
 import openmobinet as omn
 
 dotnet = omn.case("dotnet")
-due = omn.assign(dotnet.network, dotnet.demand, dotnet.classes, mode="car", routes="shortest", gap=1e-5)
+due = omn.assign(dotnet.network, dotnet.demand, dotnet.classes, mode="car", routes="shortest", gap=1e-5, max_iterations=5000)
 print(due.routes_between("z037", "z026", class_id="car_and_bike")[["route", "links", "time_min", "weight", "flow"]])
 ```
 
@@ -197,11 +199,13 @@ assignment, by column generation: whenever the residual of the route flows on th
 joins its set if it is new. Every route found keeps its flow, and the trips spread over the routes found by the
 path-size logit. With the default method, the step is the biconjugate Frank-Wolfe step on Fisk's objective.
 
-**Settings.** `routes="logit"`, `route_set="grown"` (the cars' default), `search_gap`, `search_routes` (the routes
+**Settings.** `routes="logit"`, `route_set="grown"` (the cars' default under congestion; a set grows only under
+congestion, so asked without it, it is warned of and every pair keeps its cheapest route: all-or-nothing),
+`search_gap`, `search_routes` (the routes
 each pair gains at a search: 1, its cheapest; more, its cheapest loopless routes at those costs), `seed_routes`
 (0: the sets start from the cheapest route; more: from that many routes found as for a fixed set), and those of
 the stochastic assignment and of the loop. The record of the result says, under `route_sets`, how many routes were
-found and at which iteration the sets last grew.
+found and at which iteration the sets last grew (in the record of `omn.assign`; that of `omn.run` does not hold it).
 
 **Advantages.** Its routes are the cheapest at some congested state, so few trips take a route much slower than
 their pair's fastest (cars alone: 14.7 % of the trips on DOTNET and 4.2 % on Delft take a route more than 10 %

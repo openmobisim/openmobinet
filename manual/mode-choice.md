@@ -29,8 +29,8 @@ the option of least cost.
 - **A road mode** (car, bike, walk) is priced by the routes its assignment used, and of them each pair's
   `max_routes` routes of lowest cost at the final times (or all, when it used fewer), path sizes taken over those:
   a DUE's routes of its loadings, a logit's route set, made at once or grown (see [Route sets](route-sets)).
-  Walkers on their shortest path, the default, have that one route, so walking's cost is the cost of the shortest
-  walk plus `is_walk`. Before its first assignment, the car is priced by the routes its assignment starts from at
+  Walkers always take their shortest path (asked by the logit, it is warned of and replaced), so walking's cost is
+  the cost of the shortest walk plus `is_walk`. Before its first assignment, the car is priced by the routes its assignment starts from at
   free-flow times.
 - **Transit** is priced by the logsum over each pair's `max_routes` cheapest transit routes, whichever way it is
   assigned; under optimal strategies, its flows on the lines are the strategies' (see [Transit](transit)).

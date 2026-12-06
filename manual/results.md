@@ -98,7 +98,8 @@ and for an assignment its `mode`; the `settings` the model used (for a run, per 
 the `classes` with all their coefficients; the counts of the `network`, the `demand` and the `transit` lines;
 every warning met, with its count (`warnings`); what the model found (`found`); and its run time in `seconds`.
 `found` holds the iterations, the gap and what stopped the loop (`stopped_by`), the mode gap of a run, the trips
-inside one zone and without a route, how a link-based SUE's sets grew (`route_sets`), and per mode: the trips
+inside one zone and without a route, how a link-based SUE's sets grew (`route_sets`, in the record of `omn.assign`
+only, not of `omn.run`), and per mode: the trips
 assigned, the share, the hours and kilometres travelled per hour on links other than connectors, the mean time of
 a trip (connectors included) and, for transit, the boardings.
 
@@ -126,7 +127,9 @@ Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes 
 
 A result keeps three things in memory only, so that a result opened from a folder has none of them: the `network`
 and the `transit` lines it ran on (the map of an opened result needs them: `opened.map("map.html", network,
-transit)`), and its `loads`, from which the routes of an assignment to shortest routes are found again.
+transit)`), and its `loads`: per road mode the routes its assignment used, from which they are found again (the
+loadings of an assignment to shortest routes, the route sets of a logit), and after `omn.run` with transit lines
+the transit routes of the choice of mode.
 
 ## The routes behind an assignment to shortest routes
 

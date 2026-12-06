@@ -12,7 +12,7 @@ mode and the map take.
 | `max_routes` | routes | 6 | The size of a fixed route set; and, for every assignment, how many of a pair's routes the choice of mode prices and the map draws. |
 | `link_penalty` | none | 0.2 | How the routes of a set are made to differ: each route after the first is the cheapest loopless route at link costs raised by the routes already in the set, a link that $n$ of them take costing `link_penalty` × $n$ × its cost more. |
 | `path_size_penalty` | cost | 0 | A second way to make them differ, in cost units: a link that $n$ routes of the set take costs `path_size_penalty` × (its length / the first route's length) × $n/(n+1)$ more. |
-| `route_set` | none | `grown` for cars, `fixed` for bikes and walkers | `fixed`: each pair's `max_routes` routes are made once, at free-flow cost (the route-based SUE). `grown`: the sets grow during the assignment (the link-based SUE). |
+| `route_set` | none | `grown` under congestion (cars), `fixed` without it | `fixed`: each pair's `max_routes` routes are made once, at free-flow cost (the route-based SUE). `grown`: the sets grow during the assignment (the link-based SUE). |
 | `search_gap` | none | 0.001 | Under `grown`: new routes are looked for when the residual of the route flows on the present sets is at or under this number (infinity: at every iteration). |
 | `search_routes` | routes | 1 | Under `grown`: the routes each pair gains at a search, its cheapest loopless routes at the costs of the iteration (1: its cheapest route). |
 | `seed_routes` | routes | 0 | Under `grown`: the sets start from each pair's cheapest route at free-flow cost (0), or from the `seed_routes` routes a fixed set of that size would hold. |
@@ -71,7 +71,8 @@ own.
 
 ## A set that grows
 
-Under `route_set="grown"` (the link-based SUE, the cars' default), each pair's set starts from its cheapest route
+Under `route_set="grown"` (the link-based SUE, the cars' default under congestion; without congestion a set never
+grows, so asked then, it is warned of and every pair keeps its cheapest route), each pair's set starts from its cheapest route
 at free-flow cost (or from `seed_routes` routes made as for a fixed set). Whenever the residual of the route flows
 on the present sets is at or under `search_gap`, each pair's `search_routes` cheapest loopless routes at the
 current link times join its set if they are new. A new route starts without flow and takes its share from the next
@@ -86,11 +87,12 @@ the shortest routes of its all-or-nothing loadings, each with the weight of the 
 `result.routes_between(origin, destination)` finds them again from the loadings, which the result keeps in memory.
 
 **The choice of mode and the map take, of those routes, each pair's `max_routes` routes of lowest cost** at the
-final times (of two routes of equal cost the one of more flow, then the one found first), or all of them when the
+final times (costs within the assignment's relative `gap` of the pair's cheapest count as equal, as a DUE's used
+routes cost the same to its gap; of equal cost the route of more flow, then the one found first), or all of them when the
 assignment used fewer. The choice of mode prices the mode by the logsum over those routes, with path sizes taken
 over them, so that every mode is priced over at most `max_routes` routes and the modes compare fairly; the map
-draws them, each with its trips, and says on the pair's card when the assignment used more. **Walking**, assigned
-to its shortest path by default, always has that one route.
+draws them, each with its trips, and says on the pair's card when the assignment used more. **Walking** always
+takes its shortest path (asked by the logit, it is warned of and replaced), so it always has that one route.
 
 The skims keep each assignment's own meaning: a DUE's skim is its least cost, a logit's the logsum over all its
 routes. So when a link-based SUE used more than `max_routes` routes for a pair, its skim and its cost in the choice
