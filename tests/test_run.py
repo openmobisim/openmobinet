@@ -174,13 +174,14 @@ def test_the_mode_loops_row_holds_the_cars_last_relative_gap():
     assert loop[loop["model"] == "modes"]["car_gap"].tolist() == pytest.approx([22.0 / 34.0], rel=1e-12)
 
 
-# A least-cost mode is costed by its cheapest routes at the final costs, not at free-flow costs. Zones A, B, C.
-# From A to B 3 000 cars by one link of 10 min and 1 000 veh/h: 10 * (1 + 0.15 * 3^4) = 131.5 min. From C to B
-# 10 cars: by A (1 + 10 = 11 min at free flow, 132.5 min at the final times) or by two direct links of 15 and
-# 16 min without a capacity. With two routes the final set is the two direct links: the car's cost is
-# -0.5 ln(exp(-1.5 / 0.5) + exp(-1.6 / 0.5)) = 1.5 - 0.5 ln(1 + exp(-0.2)). (At free-flow costs the set would be
-# by A and the 15 min link: about 1.5.)
-def test_a_least_cost_modes_routes_are_the_cheapest_at_the_final_costs():
+# A car at DUE is costed by the routes its DUE used, at the final costs. Zones A, B, C. From A to B 3 000 cars by
+# one link of 10 min and 1 000 veh/h: 10 * (1 + 0.15 * 3^4) = 131.5 min. From C to B 10 cars: by A (1 + 10 = 11
+# min at free flow, 132.5 min at the final times) or by two direct links of 15 and 16 min without a capacity. The
+# first load puts the 10 on the route by A; at its times the second puts them on the 15 min link, and the line
+# search steps all the way there (the slope, 10 * (15 - 1 - t_ab) with t_ab over 131 min, is below zero), so the
+# route by A keeps no weight. The DUE uses the 15 min link alone: the car's cost is 0.1 * 15 = 1.5. (By a set of
+# two routes at the final times it would be 1.5 - 0.5 ln(1 + exp(-0.2)); at free-flow costs about 1.1.)
+def test_a_car_at_due_is_costed_by_the_routes_its_due_used_at_the_final_costs():
     points = {"A": 0.0, "B": 3000.0, "C": -500.0}
     links = [car("ab", 10.0, 1000.0), car("ca", 1.0, up="C", down="A"), car("cb15", 15.0, up="C"), car("cb16", 16.0, up="C")]
     nodes = pd.DataFrame({"node_id": list(points), "x_m": list(points.values()), "y_m": 0.0})
@@ -188,7 +189,7 @@ def test_a_least_cost_modes_routes_are_the_cheapest_at_the_final_costs():
     network = omn.Network.from_tables(nodes, pd.DataFrame(links), zones)
     rows = [("A", "B", "c", "car", 3000.0), ("C", "B", "c", "car", 10.0)]
     modes = run(network, rows, {**TENTH, "car_ln_path_size": 0.0}, max_routes=2).modes
-    assert float(modes[modes["origin"] == "C"]["cost"].iloc[0]) == pytest.approx(1.5 - 0.5 * math.log(1.0 + math.exp(-0.2)), rel=1e-12)
+    assert float(modes[modes["origin"] == "C"]["cost"].iloc[0]) == pytest.approx(1.5, rel=1e-12)
 
 
 # Cars by logit routes in the loop: the stochastic equilibrium of two links side by side, 10 and 12 min, 1 000 veh/h
@@ -388,3 +389,15 @@ def test_a_run_is_the_same_at_one_and_at_eight_threads(dotnet):
     one, eight = tables(1), tables(8)
     for name in one:
         pd.testing.assert_frame_equal(one[name], eight[name], check_exact=True)
+
+
+def test_before_its_first_assignment_a_car_at_due_is_priced_by_its_shortest_route_at_free_flow():
+    # Car links of 10 and 12 min (1 000 veh/h each) and a walk of 10.5 min, 2 000 trips that may drive or walk, one
+    # iteration of the mode loop: its trips by car are those the first prices give, those of the shortest route at
+    # free flow, 10 min against the walk's 10.5 (coefficient 1 a minute): 2 000 / (1 + exp(-0.5)).
+    links = [car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)]
+    links[0]["modes"] = "car;walk"
+    links[0]["walk_time_min"] = 60.0
+    links.append({**car("path", 10.0), "modes": "walk", "car_time_min": np.nan, "walk_time_min": 10.5})
+    result = run(network_of(links), [("A", "B", "c", "car;walk", 2000.0)], {"car_drive_min": 1.0, "walk_min": 1.0}, routes={"car": "least_cost"}, mode_iterations=1)
+    assert result.modes.set_index("mode").loc["car", "trips_per_h"] == pytest.approx(2000.0 / (1.0 + math.exp(-0.5)), rel=1e-12)

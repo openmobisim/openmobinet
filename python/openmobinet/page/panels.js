@@ -241,6 +241,11 @@ function tripPanel() {
   // What each of the pair's modes' routes are (the routes of the equilibrium, of the logit, the transit routes of the
   // choice of mode) or why they are not drawn.
   for (const [m] of modes) if (ROUTE_NOTES[MODES[m]]) h += '<div class="more">' + escHtml(ROUTE_NOTES[MODES[m]]) + "</div>";
+  // A mode whose assignment used more of the pair's routes than the page holds: how many it used.
+  for (const [m] of modes) {
+    const used = A.qu ? A.qu[MODES.length * p + m] : 0, shown = opts.filter((o) => A.om[o] === m && isDrawn(o)).length;
+    if (used > shown) h += '<div class="more">' + escHtml(MODES[m][0].toUpperCase() + MODES[m].slice(1) + ": the " + shown + " cheapest of the " + used + " routes the assignment used.") + "</div>";
+  }
   // The run's modes that none of the pair's demand rows names: none of its trips can take them.
   const closed = Object.keys(ROUTE_NOTES).filter((name) => !(A.qm[p] & (1 << MODES.indexOf(name))));
   if (closed.length) h += '<div class="more">' + escHtml(closed.map((name) => name[0].toUpperCase() + name.slice(1)).join(", ") + ": none of this pair's demand rows names " + (closed.length > 1 ? "them" : "it") + ", so none of its trips can go by " + (closed.length > 1 ? "them" : "it") + ".") + "</div>";

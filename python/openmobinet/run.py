@@ -4,16 +4,15 @@ Each demand row names the modes its travellers may use. Within a mode a travelle
 among the modes they choose by the cost of each mode, the logsum of its routes (a nested logit: the modes are the
 nests, the routes the options inside a nest):
 
-    C_m = -mu * ln sum over the pair's `max_routes` routes r of exp(-c_r / mu - b * ln PS_r)  +  is_m
+    C_m = -mu * ln sum over the pair's routes r of exp(-c_r / mu - b * ln PS_r)  +  is_m
     P_m = exp(-C_m) / sum over the row's modes k of exp(-C_k)
 
-with mu the `nest_scale` and b the class's coefficient `<mode>_ln_path_size`. A mode with logit routes uses the
-route set its assignment loaded (cars at an SUE: the sets made at free-flow cost, or those grown); walkers on their
-shortest path (the default) that path alone; any other mode not assigned by logit (a car under DUE or at its system
-optimum, a bike all-or-nothing) the route set it would have at its assignment's final costs (its `max_routes`
-routes by `logit.route_set`: the cheapest, then routes that differ by `link_penalty` and
-`path_size_penalty`); transit its `max_routes` cheapest transit routes, whichever way assigned its travellers. With
-one route a mode's cost is the cost of that route.
+with mu the `nest_scale` and b the class's coefficient `<mode>_ln_path_size`. A road mode's routes are those its
+assignment used (a DUE's: the routes of its loads; an SUE's: its route set, made at once or grown; walkers on their
+shortest path: that path alone), and of them the pair's `max_routes` routes of lowest cost at the final times
+(`loads.picked`), path sizes taken over those; before its first assignment a car is priced by the routes its
+assignment starts from at free-flow times (the assignment without congestion). Transit: its `max_routes` cheapest
+transit routes, whichever way assigned its travellers. With one route a mode's cost is the cost of that route.
 
 Car times depend on the car flows, so the shares and the flows are found together, by successive averages on the
 trips of each row and mode (the mode demands D):
@@ -42,7 +41,7 @@ from openmobinet.assign import DEFAULTS as ROAD_DEFAULTS, assign, settings_of as
 from openmobinet.classes import Classes
 from openmobinet.demand import Demand
 from openmobinet.graph import mode_graph, thread_count
-from openmobinet.loads import TransitChoice
+from openmobinet.loads import TransitChoice, picked
 from openmobinet.result import Result
 from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, settings_of as transit_settings, settings_used as transit_settings_used
 
@@ -56,8 +55,8 @@ LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3}
 DEFAULTS = {**LOOP_DEFAULTS, **ROAD_DEFAULTS, "wait_factor": TRANSIT_DEFAULTS["wait_factor"]}
 #: The settings of the assignment of bikes and of walkers (no congestion).
 UNCONGESTED = ("routes", "nest_scale", "max_routes", "link_penalty", "path_size_penalty", "threads")
-#: The settings of a road mode's route set.
-ROUTE_SET = ("nest_scale", "max_routes", "link_penalty", "path_size_penalty")
+#: The settings of a road mode's cost in the choice of mode: the logit's scale and the routes it takes.
+ROUTE_SET = ("nest_scale", "max_routes")
 
 
 def settings_of(given):
@@ -93,8 +92,8 @@ def settings_of(given):
 
 
 def road_record(run):
-    """The settings a road mode used in a run, for its record: those of its assignment, and those of its route
-    set (`ROUTE_SET`), which its cost in the mode choice uses whatever way it is assigned."""
+    """The settings a road mode used in a run, for its record: those of its assignment, and those of its cost in
+    the choice of mode (`ROUTE_SET`), whatever way it is assigned."""
     used = road_settings_used(run)
     threads = used.pop("threads")
     return used | {name: run[name] for name in ROUTE_SET} | {"threads": threads}
@@ -129,32 +128,27 @@ def demand_of_run(demand, network, classes, transit, counts):
     return rows, named, intrazonal_trips, lost
 
 
-def road_costs(network, classes, mode, run, rows, times, set_times=None, store=None):
-    """Each row's cost of a road mode: the logsum over its pair's route set (`max_routes` routes by
-    `logit.route_set`), plus the mode's constant; infinite for a row whose pair the mode does not join.
-
-    The routes are those found at the times `set_times` (per link of the mode; default `times`) and are costed
-    at `times`: under least-cost routes both are the assignment's final times, under logit routes the route set is
-    the one found at free-flow times (the assignment's own). `store`: where the routes found are kept (`route_set`).
-    """
+def mode_costs(network, classes, mode, run, rows, result):
+    """Each row's cost of a road mode in the choice of mode, from the mode's assignment `result`: the logsum over
+    the pair's routes the assignment used that `loads.picked` takes (its `max_routes` routes of lowest cost at the
+    final times), with path sizes over those routes and the class's coefficients, plus the mode's constant;
+    infinite for a row without a route."""
     graph = mode_graph(network, mode)
-    set_times = times if set_times is None else set_times
-    cost = np.full(len(rows), np.inf)
-    for class_id in classes.ids:
-        mine = np.flatnonzero((rows["class_id"] == class_id).to_numpy())
-        if len(mine) == 0:
-            continue
+    lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
+    found = picked(result.loads[mode].found(rows["origin"], rows["destination"]), run["max_routes"])
+    found = found.sort_values(["origin", "destination", "class_id", "number"], kind="stable")  # each set in its own order
+    cost = {}
+    for class_id, mine in found.groupby("class_id", sort=False):
+        pairs = list(dict.fromkeys(zip(mine["origin"], mine["destination"])))
+        routes_of = {pair: [] for pair in pairs}
+        for origin, destination, arcs in zip(mine["origin"], mine["destination"], mine["arcs"]):
+            routes_of[(origin, destination)].append(arcs)
+        routes = logit.RouteSet(len(graph.link_rows), list(routes_of.values()), lengths)
         coefficients = classes[class_id]["coefficients"]
-        per_minute = coefficients[costs.TIME_COEFFICIENT[mode]]
-        other = costs.other_cost(network, classes, class_id, mode, True)[graph.link_rows]  # infinite on a barred link
-        routes = logit.route_set(
-            network, graph, per_minute * set_times + other, rows["origin_node"].to_numpy()[mine], rows["destination_node"].to_numpy()[mine],
-            run["max_routes"], run["threads"], store, (run["link_penalty"], run["path_size_penalty"]),
-        )  # fmt: skip
-        route_cost = routes.sum(per_minute * times + np.where(np.isfinite(other), other, 0.0))
-        _, logsum = routes.probabilities(route_cost, run["nest_scale"], coefficients[f"{mode}_ln_path_size"])
-        cost[mine] = logsum + costs.mode_constant(classes, class_id, mode)
-    return cost
+        _, logsum = routes.probabilities(mine["cost"].to_numpy(dtype=float), run["nest_scale"], coefficients[f"{mode}_ln_path_size"])
+        constant = costs.mode_constant(classes, class_id, mode)
+        cost.update({(*pair, class_id): value + constant for pair, value in zip(pairs, logsum)})
+    return np.array([cost.get(key, np.inf) for key in zip(rows["origin"], rows["destination"], rows["class_id"])], dtype=float)
 
 
 def transit_costs(network, transit, classes, run, rows):
@@ -198,32 +192,6 @@ def assign_mode(network, transit, classes, rows, trips, mode, run):
     return quietly(assign, network, demand, classes, mode, **run)
 
 
-def set_costed(run):
-    """The settings a road mode's route set is costed by before its assignment: its own, but under a link-based SUE
-    (`route_set` "grown") the routes its sets start from: the cheapest alone, or the `seed_routes` routes the
-    route-set search finds."""
-    if run["routes"] == "logit" and run["route_set"] == "grown":
-        return {**run, "max_routes": max(1, run["seed_routes"])}
-    return run
-
-
-def car_costs(network, classes, rows, run, result):
-    """Each row's cost of car at the times of the car assignment `result`. At an SUE: the cost of the set it
-    loaded, its skims (a row without car trips in it, by the set it would start from at free-flow cost). Else by
-    its route set at those times."""
-    graph = mode_graph(network, "car")
-    times = result.links["time_min"].to_numpy(dtype=float)  # one per link of the mode, in the graph's order
-    if run["routes"] == "logit":
-        loaded = result.skims.set_index(["origin", "destination", "class_id"])["cost"]
-        cost = np.array(loaded.reindex(pd.MultiIndex.from_frame(rows[["origin", "destination", "class_id"]])), dtype=float)
-        unloaded = np.isnan(cost)
-        if unloaded.any():
-            free_flow = costs.free_flow_min(network, "car")[graph.link_rows]
-            cost[unloaded] = road_costs(network, classes, "car", set_costed(run), rows[unloaded], times, set_times=free_flow)
-        return cost
-    return road_costs(network, classes, "car", run, rows, times, store={})  # new costs each time: kept for this call only
-
-
 def run(network, demand, classes=None, transit=None, **settings):
     """The choice of mode and the assignment of every mode (see the module's description).
 
@@ -251,9 +219,9 @@ def run(network, demand, classes=None, transit=None, **settings):
             continue
         if mode == "transit":
             cost[mine, m] = transit_costs(network, transit, classes, by_mode[mode], rows[mine])
-        else:
-            free_flow = costs.free_flow_min(network, mode)[mode_graph(network, mode).link_rows]
-            cost[mine, m] = road_costs(network, classes, mode, set_costed(by_mode[mode]), rows[mine], free_flow)
+        else:  # by the routes its assignment starts from: the assignment without congestion, at free-flow times
+            first = assign_mode(network, transit, classes, rows[mine], np.ones(int(mine.sum())), mode, {**by_mode[mode], "congestion": False})
+            cost[mine, m] = mode_costs(network, classes, mode, by_mode[mode], rows[mine], first)
     for m, mode in enumerate(MODES):
         cut = named[:, m] & ~np.isfinite(cost[:, m])
         example = [f"{o} to {d}" for o, d in zip(rows["origin"][cut], rows["destination"][cut])]
@@ -264,7 +232,9 @@ def run(network, demand, classes=None, transit=None, **settings):
     for n in range(1, loop["mode_iterations"] + 1):
         if by_car.any():
             car_result = assign_mode(network, transit, classes, rows[by_car], flows[by_car, car], "car", by_mode["car"])
-            cost[by_car, car] = car_costs(network, classes, rows[by_car], by_mode["car"], car_result)
+            # A row the assignment had no car trips of keeps its cost from before.
+            assigned = flows[by_car, car] > 0
+            cost[by_car, car] = np.where(assigned, mode_costs(network, classes, "car", by_mode["car"], rows[by_car], car_result), cost[by_car, car])
         target = trips[:, None] * shares(cost)
         mode_gap = float(np.abs(flows - target).sum() / trips.sum()) if trips.sum() > 0 else 0.0
         stop = mode_stop(mode_gap, n, time.perf_counter() - started, loop)

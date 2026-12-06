@@ -188,24 +188,23 @@ def test_one_network_keeps_the_sets_of_each_penalty_apart():
     assert omn.routes(network, "O", "D", mode="bike", k=2, link_penalty=0.0)["links"].tolist() == ["om;md", "os;sm;md"]
 
 
-@pytest.mark.parametrize(("link_penalty", "costs"), [(0.0, [10.0, 10.2]), (0.3, [10.0, 11.0])])
-def test_the_mode_loop_costs_cars_at_least_cost_by_the_set_that_differs(link_penalty, costs):
-    # Cars at least cost (the default) without congestion to speak of: the cost of the mode is the logsum of the
-    # set at the final times, which are the free-flow times here.
+@pytest.mark.parametrize("link_penalty", [0.0, 0.3])
+def test_the_mode_loop_costs_cars_at_due_by_the_routes_the_due_used_whatever_the_penalty(link_penalty):
+    # Cars at DUE without congestion to speak of: every load of the DUE takes the 10 min route, which is the only
+    # route the DUE uses, so the cost of the mode is that route's, whatever the penalty of a route set.
     case = side_step()
     demand = omn.Demand.from_table(case.demand.table.assign(modes="car"), case.network)
     result = quietly(omn.run, case.network, demand, max_routes=2, link_penalty=link_penalty)
-    assert result.modes["cost"].iloc[0] == pytest.approx(logsum(costs), abs=1e-6)
+    assert result.modes["cost"].iloc[0] == pytest.approx(10.0, abs=1e-6)
 
 
 def test_a_run_records_the_route_set_settings_of_cars_and_bikes():
-    # A car under DUE is costed by its route set in the mode choice: its record says by which, as a bike's does.
+    # A car under DUE is costed in the mode choice by at most `max_routes` of the routes it used: its record says
+    # how many, as a bike's does.
     case = side_step()
     settings = quietly(omn.run, case.network, case.demand, max_routes=2, link_penalty=0.3).record["settings"]
     for mode in ("car", "bike"):
-        assert {name: settings[mode][name] for name in ("max_routes", "link_penalty", "path_size_penalty")} == {
-            "max_routes": 2, "link_penalty": 0.3, "path_size_penalty": 0.0,
-        }  # fmt: skip
+        assert {name: settings[mode][name] for name in ("max_routes", "nest_scale")} == {"max_routes": 2, "nest_scale": 0.5}
 
 
 def test_walking_is_costed_by_its_shortest_path_alone():

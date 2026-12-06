@@ -15,6 +15,7 @@ import pytest
 import openmobinet as omn
 from openmobinet.assign import demand_rows, equilibrium, settings_of
 from openmobinet.graph import mode_graph
+from openmobinet.run import MODES
 
 SIOUX_FALLS = Path(__file__).parent / "fixtures" / "sioux_falls"
 
@@ -290,9 +291,19 @@ def test_a_row_whose_pair_cars_cannot_join_costs_car_infinity_in_the_mode_loop()
     assert modes.loc[("W", "car"), "cost"] == np.inf
 
 
-def test_the_mode_loop_costs_a_link_based_sue_by_the_logsum_of_the_routes_it_loaded():
-    # The three links, at most 2 routes: links one and three, not the two cheapest at free flow. The cost of car:
-    # -mu * ln of the sum over the routes table's routes of exp(-cost / mu), mu = 1.
+def test_the_mode_loop_costs_a_link_based_sue_by_the_logsum_of_its_cheapest_routes():
+    # The three links, all used, at most 2 routes priced: the two of lowest cost at the final times in the routes
+    # table. The cost of car: -mu * ln of the sum over them of exp(-cost / mu), mu = 1.
     result = run_all(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2)
-    logsum = -math.log(sum(math.exp(-cost) for cost in result.routes["cost"]))
+    logsum = -math.log(sum(math.exp(-cost) for cost in sorted(result.routes["cost"])[:2]))
     assert result.modes.set_index("mode").loc["car", "cost"] == pytest.approx(logsum, rel=1e-12)
+
+
+def test_the_map_draws_a_pairs_cheapest_routes_and_counts_those_the_assignment_used(tmp_path):
+    # The three links, all used, at most 2 routes: the page holds the pair's 2 car journeys and the count of 3.
+    from test_map import read
+
+    result = run_all(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2)
+    _, arrays = read(result.map(tmp_path / "three.html"))
+    car = MODES.index("car")
+    assert (int((arrays["om"] == car).sum()), int(arrays["qu"][car])) == (2, 3)

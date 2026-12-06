@@ -13,6 +13,7 @@ import pytest
 
 import openmobinet as omn
 from openmobinet.assign import Mix
+from openmobinet.loads import picked
 from test_equilibrium import case_of
 
 METHODS = ("msa", "frank_wolfe", "biconjugate_frank_wolfe")
@@ -134,3 +135,14 @@ def test_a_run_keeps_its_last_car_assignment_so_a_pairs_routes_carry_its_car_tri
     result = omn.run(network, demand)
     car_trips = result.modes.set_index("mode")["trips_per_h"]["car"]
     assert result.routes_between("A", "B")["flow"].sum() == pytest.approx(car_trips, rel=1e-12)
+
+
+def test_the_routes_picked_are_the_cheapest_then_of_most_flow_then_found_first():
+    # Pair O-D, class c: five routes, numbered in the order found, of cost 5, 3, 3, 3, 9 and flow 1, 2, 4, 4, 0; at
+    # most 3: the three of cost 3, the two of flow 4 first (route 2 found before route 3), then route 1. Pair O-E
+    # has one route, which it keeps.
+    found = pd.DataFrame({
+        "origin": ["O"] * 6, "destination": ["D"] * 5 + ["E"], "class_id": "c", "number": [0, 1, 2, 3, 4, 0],
+        "cost": [5.0, 3.0, 3.0, 3.0, 9.0, 7.0], "flow": [1.0, 2.0, 4.0, 4.0, 0.0, 6.0],
+    })  # fmt: skip
+    assert picked(found, 3).groupby("destination")["number"].apply(list).to_dict() == {"D": [2, 3, 1], "E": [0]}

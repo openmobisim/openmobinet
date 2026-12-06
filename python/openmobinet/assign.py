@@ -21,7 +21,7 @@ from openmobinet import _core, costs, tables
 from openmobinet.classes import Classes
 from openmobinet import logit
 from openmobinet.graph import mode_graph, stopped_by, thread_count
-from openmobinet.loads import Loads
+from openmobinet.loads import Loads, SetRoutes
 from openmobinet.result import Result
 from openmobinet.skim import pairs_table, zone_costs
 
@@ -714,20 +714,22 @@ def assign(network, demand, classes=None, mode="car", **settings):
         iterations=iterations,
         routes=routes,
     )
-    result.network, result.loads = network, loads_of(network, mode, graph, rows, run, mix, class_costs, time_min)
+    result.network = network
+    result.loads = loads_of(network, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
     result.record["seconds"] = time.perf_counter() - started
     return result
 
 
-def loads_of(network, mode, graph, rows, run, mix, class_costs, time_min):
-    """What the routes behind an assignment to least-cost routes are found again from (`Result.routes_between`):
-    the loads of its equilibrium (`mix`), or its one loading at the classes' final costs; none under the logit."""
-    if run["routes"] != "least_cost":
-        return {}
+def loads_of(network, mode, graph, rows, run, mix, class_costs, time_min, chosen):
+    """What the routes behind an assignment are found again from (`openmobinet.loads`; for `Result.routes_between`,
+    the choice of mode and the map): under the logit its route sets (`chosen`); else the loads of its equilibrium
+    (`mix`), or its one loading at the classes' final costs."""
+    if run["routes"] == "logit":
+        return {mode: SetRoutes(network, graph, chosen, class_costs, time_min, run["max_routes"])}
     if not run["congestion"]:
-        return {mode: Loads.one(network, graph, rows, class_costs, time_min)}
+        return {mode: Loads.one(network, graph, rows, class_costs, time_min, run["max_routes"])}
     kind = "system optimum" if run["objective"] == "system" else "user equilibrium"
-    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind)}
+    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind, run["max_routes"])}
 
 
 def link_costs(network, classes, mode, time_min, with_trips):

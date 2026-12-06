@@ -45,6 +45,7 @@ import numpy as np
 import pandas as pd
 
 from openmobinet import _core, tables
+from openmobinet.loads import picked
 from openmobinet.network import DEGREES, EARTH_RADIUS_M
 
 NONE = 4_294_967_295
@@ -371,31 +372,35 @@ def _pair_tables(result):
     return pairs, by_mode[["trips", "cost", "time"]]
 
 
-def _load_journeys(loads, held):
-    """Per pair held, a mode's routes found again from its loads (`openmobinet.loads`), the classes added: per
-    route its links' rows, its trips per hour and its time at the final times."""
-    found = loads.found([o for o, _ in held], [d for _, d in held])
+def _road_journeys(found, max_routes, mode):
+    """Per pair, of the routes `found` a road mode's assignment used (with each route's links' rows, `rows`), those
+    the map draws (`loads.picked`), the classes added: [links' rows, trips per hour, time at the final times,
+    None]; and per pair the number of routes the assignment used (the classes added)."""
+    found = found.assign(key=[rows.tobytes() for rows in found["rows"]])
+    used = found.groupby(["origin", "destination"])["key"].nunique()
     out, place = {}, {}
-    for origin, destination, arcs, flow, time in zip(found["origin"], found["destination"], found["arcs"], found["flow"], found["time_min"]):
-        journeys = out.setdefault((origin, destination, loads.mode), [])
-        at = place.setdefault((origin, destination, arcs.tobytes()), len(journeys))
+    for origin, destination, key, rows, flow, time in picked(found, max_routes)[["origin", "destination", "key", "rows", "flow", "time_min"]].itertuples(index=False):
+        journeys = out.setdefault((origin, destination, mode), [])
+        at = place.setdefault((origin, destination, key), len(journeys))
         if at == len(journeys):
-            journeys.append([loads.graph.link_rows[arcs], 0.0, float(time), None])
+            journeys.append([rows, 0.0, float(time), None])
         journeys[at][1] += float(flow)
-    return out
+    return out, {(origin, destination, mode): int(n) for (origin, destination), n in used.items()}
 
 
-def _table_journeys(routes, network, held):
-    """Per pair held, the routes of the `routes` table drawn on links (one per mode and sequence of links, the
-    classes added): their links' rows, trips per hour and time."""
+def _load_journeys(kept, held):
+    """`_road_journeys` of the pairs `held`, from a mode's routes kept in memory (`openmobinet.loads`)."""
+    found = kept.found([o for o, _ in held], [d for _, d in held])
+    return _road_journeys(found.assign(rows=[kept.graph.link_rows[arcs] for arcs in found["arcs"]]), kept.max_routes, kept.mode)
+
+
+def _table_journeys(routes, network, held, max_routes):
+    """`_road_journeys` of the pairs `held`, from the `routes` table (a result opened from a folder)."""
     routes = routes[pd.MultiIndex.from_frame(routes[["origin", "destination"]]).isin(held) & routes["links"].notna()]
-    grouped = routes.groupby(["origin", "destination", "mode", "links"], sort=False).agg(trips=("flow", "sum"), time=("time_min", "mean"))
     link_row = pd.Series(np.arange(len(network._links)), index=network._links["link_id"].to_numpy())
-    out = {}
-    for (origin, destination, mode, links), row in grouped.iterrows():
-        rows = link_row.reindex([link for link in links.split(";") if link]).dropna().to_numpy(dtype=np.int64)
-        out.setdefault((origin, destination, mode), []).append([rows, float(row["trips"]), float(row["time"]), None])
-    return out
+    rows = [link_row.reindex([link for link in links.split(";") if link]).dropna().to_numpy(dtype=np.int64) for links in routes["links"]]
+    mode = routes["mode"].iloc[0] if len(routes) else None
+    return _road_journeys(routes.assign(rows=rows, number=routes["route"]), max_routes, mode)
 
 
 def _line_calls(transit):
@@ -462,10 +467,10 @@ def _transit_journeys(found, calls):
 
 #: What the page says of each mode's routes, by where they come from.
 NOTES = {
-    "user equilibrium": "{Mode}: the routes of the DUE, each the shortest route at the costs of one or more of its iterations, carrying the weight of those iterations in the pair's trips.",
-    "system optimum": "{Mode}: the routes of the system optimum, each the shortest route of one or more of its iterations (at the time a vehicle adds to all), carrying the weight of those iterations in the pair's trips.",
+    "user equilibrium": "{Mode}: the routes of the DUE, each the shortest route at the costs of one or more of its iterations, carrying the weight of those iterations in the pair's trips; of them the {routes} cheapest at the final times.",
+    "system optimum": "{Mode}: the routes of the system optimum, each the shortest route of one or more of its iterations (at the time a vehicle adds to all), carrying the weight of those iterations in the pair's trips; of them the {routes} cheapest at the final times.",
     "least cost": "{Mode}: the pair's shortest route, carrying all its trips.",
-    "logit": "{Mode}: the routes of the pair's route set, each with its logit share of the pair's trips.",
+    "logit": "{Mode}: the routes of the pair's route set, each with its logit share of the pair's trips; of them the {routes} cheapest at the final times.",
     "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's cost in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
     "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips. Rides along their lines; walks dotted.",
     "not kept": "{Mode}: its routes are not kept (a result opened from a folder keeps none): not drawn.",
@@ -475,19 +480,23 @@ NOTES = {
 
 def _journeys(result, transit, network, held, modes):
     """Every mode's journeys of the pairs `held`, drawn: per (origin, destination, mode) a list of [links' rows or
-    None, trips per hour, time, transit points or None]; and per mode in `modes` what the page says of them."""
+    None, trips per hour, time, transit points or None]; per mode in `modes` what the page says of them; and per
+    (origin, destination, road mode) the number of routes its assignment used."""
     kept, routes = getattr(result, "loads", None) or {}, getattr(result, "routes", None)
     routes = routes if routes is not None and len(routes) else pd.DataFrame(columns=["origin", "destination", "mode"])
-    out, notes, how = {}, {}, _assignments(result)
+    out, notes, used, how = {}, {}, {}, _assignments(result)
     for mode in modes:
         word = mode[0].upper() + mode[1:] + (f" ({how[mode][0]})" if mode in how else "")
         tabled = routes[routes["mode"] == mode]
         if mode != "transit" and mode in kept:
-            out.update(_load_journeys(kept[mode], held))
-            notes[mode] = NOTES[kept[mode].kind].format(Mode=word)
+            drawn, counted = _load_journeys(kept[mode], held)
+            out.update(drawn), used.update(counted)
+            notes[mode] = NOTES[kept[mode].kind].format(Mode=word, routes=kept[mode].max_routes)
         elif mode != "transit" and "links" in tabled.columns and tabled["links"].notna().any():
-            out.update(_table_journeys(tabled, network, held))
-            notes[mode] = NOTES["logit"].format(Mode=word)
+            max_routes = _settings_of(result, mode).get("max_routes", 6)
+            drawn, counted = _table_journeys(tabled, network, held, max_routes)
+            out.update(drawn), used.update(counted)
+            notes[mode] = NOTES["logit"].format(Mode=word, routes=max_routes)
         elif mode == "transit" and transit is None and (mode in kept or len(tabled)):
             notes[mode] = NOTES["no lines"]
         elif mode == "transit" and mode in kept:
@@ -503,7 +512,7 @@ def _journeys(result, transit, network, held, modes):
             notes[mode] = NOTES["transit logit"]
         else:
             notes[mode] = NOTES["not kept"].format(Mode=word)
-    return out, notes
+    return out, notes, used
 
 
 def _add_pairs(blob, network, transit, result, most):
@@ -511,8 +520,8 @@ def _add_pairs(blob, network, transit, result, most):
     its journeys by mode (the mode with the most trips first), each mode's most trips first: every mode's routes
     (`_journeys`), or a mode without routes drawn (no links, no points); and the modes its demand rows name.
     Returns the pairs held, the pairs in all, and what the page says of each mode's routes."""
-    names = ("qo", "qd", "qn", "qr", "qs", "qm", "om", "on", "ot", "oc", "ol", "pl", "os", "xs", "xr", "xl")
-    kinds = dict(zip(names, ("u32", "u32", "f64", "f64", "u32", "u8", "u8", "f64", "f64", "f64", "u32", "u32", "u32", "u32", "u8", "u32")))
+    names = ("qo", "qd", "qn", "qr", "qs", "qm", "qu", "om", "on", "ot", "oc", "ol", "pl", "os", "xs", "xr", "xl")
+    kinds = dict(zip(names, ("u32", "u32", "f64", "f64", "u32", "u8", "u32", "u8", "f64", "f64", "f64", "u32", "u32", "u32", "u32", "u8", "u32")))
     if result is None or getattr(result, "modes", None) is None or len(result.modes) == 0:
         for name in names:
             blob.add(name, kinds[name], [0] if name in ("qs", "ol", "os") else [])
@@ -522,7 +531,7 @@ def _add_pairs(blob, network, transit, result, most):
     held = order.head(int(most))
     zone_row = pd.Series(np.arange(len(network._zones)), index=network._zones["zone_id"].to_numpy())
     modes = [mode for mode in MODES if mode in set(result.modes["mode"])]
-    drawn_of, notes = _journeys(result, transit, network, list(zip(held["origin"], held["destination"])), modes)
+    drawn_of, notes, used = _journeys(result, transit, network, list(zip(held["origin"], held["destination"])), modes)
     rows_named = result.modes.drop_duplicates(["origin", "destination", "class_id", "modes"])
     bits = rows_named["modes"].map(lambda text: sum(1 << MODES.index(m) for m in set(tables.mode_list(text)) if m in MODES))
     named = bits.groupby([rows_named["origin"], rows_named["destination"]]).agg(np.bitwise_or.reduce).to_dict()
@@ -548,6 +557,7 @@ def _add_pairs(blob, network, transit, result, most):
         arrays["qo"].append(zone_row.get(origin, NONE)), arrays["qd"].append(zone_row.get(destination, NONE))
         arrays["qn"].append(trips), arrays["qr"].append(alone), arrays["qs"].append(len(arrays["om"]))
         arrays["qm"].append(named.get((origin, destination), 0))
+        arrays["qu"].extend(used.get((origin, destination, mode), 0) for mode in MODES)  # the routes each mode's assignment used
     for name in names:
         blob.add(name, kinds[name], np.asarray(arrays[name], dtype=float if kinds[name] == "f64" else np.int64))
     return len(held), len(order), notes
@@ -598,19 +608,27 @@ def _assignment_of(mode, settings):
     return {"logit": ["logit", "stochastic assignment (logit)"], "least_cost": ["AON", "all-or-nothing (shortest path)"]}.get(routes)
 
 
-def _assignments(result):
-    """Per mode the result assigned, how it was assigned (`_assignment_of`), from its record: of a run, the modes
-    its record found trips for (a mode without transit lines, or that no demand row names, is not assigned)."""
+def _modes_settings(result):
+    """Per mode the result assigned, the settings its record holds: of a run, the modes its record found trips for
+    (a mode without transit lines, or that no demand row names, is not assigned)."""
     record = (result.record or {}) if result is not None else {}
     settings = record.get("settings") or {}
     if record.get("model") == "assign":
-        of_modes = {record.get("mode"): settings}
-    elif record.get("model") == "assign_transit":
-        of_modes = {"transit": settings}
-    else:
-        assigned = (record.get("found") or {}).get("modes")
-        of_modes = {mode: settings[mode] for mode in MODES if isinstance(settings.get(mode), dict) and (not isinstance(assigned, dict) or mode in assigned)}
-    named = {mode: _assignment_of(mode, of) for mode, of in of_modes.items() if mode in MODES}
+        return {record.get("mode"): settings}
+    if record.get("model") == "assign_transit":
+        return {"transit": settings}
+    assigned = (record.get("found") or {}).get("modes")
+    return {mode: settings[mode] for mode in MODES if isinstance(settings.get(mode), dict) and (not isinstance(assigned, dict) or mode in assigned)}
+
+
+def _settings_of(result, mode):
+    """The settings of `mode` in the result's record (none when it has none)."""
+    return _modes_settings(result).get(mode) or {}
+
+
+def _assignments(result):
+    """Per mode the result assigned, how it was assigned (`_assignment_of`), from its record."""
+    named = {mode: _assignment_of(mode, of) for mode, of in _modes_settings(result).items() if mode in MODES}
     return {mode: name for mode, name in named.items() if name is not None}
 
 

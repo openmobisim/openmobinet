@@ -113,12 +113,13 @@ class Result:
         width by flow); `mode`, `color` and `width` set what it opens on. With transit lines, they are drawn
         with their riders per hour (the `lines` table). Zones, centroids and connectors can be hidden; pointing at
         a link or a zone shows its row and the pairs whose routes use it. The `max_pairs` busiest pairs of zones
-        are held with their trips per mode and every mode's routes drawn on the map: the routes of the car
-        equilibrium and of a mode on its least-cost route (found again from the result's `loads`, as
-        `routes_between` finds them), those of a logit (the `routes` table), and transit's: under the logit its
-        routes, under optimal strategies the cheapest routes whose logsum is transit's cost in the choice of mode,
-        each ride along its line's stops. A result opened from a folder keeps no loads: the page says so. The
-        footer shows the network's `credit` unless `source` is given.
+        are held with their trips per mode and every mode's routes drawn on the map: of the routes a road mode's
+        assignment used (a DUE's found again from the result's `loads`, as `routes_between` finds them; a logit's
+        route set), the pair's `max_routes` of lowest cost at the final times, each with its trips, the pair's card
+        saying when the assignment used more; and transit's: under the logit its routes, under optimal strategies
+        the cheapest routes whose logsum is transit's cost in the choice of mode, each ride along its line's stops.
+        A result opened from a folder keeps no loads (a logit's routes are in its `routes` table): the page says
+        so. The footer shows the network's `credit` unless `source` is given.
         """
         from openmobinet import map as page
 
