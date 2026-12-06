@@ -233,6 +233,12 @@ def test_a_pair_holds_the_modes_its_demand_rows_name(tmp_path):
     assert list(arrays["qm"]) == [7]
 
 
+def test_a_pairs_modes_are_read_as_the_run_reads_them_spaces_aside(tmp_path):
+    """The rows name "car; bike" and "bike ; walk": the modes are still car, bike and walk, 1 + 2 + 4."""
+    _, arrays = read(pairs_result(named=("car; bike", "bike ; walk")).map(tmp_path / "run.html", network()))
+    assert list(arrays["qm"]) == [7]
+
+
 def test_a_route_is_held_with_its_links_in_order(tmp_path):
     _, arrays = read(pairs_result().map(tmp_path / "run.html", network()))
     ids, start = texts(arrays["lid"]), arrays["ol"]

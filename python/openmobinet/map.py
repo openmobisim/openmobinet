@@ -63,17 +63,20 @@ CLASS_BY_CAPACITY = ((3600.0, 0), (2400.0, 1), (1600.0, 2))
 #: The kinds of transit service, in openmobisim's order (its colours of kinds are theirs).
 KINDS = ("rail", "metro", "tram", "bus", "ferry", "other")
 #: The two themes of openmobisim's pages, its values copied (`crates/map/src/theme.rs`); `bands` are the delay
-#: ramp's four steps that colour the delay's and volume over capacity's bands.
+#: ramp's four steps that colour the delay's and volume over capacity's bands. `journeys` (openmobinet's own): six
+#: more colours after the kinds' for a pair's journeys, so that up to twelve on the map each have their own.
 THEMES = {
     "paper": {
         "surface": "#fbfcfd", "ink": "#0a1626", "ink2": "#3d4c5f", "muted": "#55657a", "base": "#c5cfda",
         "mark": "#04938e", "glow": False, "kinds": ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"],
+        "journeys": ["#7a5cd6", "#8a5a3c", "#0f9bb5", "#9aa011", "#d6409f", "#1f3a93"],
         "modes": ["#ef4b53", "#04938e", "#ce9c0f", "#099acf"], "ramp_delay": ["#04938e", "#ce9c0f", "#ef4b53", "#6b0014"],
         "ramp_volume": ["#0eb5f1", "#099acf", "#057da9", "#055a7a"],
     },
     "night": {
         "surface": "#0a1220", "ink": "#f2f6fa", "ink2": "#cdd6e1", "muted": "#93a2b6", "base": "#364966",
         "mark": "#40c8c1", "glow": True, "kinds": ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"],
+        "journeys": ["#9b82ee", "#b07a55", "#2cc0d8", "#b9bf2a", "#e865b6", "#7fa2ff"],
         "modes": ["#ef4b53", "#40c8c1", "#dcaa1e", "#0eb5f1"], "ramp_delay": ["#40c8c1", "#dcaa1e", "#ef4b53", "#a8101f"],
         "ramp_volume": ["#057da9", "#099acf", "#0eb5f1", "#67cdfe", "#ace2ff"],
     },
@@ -521,7 +524,7 @@ def _add_pairs(blob, network, transit, result, most):
     modes = [mode for mode in MODES if mode in set(result.modes["mode"])]
     drawn_of, notes = _journeys(result, transit, network, list(zip(held["origin"], held["destination"])), modes)
     rows_named = result.modes.drop_duplicates(["origin", "destination", "class_id", "modes"])
-    bits = rows_named["modes"].astype(str).map(lambda text: sum(1 << MODES.index(m) for m in set(text.split(";")) if m in MODES))
+    bits = rows_named["modes"].map(lambda text: sum(1 << MODES.index(m) for m in set(tables.mode_list(text)) if m in MODES))
     named = bits.groupby([rows_named["origin"], rows_named["destination"]]).agg(np.bitwise_or.reduce).to_dict()
     arrays = {name: [] for name in names}
     arrays["qs"], arrays["ol"], arrays["os"] = [0], [0], [0]

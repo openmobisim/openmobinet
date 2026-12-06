@@ -179,7 +179,7 @@ function placeName(p, end) { const z = end ? A.qd[p] : A.qo[p]; return z === NON
 function pairText(p) { return "#" + (p + 1) + " · " + placeName(p, 0) + " → " + placeName(p, 1) + " · " + num(A.qn[p]) + " trips/h"; }
 function selectPair(k, fit) {
   if (!HAS_ROUTES || !(Number.isInteger(k) && k >= -1 && k < NP)) return;
-  S.pair = k; S.hoverOpt = -1; JLEGS = new Map();
+  S.pair = k; S.hoverOpt = -1; JLEGS = new Map(); S.picking = 0; S.pickFrom = null;
   if (k >= 0) {
     const box = [Math.min(ZX[A.qo[k]], ZX[A.qd[k]]), Math.min(ZY[A.qo[k]], ZY[A.qd[k]]), Math.max(ZX[A.qo[k]], ZX[A.qd[k]]), Math.max(ZY[A.qo[k]], ZY[A.qd[k]])];
     for (const o of pairOptions(k)) { const legs = journeyLegs(o); JLEGS.set(o, legs); legsBox(legs, box); }
@@ -187,12 +187,13 @@ function selectPair(k, fit) {
   }
   $("pairpick").value = String(k); tripPanel(); renderLegend(); if (S.sel) linkPanel(); redraw(false); levelButtons(); writeHash();
 }
-// The share of journey o's length on the pieces (either way) of its mode's first route; NaN for the first itself.
+// The share of journey o's length on the pieces (either way) of its mode's first route; NaN for the first itself. A
+// ride's piece between two stops counts as the same only on the same line.
 function pieceLengths(o) {
   const out = new Map();
-  for (const leg of JLEGS.get(o) || []) for (let i = 0, p = leg.pts; i + 3 < p.length; i += 2) {
+  for (const leg of JLEGS.get(o) || []) for (let i = 0, p = leg.pts, tag = leg.line === undefined ? "" : "line " + leg.line + ":"; i + 3 < p.length; i += 2) {
     const a = p[i] + "," + p[i + 1], b = p[i + 2] + "," + p[i + 3];
-    out.set(a < b ? a + ";" + b : b + ";" + a, Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]));
+    out.set(tag + (a < b ? a + ";" + b : b + ";" + a), Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]));
   }
   return out;
 }
@@ -332,7 +333,7 @@ function legendSections(forExport) {
   const out = [];
   if (S.pair >= 0) {
     const rows = [tripLegendItems(), [["origin", "", "mark:A"], ["destination", "", "mark:B"]]];
-    out.push({ title: "Trips between two zones", rows: forExport ? [tripJourneyItems(), ...rows] : rows, note: "line = mode; colour = the route's number within its mode" + (forExport ? "" : ", as in the list") + "; routes on one street are one line, the first on top" });
+    out.push({ title: "Trips between two zones", rows: forExport ? [tripJourneyItems(), ...rows] : rows, note: "line = mode; colour = journey" + (forExport ? "" : ", as in the list") + "; journeys on one street drawn side by side as one ribbon" });
   }
   if (S.ly.links && (Q || WQ)) {
     const lg = linksLegend();

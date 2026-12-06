@@ -313,8 +313,14 @@ function highlight(l, colour, w) {
   const p = new Path2D(); if (!addLine(p, l, 0, 0.5)) return;
   ctx.strokeStyle = TH.surface; ctx.lineWidth = w + 3; ctx.stroke(p); ctx.strokeStyle = colour; ctx.lineWidth = w; ctx.stroke(p);
 }
-// ---- trips between two zones: the line is the mode's, the colour the route's number within its mode ----
-function journeyColour(o) { const r = modeRank(o) - 1; return r < TH.kinds.length ? TH.kinds[r] : TH.muted; }
+// ---- trips between two zones: the line is the mode's; the colour is the journey's own among those on the map (its
+// place among the pair's journeys shown, in the list's order: twelve colours, then grey); a journey not shown is grey ----
+function journeyColour(o) {
+  const palette = TH.kinds.concat(TH.journeys || []);
+  if (!shownOption(o) || !isDrawn(o)) return TH.muted;
+  let r = 0; for (let q = A.qs[OPT_PAIR[o]]; q < o; q++) if (shownOption(q) && isDrawn(q)) r++;
+  return r < palette.length ? palette[r] : TH.muted;
+}
 function inkOn(fill) {
   const lum = (h) => { const v = hex(h).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   const f = lum(fill), dark = TOK.paper.ink, light = "#ffffff";
@@ -408,32 +414,67 @@ function badge(x, y, text, fill) {
 function ring(x, y, r, fill, line) { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = line; ctx.lineWidth = 1.6; ctx.stroke(); }
 // A journey's number among the pair's journeys of its mode, from 1.
 function modeRank(o) { let r = 0; for (let q = A.qs[OPT_PAIR[o]]; q < o; q++) if (A.om[q] === A.om[o]) r++; return r + 1; }
-// A leg on the screen, on its streets (a point closer than 1.2 px to the one kept before it is left out): its path,
-// its number of points, its length and its middle point (px).
-function legPath(pts) {
-  const n0 = pts.length / 2, path = new Path2D(), xs = [], ys = [];
+// The shown journeys on their streets, none hidden: where several follow the same piece of street (between the same
+// two points, either way) they are one ribbon across it, a stripe each, touching, the ribbon centred on the street and
+// outlined as one; a journey alone on a piece is drawn on the street itself. Each keeps its place in a ribbon (the
+// order of the list), so a ribbon splits where its journeys part. Per journey, per leg: each piece's offset in stripes
+// (its place in its ribbon less the ribbon's middle), signed to the right of the journey's travel.
+function stripeOffsets(opts) {
+  const pieces = new Map(), key = (p, i) => p[i] + "," + p[i + 1] + ";" + p[i + 2] + "," + p[i + 3], back = (p, i) => p[i + 2] + "," + p[i + 3] + ";" + p[i] + "," + p[i + 1];
+  const find = (p, i) => { const e = pieces.get(key(p, i)); return e ? [e, 1] : [pieces.get(back(p, i)), -1]; };
+  const order = [...opts].sort((a, b) => a - b);
+  for (const o of order) for (const leg of JLEGS.get(o) || []) for (let i = 0; i + 3 < leg.pts.length; i += 2) {
+    let [e] = find(leg.pts, i); if (!e) { e = []; pieces.set(key(leg.pts, i), e); }
+    if (!e.includes(o)) e.push(o);
+  }
+  const out = new Map();
+  for (const o of order) out.set(o, (JLEGS.get(o) || []).map((leg) => {
+    const offs = new Float32Array(Math.max(0, leg.pts.length / 2 - 1));
+    for (let i = 0; i + 3 < leg.pts.length; i += 2) { const [e, way] = find(leg.pts, i); offs[i / 2] = way * (e.indexOf(o) - (e.length - 1) / 2); }
+    return offs;
+  }));
+  return out;
+}
+// A leg on the screen, each piece moved `offs[i]` × `step` px to the right of travel: mitred where the offset stays,
+// stepping across where it changes, bevelled at a sharp bend; a point closer than 1.2 px to the one kept before it is
+// left out (the piece kept takes its offset). Its path, number of points, length and middle point (px).
+function stripePath(pts, offs, step) {
+  const n0 = pts.length / 2, xs = [], ys = [], os = [];
   for (let i = 0; i < n0; i++) {
     const x = sx(pts[2 * i]), y = sy(pts[2 * i + 1]), k = xs.length;
     if (k && i < n0 - 1 && Math.abs(x - xs[k - 1]) + Math.abs(y - ys[k - 1]) < 1.2) continue;
-    xs.push(x); ys.push(y);
+    xs.push(x); ys.push(y); os.push(i < n0 - 1 ? offs[i] * step : 0);
   }
-  if (xs.length < 2) return { path, n: xs.length, mid: null, len: 0 };
-  path.moveTo(xs[0], ys[0]); for (let i = 1; i < xs.length; i++) path.lineTo(xs[i], ys[i]);
-  let len = 0; for (let i = 0; i + 1 < xs.length; i++) len += Math.hypot(xs[i + 1] - xs[i], ys[i + 1] - ys[i]);
-  let half = len / 2, mid = [xs[0], ys[0]];
-  for (let i = 0; i + 1 < xs.length; i++) { const d = Math.hypot(xs[i + 1] - xs[i], ys[i + 1] - ys[i]); if (half <= d) { const f = d ? half / d : 0; mid = [xs[i] + (xs[i + 1] - xs[i]) * f, ys[i] + (ys[i + 1] - ys[i]) * f]; break; } half -= d; }
-  return { path, n: xs.length, mid, len };
+  const seg = [];
+  for (let j = 0; j + 1 < xs.length; j++) { const dx = xs[j + 1] - xs[j], dy = ys[j + 1] - ys[j], m = Math.hypot(dx, dy); if (m > 1e-6) seg.push([xs[j], ys[j], xs[j + 1], ys[j + 1], -dy / m, dx / m, os[j]]); }
+  const path = new Path2D(); if (!seg.length) return { path, n: 0, mid: null, len: 0 };
+  const ox = [], oy = [];
+  for (let k = 0; k < seg.length; k++) {
+    const [x, y, , , ux, uy, d] = seg[k];
+    if (k === 0) { ox.push(x + ux * d); oy.push(y + uy * d); continue; }
+    const vx = seg[k - 1][4], vy = seg[k - 1][5], dv = seg[k - 1][6], dot = vx * ux + vy * uy;
+    if (d === dv && dot > -0.3) { const mx = vx + ux, my = vy + uy, f = 2 * d / (mx * mx + my * my); ox.push(x + mx * f); oy.push(y + my * f); }
+    else { ox.push(x + vx * dv, x + ux * d); oy.push(y + vy * dv, y + uy * d); }
+  }
+  const last = seg[seg.length - 1]; ox.push(last[2] + last[4] * last[6]); oy.push(last[3] + last[5] * last[6]);
+  path.moveTo(ox[0], oy[0]); for (let i = 1; i < ox.length; i++) path.lineTo(ox[i], oy[i]);
+  let len = 0; for (let i = 0; i + 1 < ox.length; i++) len += Math.hypot(ox[i + 1] - ox[i], oy[i + 1] - oy[i]);
+  let half = len / 2, mid = [ox[0], oy[0]];
+  for (let i = 0; i + 1 < ox.length; i++) { const d = Math.hypot(ox[i + 1] - ox[i], oy[i + 1] - oy[i]); if (half <= d) { const f = d ? half / d : 0; mid = [ox[i] + (ox[i + 1] - ox[i]) * f, oy[i] + (oy[i + 1] - oy[i]) * f]; break; } half -= d; }
+  return { path, n: ox.length, mid, len };
 }
-// The shown journeys of the pair, each on its own streets, none moved aside: where routes share a street they are one
-// line, the first in the list on top (the hovered one above all), and they part where their streets part.
 function drawTrips() {
-  const p = S.pair, opts = pairOptions(p).filter((o) => shownOption(o) && isDrawn(o));
+  const p = S.pair, opts = pairOptions(p).filter((o) => shownOption(o) && isDrawn(o)), offsets = stripeOffsets(opts);
+  let widest = 1; for (const legs of offsets.values()) for (const offs of legs) for (const v of offs) widest = Math.max(widest, 2 * Math.abs(v) + 1);
+  // A stripe is as wide as the step between stripes, so a ribbon has no gaps; one wider than half the room a road has
+  // at this zoom (at least 22 px) is narrowed. All outlines are drawn first (pass 0), then all stripes (pass 1), so
+  // only a ribbon's outer edge shows its outline.
+  const room = roomPx(), step = Math.min(Math.max(3, Math.min(4, 0.1 * room)), Math.max(22, 0.5 * room) / widest), badges = [];
   opts.sort((a, b) => (a === S.hoverOpt) - (b === S.hoverOpt) || b - a);
-  const room = roomPx(), width = Math.max(3, Math.min(4, 0.1 * room)), badges = [];
   const groups = S.hoverOpt >= 0 && opts.includes(S.hoverOpt) ? [opts.filter((o) => o !== S.hoverOpt), [S.hoverOpt]] : [opts];
   const doors = [[ZX[A.qo[p]], ZY[A.qo[p]]], [ZX[A.qd[p]], ZY[A.qd[p]]]];
   for (const group of groups) for (const pass of [0, 1]) for (const o of group) {
-    const hl = S.hoverOpt === o, dim = S.hoverOpt >= 0 && !hl, w = width + (hl ? 1 : 0), c = journeyColour(o);
+    const hl = S.hoverOpt === o, dim = S.hoverOpt >= 0 && !hl, w = step + (hl ? 1 : 0), c = journeyColour(o);
     ctx.globalAlpha = dim ? 0.16 : 1;
     const legs = JLEGS.get(o); if (!legs || !legs.length) continue;
     // A route on links, from the zone's point to where it meets the network, when apart: a thin dotted straight line
@@ -442,15 +483,15 @@ function drawTrips() {
     if (pass === 1 && A.ol[o + 1] > A.ol[o]) for (const [door, at] of [[doors[0], [pts[0], pts[1]]], [doors[1], [last[last.length - 2], last[last.length - 1]]]]) {
       if (Math.hypot(door[0] - at[0], door[1] - at[1]) < 25) continue;
       const path = new Path2D(); path.moveTo(sx(door[0]), sy(door[1])); path.lineTo(sx(at[0]), sy(at[1]));
-      strokeLeg(ctx, path, "walk", c, w, 1);
+      strokeLeg(ctx, path, "walk", c, Math.max(2, w), 1);
     }
     let longest = null;
-    for (const leg of legs) {
-      if (leg.pts.length < 4) continue;
-      const lp = legPath(leg.pts); if (lp.n < 2) continue;
-      strokeLeg(ctx, lp.path, leg.style, c, w, pass);
-      if (!longest || lp.len > longest.len) longest = lp;
-    }
+    legs.forEach((leg, k) => {
+      if (leg.pts.length < 4) return;
+      const sp = stripePath(leg.pts, offsets.get(o)[k], step); if (sp.n < 2) return;
+      strokeLeg(ctx, sp.path, leg.style, c, w, pass);
+      if (!longest || sp.len > longest.len) longest = sp;
+    });
     if (pass === 1 && hl && longest && longest.len > 40) badges.push([longest.mid, String(modeRank(o)), c]);
   }
   ctx.globalAlpha = 1;
@@ -480,18 +521,17 @@ function drawPick() {
   if (S.picking === 2) drawMark(ctx, "A", sx(ZX[S.pickFrom]), sy(ZY[S.pickFrom]));
 }
 // The zone at (px, py): the one whose mark is nearest, within 10 px; else the one whose outline holds the point; else
-// none (-1).
+// the zone without an outline whose mark is nearest, within 20 px; else none (-1).
 function zoneUnder(px, py) {
-  let best = -1, bd = 10;
-  for (let z = 0; z < NZ; z++) { const d = Math.hypot(sx(ZX[z]) - px, sy(ZY[z]) - py); if (d < bd) { bd = d; best = z; } }
-  if (best >= 0) return best;
+  const near = (limit, only) => { let best = -1, bd = limit; for (let z = 0; z < NZ; z++) { if (only && !only(z)) continue; const d = Math.hypot(sx(ZX[z]) - px, sy(ZY[z]) - py); if (d < bd) { bd = d; best = z; } } return best; };
+  const marked = near(10); if (marked >= 0) return marked;
   const mx = S.cx + (px - W / 2) * S.mpp, my = S.cy - (py - H / 2) * S.mpp;
   for (let z = 0; z < NZ; z++) if (ZONE_POLY[z].length >= 6 && insideZone(z, mx, my)) return z;
-  return -1;
+  return near(20, (z) => ZONE_POLY[z].length < 6);
 }
 function pickAt(px, py) {
   const z = zoneUnder(px, py);
-  if (z < 0) { pickHint("No zone there: click a zone's mark or inside its outline (Esc to stop)."); return; }
+  if (z < 0) { pickHint("No zone there: click a zone's mark" + (HAS_OUTLINES ? " or inside its outline" : "") + " (Esc to stop)."); return; }
   if (S.picking === 1) { S.picking = 2; S.pickFrom = z; pickHint(); redraw(false); return; }
   if (z === S.pickFrom) { pickHint("That is " + zoneName(z) + " itself: trips inside one zone are not assigned. Click the zone where the trips end (Esc to stop)."); return; }
   const p = PAIR_OF.get(S.pickFrom * NZ + z);
@@ -503,8 +543,9 @@ function pickAt(px, py) {
   S.picking = 0; S.pickFrom = null; setCursor(null); selectPair(p, true);
 }
 function pickHint(text) {
-  $("routehint").hidden = false;
-  $("routehint").textContent = text || (S.picking === 1 ? "Click the zone where the trips start (rings: the zones with trips from them, sized by trips; Esc to stop)." : S.picking === 2 ? "From " + zoneName(S.pickFrom) + ": click the zone where the trips end (rings: the zones with trips from it)." : $("routehint").dataset.text);
+  const held = NP === META.pairs_total ? "" : " among the " + fmt(NP) + " pairs with the most trips, which the page holds";
+  $("routehint").hidden = !text && !S.picking && S.pair >= 0;
+  $("routehint").textContent = text || (S.picking === 1 ? "Click the zone where the trips start (rings: the zones with trips from them" + held + ", sized by trips; Esc to stop)." : S.picking === 2 ? "From " + zoneName(S.pickFrom) + ": click the zone where the trips end (rings: the zones with trips from it" + held + ")." : $("routehint").dataset.text);
 }
 const FONT = getComputedStyle(document.body).fontFamily;
 function niceNumber(x) { const p = Math.pow(10, Math.floor(Math.log10(x))); for (const m of [5, 2, 1]) if (m * p <= x) return m * p; return p; }
