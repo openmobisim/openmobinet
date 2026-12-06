@@ -217,6 +217,15 @@ def test_walking_is_costed_by_its_shortest_path_alone():
     assert result.modes["cost"].iloc[0] == pytest.approx(30.0, abs=1e-9)
 
 
+def test_walking_by_logit_keeps_its_route_set_in_a_run():
+    # Walkers asked to choose by logit choose among their route set, the three routes of 30, 30.6 and 33 minutes:
+    # walking's cost is their logsum, not the shortest route's 30 minutes.
+    links = {**side_step_links(), "modes": "walk", "walk_speed_km_h": 5.0}
+    case = case_of(SIDE_STEP_NODES, links, modes="walk")
+    result = quietly(omn.run, case.network, case.demand, routes={"walk": "logit"})
+    assert result.modes["cost"].iloc[0] == pytest.approx(logsum([30.0, 30.6, 33.0]), abs=1e-9)
+
+
 @pytest.mark.parametrize("value", [True, "0.2"])
 def test_a_penalty_that_is_not_a_number_is_refused(value):
     case = side_step()

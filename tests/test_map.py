@@ -224,6 +224,16 @@ def test_the_page_names_each_modes_assignment_as_the_lectures_do(tmp_path, car, 
     assert {mode: name[0] for mode, name in meta["assignments"].items()} == names
 
 
+def test_the_page_names_only_the_modes_a_run_assigned(tmp_path):
+    # A run's record holds the settings of all four modes, but it found trips only for car and bike.
+    settings = {"car": {"routes": "least_cost", "congestion": True, "objective": "user"}, "bike": {"routes": "logit", "congestion": False},
+                "walk": {"routes": "least_cost", "congestion": False}, "transit": {"routes": "strategies"}}  # fmt: skip
+    record = {"model": "run", "settings": settings, "found": {"modes": {"car": {}, "bike": {}}}}
+    result = omn.Result(record, modes=pairs_result().modes, routes=pairs_result().routes)
+    meta, _ = read(result.map(tmp_path / "run.html", network()))
+    assert sorted(meta["assignments"]) == ["bike", "car"]
+
+
 def test_a_pairs_trips_are_its_rows_added_over_the_classes(tmp_path):
     _, arrays = read(pairs_result().map(tmp_path / "run.html", network()))
     assert list(arrays["qn"]) == [100.0]

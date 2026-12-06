@@ -8,10 +8,11 @@ nests, the routes the options inside a nest):
     P_m = exp(-C_m) / sum over the row's modes k of exp(-C_k)
 
 with mu the `nest_scale` and b the class's coefficient `<mode>_ln_path_size`. A mode with logit routes uses its
-route set; a car under DUE the route set it would have at the equilibrium's final costs (its `max_routes` routes
-by `logit.route_set`: the cheapest, then routes that differ by `link_penalty` and `path_size_penalty`); walkers
-their shortest path alone (their route set is that one route, whatever `max_routes`); transit its `max_routes`
-cheapest transit routes, whichever way assigned its travellers. With one route a mode's cost is the cost of that route.
+route set; walkers on their shortest path (the default) that path alone; any other mode not assigned by logit (a
+car under DUE or at its system optimum, a bike all-or-nothing) the route set it would have at its assignment's final
+costs (its `max_routes` routes by `logit.route_set`: the cheapest, then routes that differ by `link_penalty` and
+`path_size_penalty`); transit its `max_routes` cheapest transit routes, whichever way assigned its travellers. With
+one route a mode's cost is the cost of that route.
 
 Car times depend on the car flows, so the shares and the flows are found together, by successive averages on the
 trips of each row and mode (the mode demands D):
@@ -81,7 +82,8 @@ def settings_of(given):
     by_mode = {"car": road_settings("car", {**shared, "routes": routes.get("car")})}
     for mode in ("bike", "walk"):
         by_mode[mode] = road_settings(mode, {name: value for name, value in shared.items() if name in UNCONGESTED} | {"routes": routes.get(mode)})
-    by_mode["walk"]["max_routes"] = 1  # walkers take their shortest path: their route set is that one route
+    if by_mode["walk"]["routes"] != "logit":  # walkers take their shortest path: their route set is that one route
+        by_mode["walk"]["max_routes"] = 1
     taken = {name: given[name] for name in ("wait_factor", "max_routes", "nest_scale", "threads") if name in given}
     by_mode["transit"] = transit_settings({**taken, "routes": routes.get("transit", TRANSIT_DEFAULTS["routes"])})
     loop["max_seconds"] = by_mode["car"]["max_seconds"]

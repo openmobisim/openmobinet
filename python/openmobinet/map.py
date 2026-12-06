@@ -464,7 +464,7 @@ def _transit_journeys(found, calls):
 NOTES = {
     "user equilibrium": "{Mode}: the routes of the DUE, each the shortest route at the costs of one or more of its iterations, carrying the weight of those iterations in the pair's trips.",
     "system optimum": "{Mode}: the routes of the system optimum, each the shortest route of one or more of its iterations (at the time a vehicle adds to all), carrying the weight of those iterations in the pair's trips.",
-    "least cost": "{Mode}: the pair's shortest route (all-or-nothing), carrying all its trips.",
+    "least cost": "{Mode}: the pair's shortest route, carrying all its trips.",
     "logit": "{Mode}: the routes of the pair's route set, each with its logit share of the pair's trips.",
     "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's cost in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
     "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips. Rides along their lines; walks dotted.",
@@ -480,7 +480,7 @@ def _journeys(result, transit, network, held, modes):
     routes = routes if routes is not None and len(routes) else pd.DataFrame(columns=["origin", "destination", "mode"])
     out, notes, how = {}, {}, _assignments(result)
     for mode in modes:
-        word = mode[0].upper() + mode[1:] + (f" ({how[mode][1]})" if mode in how else "")
+        word = mode[0].upper() + mode[1:] + (f" ({how[mode][0]})" if mode in how else "")
         tabled = routes[routes["mode"] == mode]
         if mode != "transit" and mode in kept:
             out.update(_load_journeys(kept[mode], held))
@@ -589,7 +589,7 @@ def _assignment_of(mode, settings):
     routes = settings.get("routes")
     if mode == "transit":
         return {"strategies": ["strategies", "optimal strategies"], "logit": ["logit", "stochastic assignment (logit)"]}.get(routes)
-    if settings.get("congestion"):
+    if settings.get("congestion", mode == "car"):
         if routes == "logit":
             return ["SUE", "stochastic user equilibrium (SUE)"]
         return ["SO", "system optimum"] if settings.get("objective") == "system" else ["DUE", "deterministic user equilibrium (DUE)"]
@@ -597,7 +597,8 @@ def _assignment_of(mode, settings):
 
 
 def _assignments(result):
-    """Per mode the result assigned, how it was assigned (`_assignment_of`), from its record."""
+    """Per mode the result assigned, how it was assigned (`_assignment_of`), from its record: of a run, the modes
+    its record found trips for (a mode without transit lines, or that no demand row names, is not assigned)."""
     record = (result.record or {}) if result is not None else {}
     settings = record.get("settings") or {}
     if record.get("model") == "assign":
@@ -605,7 +606,8 @@ def _assignments(result):
     elif record.get("model") == "assign_transit":
         of_modes = {"transit": settings}
     else:
-        of_modes = {mode: settings[mode] for mode in MODES if isinstance(settings.get(mode), dict)}
+        assigned = (record.get("found") or {}).get("modes")
+        of_modes = {mode: settings[mode] for mode in MODES if isinstance(settings.get(mode), dict) and (not isinstance(assigned, dict) or mode in assigned)}
     named = {mode: _assignment_of(mode, of) for mode, of in of_modes.items() if mode in MODES}
     return {mode: name for mode, name in named.items() if name is not None}
 

@@ -254,9 +254,11 @@ function start() {
   if (IS_RESULT && !META.show.colour) S.colour = "";
   if (IS_RESULT && !META.show.width) S.width = "";
   const p = readHash();
-  const modes = IS_RESULT ? RESULT_MODES : ["all"].concat(LINK_COUNTS.map(([name]) => name));
+  // A result without link flows (transit alone) shows its network's links, as a network's page does.
+  const byResult = IS_RESULT && RESULT_MODES.length > 0;
+  const modes = byResult ? RESULT_MODES : ["all"].concat(LINK_COUNTS.map(([name]) => name));
   if (!modes.includes(S.mode)) S.mode = modes[0];
-  options($("mode"), modes.map((m) => [m, m === "all" ? "All links" : m[0].toUpperCase() + m.slice(1) + (IS_RESULT ? " (" + UNIT[m] + ")" : " links")]), S.mode);
+  options($("mode"), modes.map((m) => [m, m === "all" ? "All links" : m[0].toUpperCase() + m.slice(1) + (byResult ? " (" + UNIT[m] + ")" : " links")]), S.mode);
   setTheme(S.theme); resize(); choices(); refresh();
   fitTo(EX0, EY0, EX1, EY1, 0.06); FIT.mpp = S.mpp; MAX_MPP = FIT.mpp * 1.6; MIN_MPP = Math.max(0.25, Math.min(0.5, FIT.mpp / 200));
   subtitle(); layerRows(); wire(); $("trafficgroup").hidden = !S.ly.links;

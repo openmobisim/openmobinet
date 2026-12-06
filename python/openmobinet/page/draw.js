@@ -435,11 +435,31 @@ function stripeOffsets(opts) {
   }));
   return out;
 }
+// Where a moved line crosses itself within 12 pieces and the part between lies within `span` px (a loop made by the
+// offsets, which are smaller than that; a route's own loops are larger), the part is cut out at the crossing.
+function untangle(ox, oy, span) {
+  for (let i = 0; i + 1 < ox.length; i++) {
+    for (let j = Math.min(ox.length - 2, i + 12); j >= i + 2; j--) {
+      const ax = ox[i], ay = oy[i], bx = ox[i + 1], by = oy[i + 1], cx = ox[j], cy = oy[j], dx = ox[j + 1], dy = oy[j + 1];
+      const d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+      const d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx), d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+      if (!(d1 * d2 < 0 && d3 * d4 < 0)) continue;
+      const f = d1 / (d1 - d2), hx = cx + (dx - cx) * f, hy = cy + (dy - cy) * f;
+      let x0 = hx, x1 = hx, y0 = hy, y1 = hy;
+      for (let k = i + 1; k <= j; k++) { x0 = Math.min(x0, ox[k]); x1 = Math.max(x1, ox[k]); y0 = Math.min(y0, oy[k]); y1 = Math.max(y1, oy[k]); }
+      if (Math.max(x1 - x0, y1 - y0) > span) continue;
+      ox.splice(i + 1, j - i, hx); oy.splice(i + 1, j - i, hy);
+      break;
+    }
+  }
+}
 // A leg on the screen, each piece moved `offs[i]` × `step` px to the right of travel. Where the leg turns, the two
-// moved pieces are cut or extended to where they meet, so that the inside of a turn never runs past the corner and
-// back (a loop) and the outside is mitred; a turn sharper than a mitre can take is bevelled. Where the leg goes on
-// straight and its offset changes, it moves across at 45°. A point closer than 1.2 px to the one kept before it is
-// left out (the piece kept takes its offset). Its path, number of points, length, middle point and points (px).
+// moved pieces are cut or extended to where they meet: the inside of a turn is cut at the corner, not run past it and
+// back (a loop), and the outside is mitred, or bevelled when the mitre would reach more than 3 offsets out. Where the
+// leg goes on straight and its offset changes, it moves across at 45°. Pieces shorter than the offset (a curve seen
+// from afar) can still make the moved line cross itself: such a crossing, within a few pieces and smaller than the
+// ribbon, is cut out (`untangle`). A point closer than 1.2 px to the one kept before it is left out (the piece kept
+// takes its offset). Its path, number of points, length, middle point and points (px).
 function stripePath(pts, offs, step) {
   const n0 = pts.length / 2, xs = [], ys = [], os = [];
   for (let i = 0; i < n0; i++) {
@@ -467,11 +487,15 @@ function stripePath(pts, offs, step) {
     const t = ((qx - px) * ay - (qy - py) * ax) / cross, s = ((qx - px) * by - (qy - py) * bx) / cross;
     const mx = px + bx * t, my = py + by * t, reach = Math.max(Math.abs(d), Math.abs(dv), step);
     // The meeting point, unless it lies more than a piece back along either piece (a turn too sharp for the
-    // pieces' lengths) or too far out (a mitre longer than 3 offsets): then the two moved ends, joined (a bevel).
-    if (Math.abs(cross) >= 0.05 && t > -mv && s < ml && Math.hypot(mx - x, my - y) <= 3 * reach) put(mx, my);
+    // pieces' lengths) or, outside the turn, too far out (a mitre longer than 3 offsets): then the two moved ends,
+    // joined (a bevel; one inside the turn is left to `untangle`).
+    const inside = t <= 0 && s >= 0;
+    if (Math.abs(cross) >= 0.05 && t > -mv && s < ml && (inside || Math.hypot(mx - x, my - y) <= 3 * reach)) put(mx, my);
     else { put(px, py); put(qx, qy); }
   }
   const last = seg[seg.length - 1]; put(last[2] + last[4] * last[6], last[3] + last[5] * last[6]);
+  let widest = 0; for (const g of seg) widest = Math.max(widest, Math.abs(g[6]));
+  if (widest > 0) untangle(ox, oy, 3 * Math.max(widest, step) + 2);
   path.moveTo(ox[0], oy[0]); for (let i = 1; i < ox.length; i++) path.lineTo(ox[i], oy[i]);
   let len = 0; for (let i = 0; i + 1 < ox.length; i++) len += Math.hypot(ox[i + 1] - ox[i], oy[i + 1] - oy[i]);
   let half = len / 2, mid = [ox[0], oy[0]];
