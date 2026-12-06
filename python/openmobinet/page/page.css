@@ -67,6 +67,7 @@ footer #provenance { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overfl
 #tripcard .chip { font-size: 11px; padding: 2px 8px 2px 4px; border-radius: 10px; border: 1px solid var(--base); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--ink); user-select: none; }
 #tripcard .chip input { margin: 0; width: 12px; height: 12px; accent-color: var(--ink2); }
 #tripcard .chip.off { color: var(--muted); }
+#tripcard .chip .how { font-size: 10px; font-weight: 600; color: var(--ink2); }
 #tripcard .opt.off { opacity: .45; cursor: default; }
 /* A journey's row, kept low so more fit in view: thin strip, little padding. */
 #tripcard .opt { padding: 4px 6px 4px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; }
@@ -118,13 +119,13 @@ footer { border-top-color: var(--line); padding: 0 16px; }
 /* ---- A journey on one line: its colour, its name, its legs, its share and its time ---- */
 #tripcard .od { margin-top: 2px; } #tripcard .odsub { margin: 2px 0 10px; }
 #tripcard .chips { margin-bottom: 10px; }
-#tripcard .opthead, #tripcard .opt { display: grid; grid-template-columns: 10px minmax(0, 1fr) 54px 36px 56px; align-items: center; column-gap: 8px; }
+#tripcard .opthead, #tripcard .opt { display: grid; grid-template-columns: 10px minmax(0, 1fr) 44px 36px 66px; align-items: center; column-gap: 8px; }
 #tripcard .opthead { padding: 0 6px 3px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 3px; }
-#tripcard .opthead span:first-child { grid-column: 1 / 4; } #tripcard .opthead span + span { text-align: right; }
+#tripcard .opthead span:first-child { grid-column: 1 / 3; } #tripcard .opthead span + span { text-align: right; }
 #tripcard .opt { padding: 5px 6px; font-size: 12.5px; white-space: nowrap; }
 #tripcard .opt .dot { width: 10px; height: 10px; border-radius: 50%; }
 #tripcard .opt b { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
-#tripcard .opt .strip { height: 6px; margin: 0; grid-column: 3; }
+#tripcard .opt .on { grid-column: 3; text-align: right; color: var(--muted); font: 12px var(--mono); }
 #tripcard .opt .pc { grid-column: 4; text-align: right; color: var(--ink2); font: 12px var(--mono); }
 #tripcard .opt .t { grid-column: 5; text-align: right; font: 600 12px var(--mono); color: var(--ink); }
 #tripcard .more { margin: 8px 6px 0; color: var(--muted); }

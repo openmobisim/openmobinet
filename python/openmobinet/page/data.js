@@ -176,9 +176,14 @@ function percentile(values, p) { if (!values.length) return 1; const s = Float64
 // The trips between two zones of a run: each pair's journeys (a route on its links, a transit route by its stops, or a
 // mode without routes drawn), and what the page says of each mode's routes.
 const NP = META.n_pairs, HAS_ROUTES = NP > 0, ROUTE_NOTES = META.route_notes || {};
+// How the run assigned each mode: [short name, long name], as the lectures name them (DUE, SUE, ...).
+const HOW = META.assignments || {};
 const MODES = META.modes;
 const OPT_PAIR = new Uint32Array(A.om.length);
 for (let p = 0; p < NP; p++) for (let o = A.qs[p]; o < A.qs[p + 1]; o++) OPT_PAIR[o] = p;
+// The pair of an origin and a destination zone (origin × NZ + destination), when the page holds it.
+const PAIR_OF = new Map();
+for (let p = 0; p < NP; p++) PAIR_OF.set(A.qo[p] * NZ + A.qd[p], p);
 // Which journeys use each link: a clicked link lists the pairs whose journeys use it.
 const LOPT_START = new Uint32Array(NL + 1);
 const LOPTS = (() => {
@@ -212,7 +217,7 @@ function categoryColours(names) {
   let i = 0;
   return names.map((n) => (n in modeColour ? modeColour[n] : free[i++ % free.length]));
 }
-const S = { theme: "paper", mode: "all", colour: "none", width: "none", pair: -1, link: -1, zone: -1, sel: null, hover: -1, hoverItem: null, hoverOpt: -1, allOpts: false, allPairs: false, hidden: new Set(), picking: 0, pickFrom: null, cx: 0, cy: 0, mpp: 1, ly: { links: true, bike: false, walk: false, transit: false, zones: true, connectors: true } };
+const S = { theme: "paper", mode: "all", colour: "none", width: "none", pair: -1, link: -1, zone: -1, sel: null, hover: -1, hoverItem: null, hoverOpt: -1, allOpts: false, allPairs: false, hidden: new Set(), modesChosen: false, picking: 0, pickFrom: null, cx: 0, cy: 0, mpp: 1, ly: { links: true, bike: false, walk: false, transit: false, zones: true, connectors: true } };
 let TH = TOK[S.theme], TABLES = {};
 // What the links are drawn by now: Q the colour's quantity (null: one colour), WQ the width's, and their scales.
 let Q = null, WQ = null, QLO = 0, QHI = 1, WMAX = 1, CATS = [];

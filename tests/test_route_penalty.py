@@ -37,9 +37,11 @@ def quietly(function, *args, **settings):
 # 10.2 minutes; it shares M -> D (5 of A's 10 minutes) with A. Route C, O -> D: 2 750 m, 11 minutes, shares nothing.
 # With two routes a pair: no penalty takes A and B. A link penalty of 0.3 raises M -> D to 6.5 minutes once A is in
 # the set: B then costs 11.7 > 11, and the set is A and C. A link penalty of 0.1 keeps B (10.7 < 11).
-def side_step():
-    nodes = {"node_id": ["O", "S", "M", "D"], "x_m": [0.0, 600.0, 1200.0, 2400.0], "y_m": [0.0, 200.0, 0.0, 0.0]}
-    links = {
+SIDE_STEP_NODES = {"node_id": ["O", "S", "M", "D"], "x_m": [0.0, 600.0, 1200.0, 2400.0], "y_m": [0.0, 200.0, 0.0, 0.0]}
+
+
+def side_step_links():
+    return {
         "link_id": ["om", "md", "os", "sm", "od"],
         "upstream": ["O", "M", "O", "S", "O"],
         "downstream": ["M", "D", "S", "M", "D"],
@@ -48,7 +50,10 @@ def side_step():
         "car_speed_km_h": 15.0,
         "capacity_veh_h": 1e9,
     }
-    return case_of(nodes, links)
+
+
+def side_step():
+    return case_of(SIDE_STEP_NODES, side_step_links())
 
 
 def logsum(costs, mu=0.5):
@@ -193,14 +198,32 @@ def test_the_mode_loop_costs_cars_at_least_cost_by_the_set_that_differs(link_pen
     assert result.modes["cost"].iloc[0] == pytest.approx(logsum(costs), abs=1e-6)
 
 
-def test_a_run_records_the_route_set_settings_of_every_road_mode():
-    # A mode at least cost is costed by its route set in the mode choice: its record says by which.
+def test_a_run_records_the_route_set_settings_of_cars_and_bikes():
+    # A car under DUE is costed by its route set in the mode choice: its record says by which, as a bike's does.
     case = side_step()
     settings = quietly(omn.run, case.network, case.demand, max_routes=2, link_penalty=0.3).record["settings"]
-    for mode in ("car", "bike", "walk"):
+    for mode in ("car", "bike"):
         assert {name: settings[mode][name] for name in ("max_routes", "link_penalty", "path_size_penalty")} == {
             "max_routes": 2, "link_penalty": 0.3, "path_size_penalty": 0.0,
         }  # fmt: skip
+
+
+def test_walking_is_costed_by_its_shortest_path_alone():
+    # Walkers take their shortest path (the user, 2026-12-06): with three walk routes of 2 500, 2 550 and 2 750 m
+    # at 5 km/h and the default 6 routes, walking's cost is the shortest's 30 minutes (coefficient 1), not a logsum.
+    links = {**side_step_links(), "modes": "walk", "walk_speed_km_h": 5.0}
+    case = case_of(SIDE_STEP_NODES, links, modes="walk")
+    result = quietly(omn.run, case.network, case.demand)
+    assert result.modes["cost"].iloc[0] == pytest.approx(30.0, abs=1e-9)
+
+
+def test_walking_by_logit_keeps_its_route_set_in_a_run():
+    # Walkers asked to choose by logit choose among their route set, the three routes of 30, 30.6 and 33 minutes:
+    # walking's cost is their logsum, not the shortest route's 30 minutes.
+    links = {**side_step_links(), "modes": "walk", "walk_speed_km_h": 5.0}
+    case = case_of(SIDE_STEP_NODES, links, modes="walk")
+    result = quietly(omn.run, case.network, case.demand, routes={"walk": "logit"})
+    assert result.modes["cost"].iloc[0] == pytest.approx(logsum([30.0, 30.6, 33.0]), abs=1e-9)
 
 
 @pytest.mark.parametrize("value", [True, "0.2"])

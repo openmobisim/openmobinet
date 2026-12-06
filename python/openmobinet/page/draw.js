@@ -313,8 +313,14 @@ function highlight(l, colour, w) {
   const p = new Path2D(); if (!addLine(p, l, 0, 0.5)) return;
   ctx.strokeStyle = TH.surface; ctx.lineWidth = w + 3; ctx.stroke(p); ctx.strokeStyle = colour; ctx.lineWidth = w; ctx.stroke(p);
 }
-// ---- trips between two zones: one colour per journey, its rank in its pair (the most trips first) ----
-function journeyColour(o) { const r = o - A.qs[OPT_PAIR[o]]; return r < TH.kinds.length ? TH.kinds[r] : TH.muted; }
+// ---- trips between two zones: the line is the mode's; the colour is the journey's own among those on the map (its
+// place among the pair's journeys shown, in the list's order: twelve colours, then grey); a journey not shown is grey ----
+function journeyColour(o) {
+  const palette = TH.kinds.concat(TH.journeys || []);
+  if (!shownOption(o) || !isDrawn(o)) return TH.muted;
+  let r = 0; for (let q = A.qs[OPT_PAIR[o]]; q < o; q++) if (shownOption(q) && isDrawn(q)) r++;
+  return r < palette.length ? palette[r] : TH.muted;
+}
 function inkOn(fill) {
   const lum = (h) => { const v = hex(h).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   const f = lum(fill), dark = TOK.paper.ink, light = "#ffffff";
@@ -395,42 +401,9 @@ function journeyPoints(o) {
 let JLEGS = new Map();
 function pairOptions(p) { const out = []; for (let o = A.qs[p]; o < A.qs[p + 1]; o++) out.push(o); return out; }
 const MAX_SHOWN = 6;
-function listedOption(o) { return S.allOpts || o - A.qs[OPT_PAIR[o]] < MAX_SHOWN; }
+function listedOption(o) { return S.allOpts || modeRank(o) <= MAX_SHOWN; }
 function shownOption(o) { return !S.hidden.has(A.om[o]) && listedOption(o); }
 function isDrawn(o) { return A.ol[o + 1] > A.ol[o] || A.os[o + 1] > A.os[o]; }
-// A journey's n points in PX/PY moved `off` px to the right of travel, mitred at a bend, bevelled at a sharp one.
-function offsetJourney(n, off) {
-  if (off === 0 || n < 2) return n;
-  const seg = [];
-  for (let i = 0; i < n - 1; i++) { const dx = PX[i + 1] - PX[i], dy = PY[i + 1] - PY[i], m = Math.hypot(dx, dy); if (m > 1e-6) seg.push([PX[i], PY[i], PX[i + 1], PY[i + 1], -dy / m, dx / m]); }
-  if (!seg.length) return n;
-  const ox = [], oy = [];
-  for (let j = 0; j < seg.length; j++) {
-    const [x, y, , , ux, uy] = seg[j];
-    if (j === 0) { ox.push(x + ux * off); oy.push(y + uy * off); continue; }
-    const vx = seg[j - 1][4], vy = seg[j - 1][5], d = vx * ux + vy * uy;
-    if (d > -0.3) { const mx = vx + ux, my = vy + uy, k = 2 * off / (mx * mx + my * my); ox.push(x + mx * k); oy.push(y + my * k); }
-    else { ox.push(x + vx * off, x + ux * off); oy.push(y + vy * off, y + uy * off); }
-  }
-  const last = seg[seg.length - 1]; ox.push(last[2] + last[4] * off); oy.push(last[3] + last[5] * off);
-  ensure(ox.length); for (let i = 0; i < ox.length; i++) { PX[i] = ox[i]; PY[i] = oy[i]; }
-  return ox.length;
-}
-function screenPath(pts, off) {
-  const n0 = pts.length / 2; ensure(n0 + 2);
-  let n = 0, lx = 0, ly = 0;
-  for (let i = 0; i < n0; i++) {
-    const x = sx(pts[2 * i]), y = sy(pts[2 * i + 1]);
-    if (n === 0 || i === n0 - 1 || Math.abs(x - lx) + Math.abs(y - ly) >= 1.2) { PX[n] = x; PY[n] = y; n++; lx = x; ly = y; }
-  }
-  n = offsetJourney(n, off);
-  const path = new Path2D(); if (n < 2) return { path, n, mid: null };
-  path.moveTo(PX[0], PY[0]); for (let i = 1; i < n; i++) path.lineTo(PX[i], PY[i]);
-  let len = 0; for (let i = 0; i < n - 1; i++) len += Math.hypot(PX[i + 1] - PX[i], PY[i + 1] - PY[i]);
-  let half = len / 2, mid = [PX[0], PY[0]];
-  for (let i = 0; i < n - 1; i++) { const d = Math.hypot(PX[i + 1] - PX[i], PY[i + 1] - PY[i]); if (half <= d) { const f = d ? half / d : 0; mid = [PX[i] + (PX[i + 1] - PX[i]) * f, PY[i] + (PY[i + 1] - PY[i]) * f]; break; } half -= d; }
-  return { path, n, mid, first: [PX[0], PY[0]], last: [PX[n - 1], PY[n - 1]], len };
-}
 function badge(x, y, text, fill) {
   ctx.font = "700 10px " + FONT; const w = Math.max(16, ctx.measureText(text).width + 8), h = 15;
   ctx.beginPath(); const r = 3, x0 = x - w / 2, y0 = y - h / 2;
@@ -441,17 +414,106 @@ function badge(x, y, text, fill) {
 function ring(x, y, r, fill, line) { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = line; ctx.lineWidth = 1.6; ctx.stroke(); }
 // A journey's number among the pair's journeys of its mode, from 1.
 function modeRank(o) { let r = 0; for (let q = A.qs[OPT_PAIR[o]]; q < o; q++) if (A.om[q] === A.om[o]) r++; return r + 1; }
+// The shown journeys on their streets, none hidden: where several follow the same piece of street (between the same
+// two points, either way) they are one ribbon across it, a stripe each, touching, the ribbon centred on the street and
+// outlined as one; a journey alone on a piece is drawn on the street itself. Each keeps its place in a ribbon (the
+// order of the list), so a ribbon splits where its journeys part. Per journey, per leg: each piece's offset in stripes
+// (its place in its ribbon less the ribbon's middle), signed to the right of the journey's travel.
+function stripeOffsets(opts) {
+  const pieces = new Map(), key = (p, i) => p[i] + "," + p[i + 1] + ";" + p[i + 2] + "," + p[i + 3], back = (p, i) => p[i + 2] + "," + p[i + 3] + ";" + p[i] + "," + p[i + 1];
+  const find = (p, i) => { const e = pieces.get(key(p, i)); return e ? [e, 1] : [pieces.get(back(p, i)), -1]; };
+  const order = [...opts].sort((a, b) => a - b);
+  for (const o of order) for (const leg of JLEGS.get(o) || []) for (let i = 0; i + 3 < leg.pts.length; i += 2) {
+    let [e] = find(leg.pts, i); if (!e) { e = []; pieces.set(key(leg.pts, i), e); }
+    if (!e.includes(o)) e.push(o);
+  }
+  const out = new Map();
+  for (const o of order) out.set(o, (JLEGS.get(o) || []).map((leg) => {
+    const offs = new Float32Array(Math.max(0, leg.pts.length / 2 - 1));
+    for (let i = 0; i + 3 < leg.pts.length; i += 2) { const [e, way] = find(leg.pts, i); offs[i / 2] = way * (e.indexOf(o) - (e.length - 1) / 2); }
+    return offs;
+  }));
+  return out;
+}
+// Where a moved line crosses itself within 12 pieces and the part between lies within `span` px (a loop made by the
+// offsets, which are smaller than that; a route's own loops are larger), the part is cut out at the crossing.
+function untangle(ox, oy, span) {
+  for (let i = 0; i + 1 < ox.length; i++) {
+    for (let j = Math.min(ox.length - 2, i + 12); j >= i + 2; j--) {
+      const ax = ox[i], ay = oy[i], bx = ox[i + 1], by = oy[i + 1], cx = ox[j], cy = oy[j], dx = ox[j + 1], dy = oy[j + 1];
+      const d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+      const d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx), d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+      if (!(d1 * d2 < 0 && d3 * d4 < 0)) continue;
+      const f = d1 / (d1 - d2), hx = cx + (dx - cx) * f, hy = cy + (dy - cy) * f;
+      let x0 = hx, x1 = hx, y0 = hy, y1 = hy;
+      for (let k = i + 1; k <= j; k++) { x0 = Math.min(x0, ox[k]); x1 = Math.max(x1, ox[k]); y0 = Math.min(y0, oy[k]); y1 = Math.max(y1, oy[k]); }
+      if (Math.max(x1 - x0, y1 - y0) > span) continue;
+      ox.splice(i + 1, j - i, hx); oy.splice(i + 1, j - i, hy);
+      break;
+    }
+  }
+}
+// A leg on the screen, each piece moved `offs[i]` × `step` px to the right of travel. Where the leg turns, the two
+// moved pieces are cut or extended to where they meet: the inside of a turn is cut at the corner, not run past it and
+// back (a loop), and the outside is mitred, or bevelled when the mitre would reach more than 3 offsets out. Where the
+// leg goes on straight and its offset changes, it moves across at 45°. Pieces shorter than the offset (a curve seen
+// from afar) can still make the moved line cross itself: such a crossing, within a few pieces and smaller than the
+// ribbon, is cut out (`untangle`). A point closer than 1.2 px to the one kept before it is left out (the piece kept
+// takes its offset). Its path, number of points, length, middle point and points (px).
+function stripePath(pts, offs, step) {
+  const n0 = pts.length / 2, xs = [], ys = [], os = [];
+  for (let i = 0; i < n0; i++) {
+    const x = sx(pts[2 * i]), y = sy(pts[2 * i + 1]), k = xs.length;
+    if (k && i < n0 - 1 && Math.abs(x - xs[k - 1]) + Math.abs(y - ys[k - 1]) < 1.2) continue;
+    xs.push(x); ys.push(y); os.push(i < n0 - 1 ? offs[i] * step : 0);
+  }
+  // Each piece: its ends, its unit normal (to the right of travel), its offset, its unit direction and its length.
+  const seg = [];
+  for (let j = 0; j + 1 < xs.length; j++) { const dx = xs[j + 1] - xs[j], dy = ys[j + 1] - ys[j], m = Math.hypot(dx, dy); if (m > 1e-6) seg.push([xs[j], ys[j], xs[j + 1], ys[j + 1], -dy / m, dx / m, os[j], dx / m, dy / m, m]); }
+  const path = new Path2D(); if (!seg.length) return { path, n: 0, mid: null, len: 0, xs: [], ys: [] };
+  const ox = [], oy = [], put = (x, y) => { ox.push(x); oy.push(y); };
+  for (let k = 0; k < seg.length; k++) {
+    const [x, y, , , ux, uy, d, ax, ay, ml] = seg[k];
+    if (k === 0) { put(x + ux * d, y + uy * d); continue; }
+    const [, , , , vx, vy, dv, bx, by, mv] = seg[k - 1], cross = bx * ay - by * ax, dot = bx * ax + by * ay;
+    if (Math.abs(cross) < 0.05 && dot > 0) {
+      // On straight: the same offset goes on; a new one is reached at 45°, over no more than half of either piece.
+      if (d === dv) put(x + ux * d, y + uy * d);
+      else { const g = Math.min(Math.abs(d - dv) / 2, 0.45 * mv, 0.45 * ml); put(x - bx * g + vx * dv, y - by * g + vy * dv); put(x + ax * g + ux * d, y + ay * g + uy * d); }
+      continue;
+    }
+    // A turn: where the line moved dv along the piece before meets the line moved d along this one.
+    const px = x + vx * dv, py = y + vy * dv, qx = x + ux * d, qy = y + uy * d;
+    const t = ((qx - px) * ay - (qy - py) * ax) / cross, s = ((qx - px) * by - (qy - py) * bx) / cross;
+    const mx = px + bx * t, my = py + by * t, reach = Math.max(Math.abs(d), Math.abs(dv), step);
+    // The meeting point, unless it lies more than a piece back along either piece (a turn too sharp for the
+    // pieces' lengths) or, outside the turn, too far out (a mitre longer than 3 offsets): then the two moved ends,
+    // joined (a bevel; one inside the turn is left to `untangle`).
+    const inside = t <= 0 && s >= 0;
+    if (Math.abs(cross) >= 0.05 && t > -mv && s < ml && (inside || Math.hypot(mx - x, my - y) <= 3 * reach)) put(mx, my);
+    else { put(px, py); put(qx, qy); }
+  }
+  const last = seg[seg.length - 1]; put(last[2] + last[4] * last[6], last[3] + last[5] * last[6]);
+  let widest = 0; for (const g of seg) widest = Math.max(widest, Math.abs(g[6]));
+  if (widest > 0) untangle(ox, oy, 3 * Math.max(widest, step) + 2);
+  path.moveTo(ox[0], oy[0]); for (let i = 1; i < ox.length; i++) path.lineTo(ox[i], oy[i]);
+  let len = 0; for (let i = 0; i + 1 < ox.length; i++) len += Math.hypot(ox[i + 1] - ox[i], oy[i + 1] - oy[i]);
+  let half = len / 2, mid = [ox[0], oy[0]];
+  for (let i = 0; i + 1 < ox.length; i++) { const d = Math.hypot(ox[i + 1] - ox[i], oy[i + 1] - oy[i]); if (half <= d) { const f = d ? half / d : 0; mid = [ox[i] + (ox[i + 1] - ox[i]) * f, oy[i] + (oy[i + 1] - oy[i]) * f]; break; } half -= d; }
+  return { path, n: ox.length, mid, len, xs: ox, ys: oy };
+}
 function drawTrips() {
-  const p = S.pair, opts = pairOptions(p).filter((o) => shownOption(o) && isDrawn(o));
-  opts.sort((a, b) => (a === S.hoverOpt) - (b === S.hoverOpt) || A.on[b] - A.on[a] || a - b);
-  const room = roomPx(), width = Math.max(3, Math.min(4, 0.1 * room));
-  const lane = new Map(); let acc = 0;
-  for (const o of [...opts].sort((a, b) => A.on[b] - A.on[a] || a - b)) { lane.set(o, acc + width / 2 + 1.5); acc += width + 3; }
-  const fit = Math.min(1, Math.max(22, 0.5 * room) / Math.max(acc, 1)), badges = [];
+  const p = S.pair, opts = pairOptions(p).filter((o) => shownOption(o) && isDrawn(o)), offsets = stripeOffsets(opts);
+  let widest = 1; for (const legs of offsets.values()) for (const offs of legs) for (const v of offs) widest = Math.max(widest, 2 * Math.abs(v) + 1);
+  // A stripe is as wide as the step between stripes, so a ribbon has no gaps; one wider than half the room a road has
+  // at this zoom (at least 22 px) is narrowed. All outlines are drawn first (pass 0), then all stripes (pass 1), so
+  // only a ribbon's outer edge shows its outline.
+  const room = roomPx(), step = Math.min(Math.max(3, Math.min(4, 0.1 * room)), Math.max(22, 0.5 * room) / widest), badges = [];
+  opts.sort((a, b) => (a === S.hoverOpt) - (b === S.hoverOpt) || b - a);
   const groups = S.hoverOpt >= 0 && opts.includes(S.hoverOpt) ? [opts.filter((o) => o !== S.hoverOpt), [S.hoverOpt]] : [opts];
   const doors = [[ZX[A.qo[p]], ZY[A.qo[p]]], [ZX[A.qd[p]], ZY[A.qd[p]]]];
   for (const group of groups) for (const pass of [0, 1]) for (const o of group) {
-    const hl = S.hoverOpt === o, dim = S.hoverOpt >= 0 && !hl, w = width + (hl ? 1 : 0), c = journeyColour(o);
+    const hl = S.hoverOpt === o, dim = S.hoverOpt >= 0 && !hl, w = step + (hl ? 1 : 0), c = journeyColour(o);
     ctx.globalAlpha = dim ? 0.16 : 1;
     const legs = JLEGS.get(o); if (!legs || !legs.length) continue;
     // A route on links, from the zone's point to where it meets the network, when apart: a thin dotted straight line
@@ -460,46 +522,70 @@ function drawTrips() {
     if (pass === 1 && A.ol[o + 1] > A.ol[o]) for (const [door, at] of [[doors[0], [pts[0], pts[1]]], [doors[1], [last[last.length - 2], last[last.length - 1]]]]) {
       if (Math.hypot(door[0] - at[0], door[1] - at[1]) < 25) continue;
       const path = new Path2D(); path.moveTo(sx(door[0]), sy(door[1])); path.lineTo(sx(at[0]), sy(at[1]));
-      strokeLeg(ctx, path, "walk", c, w, 1);
+      strokeLeg(ctx, path, "walk", c, Math.max(2, w), 1);
     }
     let longest = null;
-    for (const leg of legs) {
-      if (leg.pts.length < 4) continue;
-      const sp = screenPath(leg.pts, lane.get(o) * fit); if (sp.n < 2) continue;
+    legs.forEach((leg, k) => {
+      if (leg.pts.length < 4) return;
+      const sp = stripePath(leg.pts, offsets.get(o)[k], step); if (sp.n < 2) return;
       strokeLeg(ctx, sp.path, leg.style, c, w, pass);
       if (!longest || sp.len > longest.len) longest = sp;
-    }
+    });
     if (pass === 1 && hl && longest && longest.len > 40) badges.push([longest.mid, String(modeRank(o)), c]);
   }
   ctx.globalAlpha = 1;
   for (const [at, text, fill] of badges) badge(at[0], at[1], text, fill);
   drawMark(ctx, "A", sx(doors[0][0]), sy(doors[0][1])); drawMark(ctx, "B", sx(doors[1][0]), sy(doors[1][1]));
 }
-// Picking a pair on the map: the zones pairs start from, then the destinations from the one picked.
+// Picking a pair on the map: first the zone where the trips start, then the zone where they end. Any zone can be
+// clicked, and the one clicked is taken (`zoneUnder`), never another near it; rings mark the zones with trips: from
+// them first, then to them from the zone picked. A pair without trips held on the page says so, and the pick goes on.
 function pickPlaces() {
   const out = new Map();
   for (let p = 0; p < NP; p++) {
     if (S.picking === 2 && A.qo[p] !== S.pickFrom) continue;
-    const z = S.picking === 1 ? A.qo[p] : A.qd[p], e = out.get(z);
-    if (e) e.n += A.qn[p]; else out.set(z, { z, x: ZX[z], y: ZY[z], n: A.qn[p], p });
+    const z = S.picking === 1 ? A.qo[p] : A.qd[p];
+    out.set(z, (out.get(z) || 0) + A.qn[p]);
   }
-  return [...out.values()];
+  return out;
 }
 function drawPick() {
-  const places = pickPlaces(); let most = 1e-9; for (const e of places) most = Math.max(most, e.n);
-  for (const e of places) { const r = 3 + 5 * Math.sqrt(e.n / most); ring(sx(e.x), sy(e.y), r, S.picking === 1 ? TH.ink : TH.mark, TH.surface); }
+  const places = pickPlaces(); let most = 1e-9; for (const n of places.values()) most = Math.max(most, n);
+  for (let z = 0; z < NZ; z++) {
+    if (S.picking === 2 && z === S.pickFrom) continue;
+    const n = places.get(z);
+    if (n === undefined) ring(sx(ZX[z]), sy(ZY[z]), 2.5, TH.surface, TH.muted);
+    else ring(sx(ZX[z]), sy(ZY[z]), 3 + 5 * Math.sqrt(n / most), S.picking === 1 ? TH.ink : TH.mark, TH.surface);
+  }
   if (S.picking === 2) drawMark(ctx, "A", sx(ZX[S.pickFrom]), sy(ZY[S.pickFrom]));
 }
-function pickAt(px, py) {
-  const places = pickPlaces(); let best = null, bd = 28;
-  for (const e of places) { const d = Math.hypot(sx(e.x) - px, sy(e.y) - py); if (d < bd) { bd = d; best = e; } }
-  if (!best) return;
-  if (S.picking === 1) { S.picking = 2; S.pickFrom = best.z; pickHint(); redraw(false); return; }
-  S.picking = 0; S.pickFrom = null; setCursor(null); selectPair(best.p, true);
+// The zone at (px, py): the one whose mark is nearest, within 10 px; else the zone without an outline (it can be
+// taken only by its mark) whose mark is nearest, within 20 px; else the one whose outline holds the point; else none.
+function zoneUnder(px, py) {
+  const near = (limit, only) => { let best = -1, bd = limit; for (let z = 0; z < NZ; z++) { if (only && !only(z)) continue; const d = Math.hypot(sx(ZX[z]) - px, sy(ZY[z]) - py); if (d < bd) { bd = d; best = z; } } return best; };
+  const marked = near(10); if (marked >= 0) return marked;
+  const bare = near(20, (z) => ZONE_POLY[z].length < 6); if (bare >= 0) return bare;
+  const mx = S.cx + (px - W / 2) * S.mpp, my = S.cy - (py - H / 2) * S.mpp;
+  for (let z = 0; z < NZ; z++) if (ZONE_POLY[z].length >= 6 && insideZone(z, mx, my)) return z;
+  return -1;
 }
-function pickHint() {
-  $("routehint").hidden = false;
-  $("routehint").textContent = S.picking === 1 ? "Click the zone where the trips start (dots: the zones, sized by trips; Esc to stop)." : S.picking === 2 ? "Now click the zone where they end." : $("routehint").dataset.text;
+function pickAt(px, py) {
+  const z = zoneUnder(px, py);
+  if (z < 0) { pickHint("No zone there: click a zone's mark" + (HAS_OUTLINES ? " or inside its outline" : "") + " (Esc to stop)."); return; }
+  if (S.picking === 1) { S.picking = 2; S.pickFrom = z; pickHint(); redraw(false); return; }
+  if (z === S.pickFrom) { pickHint("That is " + zoneName(z) + " itself: trips inside one zone are not assigned. Click the zone where the trips end (Esc to stop)."); return; }
+  const p = PAIR_OF.get(S.pickFrom * NZ + z);
+  if (p === undefined) {
+    const why = NP === META.pairs_total ? "this run has no trips between them" : "the page holds only the " + fmt(NP) + " pairs with the most trips, and this pair is not one of them";
+    pickHint(zoneName(S.pickFrom) + " → " + zoneName(z) + ": no routes to show, as " + why + ". Click another zone where the trips end (rings: those with trips), or Esc.");
+    return;
+  }
+  S.picking = 0; S.pickFrom = null; setCursor(null); selectPair(p, true);
+}
+function pickHint(text) {
+  const held = NP === META.pairs_total ? "" : " among the " + fmt(NP) + " pairs with the most trips, which the page holds";
+  $("routehint").hidden = !text && !S.picking && S.pair >= 0;
+  $("routehint").textContent = text || (S.picking === 1 ? "Click the zone where the trips start (rings: the zones with trips from them" + held + ", sized by trips; Esc to stop)." : S.picking === 2 ? "From " + zoneName(S.pickFrom) + ": click the zone where the trips end (rings: the zones with trips from it" + held + ")." : $("routehint").dataset.text);
 }
 const FONT = getComputedStyle(document.body).fontFamily;
 function niceNumber(x) { const p = Math.pow(10, Math.floor(Math.log10(x))); for (const m of [5, 2, 1]) if (m * p <= x) return m * p; return p; }
