@@ -224,7 +224,7 @@ function tripPanel() {
   h += '<div class="odsub">' + num(total) + " trips/h · " + pairKm(p).toFixed(1) + " km apart</div>";
   const modes = [...byMode.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
   const costOf = (m) => { const o = opts.find((q) => A.om[q] === m); return o === undefined || !isFinite(A.oc[o]) ? "" : ", cost " + num(A.oc[o]); };
-  h += '<div class="chips">' + modes.map(([m, n]) => '<label class="chip' + (S.hidden.has(m) ? " off" : "") + '" title="Draw this mode\'s journeys on the map, or not' + escHtml(costOf(m)) + '"><input type="checkbox" data-m="' + m + '"' + (S.hidden.has(m) ? "" : " checked") + "> " + MODES[m] + " " + (100 * n / all).toFixed(1) + "%</label>").join("") + "</div>";
+  h += '<div class="chips">' + modes.map(([m, n]) => '<label class="chip' + (S.hidden.has(m) ? " off" : "") + '" title="Draw this mode\'s journeys on the map, or not' + escHtml(costOf(m) + (HOW[MODES[m]] ? "; assigned by " + HOW[MODES[m]][1] : "")) + '"><input type="checkbox" data-m="' + m + '"' + (S.hidden.has(m) ? "" : " checked") + "> " + MODES[m] + (HOW[MODES[m]] ? ' <span class="how">' + escHtml(HOW[MODES[m]][0]) + "</span>" : "") + " " + (100 * n / all).toFixed(1) + "%</label>").join("") + "</div>";
   if (!S.modesChosen && modes.length > 1) h += '<div class="more">Drawn: the mode with the most trips. Tick a mode to draw its journeys too.</div>';
   h += '<div class="opthead"><span>Journey</span><span title="The share of the route\'s length on its mode\'s route 1">on 1st</span><span>share</span><span>time</span></div>';
   for (const o of opts) {
@@ -339,9 +339,12 @@ function legendSections(forExport) {
     const rows = [tripLegendItems(), [["origin", "", "mark:A"], ["destination", "", "mark:B"]]];
     out.push({ title: "Trips between two zones", rows: forExport ? [tripJourneyItems(), ...rows] : rows, note: "line = mode; colour = journey" + (forExport ? "" : ", as in the list") + "; journeys on one street drawn side by side as one ribbon" });
   }
+  // How the run assigned each mode, as the lectures name it.
+  const how = MODES.filter((name) => HOW[name]);
+  if (how.length) out.push({ title: "Assignment", rows: how.map((name) => [[name + ": " + HOW[name][1], TH.modes[MODES.indexOf(name)], STYLE_OF_MODE[MODES.indexOf(name)]]]) });
   if (S.ly.links && (Q || WQ)) {
     const lg = linksLegend();
-    out.push({ title: (S.mode === "all" ? "Links" : S.mode[0].toUpperCase() + S.mode.slice(1) + " links"), sub: lg.label, ramp: lg.cats ? null : lg, cats: lg.cats, note: WQ ? (WQ.capacity ? "width = road capacity per direction (log scale)" : "width = " + WQ.label.toLowerCase() + ", in proportion; the widest " + num(WMAX)) : "width: one for every link" });
+    out.push({ title: (S.mode === "all" ? "Links" : S.mode[0].toUpperCase() + S.mode.slice(1) + " links" + (HOW[S.mode] ? " (" + HOW[S.mode][0] + ")" : "")), sub: lg.label, ramp: lg.cats ? null : lg, cats: lg.cats, note: WQ ? (WQ.capacity ? "width = road capacity per direction (log scale)" : "width = " + WQ.label.toLowerCase() + ", in proportion; the widest " + num(WMAX)) : "width: one for every link" });
   }
   if (S.ly.bike && FLOWS.bike && S.mode !== "bike") out.push({ title: "Cyclists", rows: [[["cyclists", TH.modes[1], "bike"]]], note: "width = cyclists per hour, full at " + num(FLOWS.bike.full) + " and more; faint = the bike network" });
   if (S.ly.walk && FLOWS.walk && S.mode !== "walk") out.push({ title: "Walkers", rows: [[["walkers", TH.modes[2], "walk"]]], note: "width = walkers per hour, full at " + num(FLOWS.walk.full) + " and more; faint = the walk network" });

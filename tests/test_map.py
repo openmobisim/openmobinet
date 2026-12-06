@@ -209,6 +209,21 @@ def pairs_result(car_trips=(60.0, 20.0), named=("car;bike", "car;bike")):
     return omn.Result({}, modes=modes, routes=routes)
 
 
+@pytest.mark.parametrize(
+    ("car", "names"),
+    [
+        ({"routes": "least_cost", "congestion": True, "objective": "user"}, {"car": "DUE", "bike": "logit", "walk": "AON", "transit": "strategies"}),
+        ({"routes": "logit", "congestion": True, "objective": "user"}, {"car": "SUE", "bike": "logit", "walk": "AON", "transit": "strategies"}),
+    ],
+)
+def test_the_page_names_each_modes_assignment_as_the_lectures_do(tmp_path, car, names):
+    # A run's record of how it assigned each mode, named as the course's lectures name the assignments.
+    settings = {"car": car, "bike": {"routes": "logit", "congestion": False}, "walk": {"routes": "least_cost", "congestion": False}, "transit": {"routes": "strategies"}}
+    result = omn.Result({"model": "run", "settings": settings}, modes=pairs_result().modes, routes=pairs_result().routes)
+    meta, _ = read(result.map(tmp_path / "run.html", network()))
+    assert {mode: name[0] for mode, name in meta["assignments"].items()} == names
+
+
 def test_a_pairs_trips_are_its_rows_added_over_the_classes(tmp_path):
     _, arrays = read(pairs_result().map(tmp_path / "run.html", network()))
     assert list(arrays["qn"]) == [100.0]

@@ -435,9 +435,11 @@ function stripeOffsets(opts) {
   }));
   return out;
 }
-// A leg on the screen, each piece moved `offs[i]` × `step` px to the right of travel: mitred where the offset stays,
-// stepping across where it changes, bevelled at a sharp bend; a point closer than 1.2 px to the one kept before it is
-// left out (the piece kept takes its offset). Its path, number of points, length and middle point (px).
+// A leg on the screen, each piece moved `offs[i]` × `step` px to the right of travel. Where the leg turns, the two
+// moved pieces are cut or extended to where they meet, so that the inside of a turn never runs past the corner and
+// back (a loop) and the outside is mitred; a turn sharper than a mitre can take is bevelled. Where the leg goes on
+// straight and its offset changes, it moves across at 45°. A point closer than 1.2 px to the one kept before it is
+// left out (the piece kept takes its offset). Its path, number of points, length, middle point and points (px).
 function stripePath(pts, offs, step) {
   const n0 = pts.length / 2, xs = [], ys = [], os = [];
   for (let i = 0; i < n0; i++) {
@@ -445,23 +447,36 @@ function stripePath(pts, offs, step) {
     if (k && i < n0 - 1 && Math.abs(x - xs[k - 1]) + Math.abs(y - ys[k - 1]) < 1.2) continue;
     xs.push(x); ys.push(y); os.push(i < n0 - 1 ? offs[i] * step : 0);
   }
+  // Each piece: its ends, its unit normal (to the right of travel), its offset, its unit direction and its length.
   const seg = [];
-  for (let j = 0; j + 1 < xs.length; j++) { const dx = xs[j + 1] - xs[j], dy = ys[j + 1] - ys[j], m = Math.hypot(dx, dy); if (m > 1e-6) seg.push([xs[j], ys[j], xs[j + 1], ys[j + 1], -dy / m, dx / m, os[j]]); }
-  const path = new Path2D(); if (!seg.length) return { path, n: 0, mid: null, len: 0 };
-  const ox = [], oy = [];
+  for (let j = 0; j + 1 < xs.length; j++) { const dx = xs[j + 1] - xs[j], dy = ys[j + 1] - ys[j], m = Math.hypot(dx, dy); if (m > 1e-6) seg.push([xs[j], ys[j], xs[j + 1], ys[j + 1], -dy / m, dx / m, os[j], dx / m, dy / m, m]); }
+  const path = new Path2D(); if (!seg.length) return { path, n: 0, mid: null, len: 0, xs: [], ys: [] };
+  const ox = [], oy = [], put = (x, y) => { ox.push(x); oy.push(y); };
   for (let k = 0; k < seg.length; k++) {
-    const [x, y, , , ux, uy, d] = seg[k];
-    if (k === 0) { ox.push(x + ux * d); oy.push(y + uy * d); continue; }
-    const vx = seg[k - 1][4], vy = seg[k - 1][5], dv = seg[k - 1][6], dot = vx * ux + vy * uy;
-    if (d === dv && dot > -0.3) { const mx = vx + ux, my = vy + uy, f = 2 * d / (mx * mx + my * my); ox.push(x + mx * f); oy.push(y + my * f); }
-    else { ox.push(x + vx * dv, x + ux * d); oy.push(y + vy * dv, y + uy * d); }
+    const [x, y, , , ux, uy, d, ax, ay, ml] = seg[k];
+    if (k === 0) { put(x + ux * d, y + uy * d); continue; }
+    const [, , , , vx, vy, dv, bx, by, mv] = seg[k - 1], cross = bx * ay - by * ax, dot = bx * ax + by * ay;
+    if (Math.abs(cross) < 0.05 && dot > 0) {
+      // On straight: the same offset goes on; a new one is reached at 45°, over no more than half of either piece.
+      if (d === dv) put(x + ux * d, y + uy * d);
+      else { const g = Math.min(Math.abs(d - dv) / 2, 0.45 * mv, 0.45 * ml); put(x - bx * g + vx * dv, y - by * g + vy * dv); put(x + ax * g + ux * d, y + ay * g + uy * d); }
+      continue;
+    }
+    // A turn: where the line moved dv along the piece before meets the line moved d along this one.
+    const px = x + vx * dv, py = y + vy * dv, qx = x + ux * d, qy = y + uy * d;
+    const t = ((qx - px) * ay - (qy - py) * ax) / cross, s = ((qx - px) * by - (qy - py) * bx) / cross;
+    const mx = px + bx * t, my = py + by * t, reach = Math.max(Math.abs(d), Math.abs(dv), step);
+    // The meeting point, unless it lies more than a piece back along either piece (a turn too sharp for the
+    // pieces' lengths) or too far out (a mitre longer than 3 offsets): then the two moved ends, joined (a bevel).
+    if (Math.abs(cross) >= 0.05 && t > -mv && s < ml && Math.hypot(mx - x, my - y) <= 3 * reach) put(mx, my);
+    else { put(px, py); put(qx, qy); }
   }
-  const last = seg[seg.length - 1]; ox.push(last[2] + last[4] * last[6]); oy.push(last[3] + last[5] * last[6]);
+  const last = seg[seg.length - 1]; put(last[2] + last[4] * last[6], last[3] + last[5] * last[6]);
   path.moveTo(ox[0], oy[0]); for (let i = 1; i < ox.length; i++) path.lineTo(ox[i], oy[i]);
   let len = 0; for (let i = 0; i + 1 < ox.length; i++) len += Math.hypot(ox[i + 1] - ox[i], oy[i + 1] - oy[i]);
   let half = len / 2, mid = [ox[0], oy[0]];
   for (let i = 0; i + 1 < ox.length; i++) { const d = Math.hypot(ox[i + 1] - ox[i], oy[i + 1] - oy[i]); if (half <= d) { const f = d ? half / d : 0; mid = [ox[i] + (ox[i + 1] - ox[i]) * f, oy[i] + (oy[i + 1] - oy[i]) * f]; break; } half -= d; }
-  return { path, n: ox.length, mid, len };
+  return { path, n: ox.length, mid, len, xs: ox, ys: oy };
 }
 function drawTrips() {
   const p = S.pair, opts = pairOptions(p).filter((o) => shownOption(o) && isDrawn(o)), offsets = stripeOffsets(opts);

@@ -8,10 +8,10 @@ nests, the routes the options inside a nest):
     P_m = exp(-C_m) / sum over the row's modes k of exp(-C_k)
 
 with mu the `nest_scale` and b the class's coefficient `<mode>_ln_path_size`. A mode with logit routes uses its
-route set; a mode assigned to least cost the route set it would have at the assignment's final costs (its
-`max_routes` routes by `logit.route_set`: the cheapest, then routes that differ by `link_penalty` and
-`path_size_penalty`); transit its `max_routes` cheapest transit routes, whichever way assigned its travellers. With one route a
-mode's cost is the cost of its cheapest route.
+route set; a car under DUE the route set it would have at the equilibrium's final costs (its `max_routes` routes
+by `logit.route_set`: the cheapest, then routes that differ by `link_penalty` and `path_size_penalty`); walkers
+their shortest path alone (their route set is that one route, whatever `max_routes`); transit its `max_routes`
+cheapest transit routes, whichever way assigned its travellers. With one route a mode's cost is the cost of that route.
 
 Car times depend on the car flows, so the shares and the flows are found together, by successive averages on the
 trips of each row and mode (the mode demands D):
@@ -81,6 +81,7 @@ def settings_of(given):
     by_mode = {"car": road_settings("car", {**shared, "routes": routes.get("car")})}
     for mode in ("bike", "walk"):
         by_mode[mode] = road_settings(mode, {name: value for name, value in shared.items() if name in UNCONGESTED} | {"routes": routes.get(mode)})
+    by_mode["walk"]["max_routes"] = 1  # walkers take their shortest path: their route set is that one route
     taken = {name: given[name] for name in ("wait_factor", "max_routes", "nest_scale", "threads") if name in given}
     by_mode["transit"] = transit_settings({**taken, "routes": routes.get("transit", TRANSIT_DEFAULTS["routes"])})
     loop["max_seconds"] = by_mode["car"]["max_seconds"]
@@ -209,7 +210,7 @@ def run(network, demand, classes=None, transit=None, **settings):
 
     Each demand row's trips are shared among the modes it names by the nested logit of their costs; each mode is
     assigned its share by its own method (`routes` per mode: cars at user equilibrium by default, bikes by logit,
-    walkers on their least-cost route, transit by optimal strategies); the loop on the shares is successive
+    walkers on their shortest path (all-or-nothing), transit by optimal strategies); the loop on the shares is successive
     averages until the mode gap is `mode_gap` or `mode_iterations` have passed. Settings: those of `omn.assign`
     and of `omn.assign_transit` (`routes` a dict per mode), and `mode_iterations`, `mode_gap`.
 

@@ -67,6 +67,7 @@ footer #provenance { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overfl
 #tripcard .chip { font-size: 11px; padding: 2px 8px 2px 4px; border-radius: 10px; border: 1px solid var(--base); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--ink); user-select: none; }
 #tripcard .chip input { margin: 0; width: 12px; height: 12px; accent-color: var(--ink2); }
 #tripcard .chip.off { color: var(--muted); }
+#tripcard .chip .how { font-size: 10px; font-weight: 600; color: var(--ink2); }
 #tripcard .opt.off { opacity: .45; cursor: default; }
 /* A journey's row, kept low so more fit in view: thin strip, little padding. */
 #tripcard .opt { padding: 4px 6px 4px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; }

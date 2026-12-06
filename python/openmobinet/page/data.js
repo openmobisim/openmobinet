@@ -176,6 +176,8 @@ function percentile(values, p) { if (!values.length) return 1; const s = Float64
 // The trips between two zones of a run: each pair's journeys (a route on its links, a transit route by its stops, or a
 // mode without routes drawn), and what the page says of each mode's routes.
 const NP = META.n_pairs, HAS_ROUTES = NP > 0, ROUTE_NOTES = META.route_notes || {};
+// How the run assigned each mode: [short name, long name], as the lectures name them (DUE, SUE, ...).
+const HOW = META.assignments || {};
 const MODES = META.modes;
 const OPT_PAIR = new Uint32Array(A.om.length);
 for (let p = 0; p < NP; p++) for (let o = A.qs[p]; o < A.qs[p + 1]; o++) OPT_PAIR[o] = p;

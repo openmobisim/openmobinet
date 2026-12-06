@@ -371,7 +371,7 @@ def _pair_tables(result):
     return pairs, by_mode[["trips", "cost", "time"]]
 
 
-def _least_cost_journeys(loads, held):
+def _load_journeys(loads, held):
     """Per pair held, a mode's routes found again from its loads (`openmobinet.loads`), the classes added: per
     route its links' rows, its trips per hour and its time at the final times."""
     found = loads.found([o for o, _ in held], [d for _, d in held])
@@ -462,10 +462,10 @@ def _transit_journeys(found, calls):
 
 #: What the page says of each mode's routes, by where they come from.
 NOTES = {
-    "user equilibrium": "{Mode}: the routes of the user equilibrium, each the least-cost route of one or more of its iterations, carrying their weight of the pair's trips.",
-    "system optimum": "{Mode}: the routes of the system optimum, each the least-cost route of one or more of its iterations (at the time a vehicle adds to all), carrying their weight of the pair's trips.",
-    "least cost": "{Mode}: the pair's least-cost route, carrying all its trips.",
-    "logit": "{Mode}: the routes of the logit, each with its share of the pair's trips.",
+    "user equilibrium": "{Mode}: the routes of the DUE, each the shortest route at the costs of one or more of its iterations, carrying the weight of those iterations in the pair's trips.",
+    "system optimum": "{Mode}: the routes of the system optimum, each the shortest route of one or more of its iterations (at the time a vehicle adds to all), carrying the weight of those iterations in the pair's trips.",
+    "least cost": "{Mode}: the pair's shortest route (all-or-nothing), carrying all its trips.",
+    "logit": "{Mode}: the routes of the pair's route set, each with its logit share of the pair's trips.",
     "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's cost in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
     "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips. Rides along their lines; walks dotted.",
     "not kept": "{Mode}: its routes are not kept (a result opened from a folder keeps none): not drawn.",
@@ -478,12 +478,12 @@ def _journeys(result, transit, network, held, modes):
     None, trips per hour, time, transit points or None]; and per mode in `modes` what the page says of them."""
     kept, routes = getattr(result, "loads", None) or {}, getattr(result, "routes", None)
     routes = routes if routes is not None and len(routes) else pd.DataFrame(columns=["origin", "destination", "mode"])
-    out, notes = {}, {}
+    out, notes, how = {}, {}, _assignments(result)
     for mode in modes:
-        word = mode[0].upper() + mode[1:]
+        word = mode[0].upper() + mode[1:] + (f" ({how[mode][1]})" if mode in how else "")
         tabled = routes[routes["mode"] == mode]
         if mode != "transit" and mode in kept:
-            out.update(_least_cost_journeys(kept[mode], held))
+            out.update(_load_journeys(kept[mode], held))
             notes[mode] = NOTES[kept[mode].kind].format(Mode=word)
         elif mode != "transit" and "links" in tabled.columns and tabled["links"].notna().any():
             out.update(_table_journeys(tabled, network, held))
@@ -572,6 +572,9 @@ def _provenance(network, result):
     record = result.record or {}
     found = record.get("found", {})
     parts.append(str(record.get("model", "run")))
+    how = _assignments(result)
+    if how:
+        parts.append(", ".join(f"{mode} {name[0]}" for mode, name in how.items()))
     if "mode_gap" in found:
         parts.append(f"mode gap {found['mode_gap']:.2g} after {found.get('iterations', '?')} iterations")
     if isinstance(found.get("gap"), (int, float)) and np.isfinite(found.get("gap")):
@@ -579,6 +582,32 @@ def _provenance(network, result):
     if "seconds" in record:
         parts.append(f"run time {record['seconds']:.1f} s")
     return " · ".join(parts)
+
+
+def _assignment_of(mode, settings):
+    """How a run assigned a mode, as the lectures name it: a short name and a long one, or None."""
+    routes = settings.get("routes")
+    if mode == "transit":
+        return {"strategies": ["strategies", "optimal strategies"], "logit": ["logit", "stochastic assignment (logit)"]}.get(routes)
+    if settings.get("congestion"):
+        if routes == "logit":
+            return ["SUE", "stochastic user equilibrium (SUE)"]
+        return ["SO", "system optimum"] if settings.get("objective") == "system" else ["DUE", "deterministic user equilibrium (DUE)"]
+    return {"logit": ["logit", "stochastic assignment (logit)"], "least_cost": ["AON", "all-or-nothing (shortest path)"]}.get(routes)
+
+
+def _assignments(result):
+    """Per mode the result assigned, how it was assigned (`_assignment_of`), from its record."""
+    record = (result.record or {}) if result is not None else {}
+    settings = record.get("settings") or {}
+    if record.get("model") == "assign":
+        of_modes = {record.get("mode"): settings}
+    elif record.get("model") == "assign_transit":
+        of_modes = {"transit": settings}
+    else:
+        of_modes = {mode: settings[mode] for mode in MODES if isinstance(settings.get(mode), dict)}
+    named = {mode: _assignment_of(mode, of) for mode, of in of_modes.items() if mode in MODES}
+    return {mode: name for mode, name in named.items() if name is not None}
 
 
 def _transit_routes(result):
@@ -606,7 +635,7 @@ def _page(network, transit, result, title, show, source, max_pairs):
         "origin": list(origin), "n_nodes": len(network._nodes), "n_links": len(network._links), "n_zones": len(network._zones),
         "road_classes": road_classes, **RULES, "kinds": list(KINDS), **lines, "modes": list(MODES), "tokens": tokens,
         "link_columns": link_columns, "zone_columns": zone_columns, "results": results, "transit": transit is not None,
-        "n_pairs": held, "pairs_total": total, "route_notes": notes, "transit_routes": _transit_routes(result), "show": show, "provenance": _provenance(network, result),
+        "n_pairs": held, "pairs_total": total, "route_notes": notes, "transit_routes": _transit_routes(result), "assignments": _assignments(result), "show": show, "provenance": _provenance(network, result),
         "source": (network.credit or "") if source is None else source, "megabytes": 0.0, "arrays": blob.table,
     }  # fmt: skip
     files = {name: resources.files("openmobinet").joinpath("page").joinpath(name).read_text(encoding="utf-8") for name in PAGE_FILES}
