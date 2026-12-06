@@ -205,10 +205,15 @@ fn to_destination<'py>(
 type RouteBytes<'py> =
     (Bound<'py, PyBytes>, Bound<'py, PyBytes>, Bound<'py, PyBytes>, Bound<'py, PyBytes>);
 
-/// `shortest_routes(graph, cost, od_origin, od_destination, k, threads) -> (routes_per_pair,
-/// route_cost, arcs_per_route, arcs)`: the `k` cheapest loopless routes of each pair, cheapest
-/// first. A pair with fewer routes has those it has.
+/// `shortest_routes(graph, cost, od_origin, od_destination, k, threads, link_penalty=0,
+/// path_size_penalty=0, length=None) -> (routes_per_pair, route_cost, arcs_per_route, arcs)`: the
+/// `k` cheapest loopless routes of each pair, cheapest first. A pair with fewer routes has those
+/// it has. With a penalty the routes after the first differ: each is the cheapest at the costs the
+/// routes found raise, by `link_penalty` times an arc's cost and by `path_size_penalty` times its
+/// share of the first route's `length` (one value per arc), per route found that takes the arc.
 #[pyfunction]
+#[pyo3(signature = (graph, cost, od_origin, od_destination, k, threads, link_penalty=0.0, path_size_penalty=0.0, length=None))]
+#[allow(clippy::too_many_arguments)]
 fn shortest_routes<'py>(
     py: Python<'py>,
     graph: &Graph,
@@ -217,14 +222,31 @@ fn shortest_routes<'py>(
     od_destination: &[u8],
     k: usize,
     threads: usize,
+    link_penalty: f64,
+    path_size_penalty: f64,
+    length: Option<&[u8]>,
 ) -> PyResult<RouteBytes<'py>> {
     let graph = Arc::clone(&graph.inner);
     let cost = values("cost", cost)?;
     let od_origin = indices("od_origin", od_origin)?;
     let od_destination = indices("od_destination", od_destination)?;
+    let length = length.map(|length| values("length", length)).transpose()?.unwrap_or_default();
     let found = py
         .detach(move || {
-            routes::shortest_routes(&graph, &cost, &od_origin, &od_destination, k, threads)
+            let penalty = routes::Penalty {
+                link: link_penalty,
+                path_size: path_size_penalty,
+                length: &length,
+            };
+            routes::differing_routes(
+                &graph,
+                &cost,
+                &od_origin,
+                &od_destination,
+                k,
+                &penalty,
+                threads,
+            )
         })
         .map_err(|error| refuse(&error))?;
     Ok((

@@ -8,8 +8,9 @@ nests, the routes the options inside a nest):
     P_m = exp(-C_m) / sum over the row's modes k of exp(-C_k)
 
 with mu the `nest_scale` and b the class's coefficient `<mode>_ln_path_size`. A mode with logit routes uses its
-route set; a mode assigned to least cost its `max_routes` cheapest loopless routes at the assignment's final
-costs; transit its `max_routes` cheapest transit routes, whichever way assigned its travellers. With one route a
+route set; a mode assigned to least cost the route set it would have at the assignment's final costs (its
+`max_routes` routes by `logit.route_set`: the cheapest, then routes that differ by `link_penalty` and
+`path_size_penalty`); transit its `max_routes` cheapest transit routes, whichever way assigned its travellers. With one route a
 mode's cost is the cost of its cheapest route.
 
 Car times depend on the car flows, so the shares and the flows are found together, by successive averages on the
@@ -52,7 +53,9 @@ LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3}
 #: The settings a run takes: the mode loop's, those of the assignments (`routes` is a dict per mode), the transit's.
 DEFAULTS = {**LOOP_DEFAULTS, **ROAD_DEFAULTS, "wait_factor": TRANSIT_DEFAULTS["wait_factor"]}
 #: The settings of the assignment of bikes and of walkers (no congestion).
-UNCONGESTED = ("routes", "nest_scale", "max_routes", "threads")
+UNCONGESTED = ("routes", "nest_scale", "max_routes", "link_penalty", "path_size_penalty", "threads")
+#: The settings of a road mode's route set.
+ROUTE_SET = ("nest_scale", "max_routes", "link_penalty", "path_size_penalty")
 
 
 def settings_of(given):
@@ -85,6 +88,14 @@ def settings_of(given):
     return loop, by_mode
 
 
+def road_record(run):
+    """The settings a road mode used in a run, for its record: those of its assignment, and those of its route
+    set (`ROUTE_SET`), which its cost in the mode choice uses whatever way it is assigned."""
+    used = road_settings_used(run)
+    threads = used.pop("threads")
+    return used | {name: run[name] for name in ROUTE_SET} | {"threads": threads}
+
+
 def demand_of_run(demand, network, classes, transit, counts):
     """The demand rows the mode loop works on, with each end's node and the modes each row may use (a boolean per
     mode): rows of a known class, with trips, between two zones with a node. A row's mode that no link or line
@@ -115,10 +126,10 @@ def demand_of_run(demand, network, classes, transit, counts):
 
 
 def road_costs(network, classes, mode, run, rows, times, set_times=None, store=None):
-    """Each row's cost of a road mode: the logsum over its pair's `max_routes` cheapest loopless routes, plus the
-    mode's constant; infinite for a row whose pair the mode does not join.
+    """Each row's cost of a road mode: the logsum over its pair's route set (`max_routes` routes by
+    `logit.route_set`), plus the mode's constant; infinite for a row whose pair the mode does not join.
 
-    The routes are those cheapest at the times `set_times` (per link of the mode; default `times`) and are costed
+    The routes are those found at the times `set_times` (per link of the mode; default `times`) and are costed
     at `times`: under least-cost routes both are the assignment's final times, under logit routes the route set is
     the one found at free-flow times (the assignment's own). `store`: where the routes found are kept (`route_set`).
     """
@@ -134,7 +145,7 @@ def road_costs(network, classes, mode, run, rows, times, set_times=None, store=N
         other = costs.other_cost(network, classes, class_id, mode, True)[graph.link_rows]  # infinite on a barred link
         routes = logit.route_set(
             network, graph, per_minute * set_times + other, rows["origin_node"].to_numpy()[mine], rows["destination_node"].to_numpy()[mine],
-            run["max_routes"], run["threads"], store,
+            run["max_routes"], run["threads"], store, (run["link_penalty"], run["path_size_penalty"]),
         )  # fmt: skip
         route_cost = routes.sum(per_minute * times + np.where(np.isfinite(other), other, 0.0))
         _, logsum = routes.probabilities(route_cost, run["nest_scale"], coefficients[f"{mode}_ln_path_size"])
@@ -335,7 +346,7 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         "model": "run",
         "settings": {
             **{name: loop[name] for name in ("mode_iterations", "mode_gap", "max_seconds", "threads")},
-            **{mode: road_settings_used(by_mode[mode]) for mode in ("car", "bike", "walk")},
+            **{mode: road_record(by_mode[mode]) for mode in ("car", "bike", "walk")},
             "transit": transit_settings_used(by_mode["transit"]),
         },
         "parameters": network.parameters,
