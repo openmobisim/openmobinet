@@ -224,6 +224,15 @@ def test_the_page_names_each_modes_assignment_as_the_lectures_do(tmp_path, car, 
     assert {mode: name[0] for mode, name in meta["assignments"].items()} == names
 
 
+def test_the_page_names_a_link_based_sue_apart(tmp_path):
+    # Cars at an SUE on route sets that grow (`route_set` "grown"): the link-based SUE.
+    settings = {"car": {"routes": "logit", "congestion": True, "objective": "user", "route_set": "grown"}, "bike": {"routes": "logit", "congestion": False},
+                "walk": {"routes": "least_cost", "congestion": False}, "transit": {"routes": "strategies"}}  # fmt: skip
+    result = omn.Result({"model": "run", "settings": settings}, modes=pairs_result().modes, routes=pairs_result().routes)
+    meta, _ = read(result.map(tmp_path / "run.html", network()))
+    assert meta["assignments"]["car"][0] == "SUE, link-based"
+
+
 def test_the_page_names_only_the_modes_a_run_assigned(tmp_path):
     # A run's record holds the settings of all four modes, but it found trips only for car and bike.
     settings = {"car": {"routes": "least_cost", "congestion": True, "objective": "user"}, "bike": {"routes": "logit", "congestion": False},

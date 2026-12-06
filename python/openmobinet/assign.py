@@ -3,13 +3,16 @@
 All-or-nothing: every pair's trips, per class, go on the pair's least-cost route at free-flow times. One least-cost
 tree per origin zone serves all its destinations.
 
-User equilibrium of cars (Wardrop 1952): link times rise with flow, and at equilibrium every used route of a pair
-has the least cost. It is found by repeating all-or-nothing loadings and moving the flows a step towards each: the
-step 1 / (n + 1) of the method of successive averages, or the best step on the line, the method of Frank and Wolfe
-(1956). The system optimum is the same computation with each traveller paying the time they add to all.
+Deterministic user equilibrium of cars (DUE; Wardrop 1952): link times rise with flow, and at equilibrium every
+used route of a pair has the least cost. It is found by repeating all-or-nothing loadings and moving the flows a
+step towards each: the step 1 / (n + 1) of the method of successive averages, or the best step on the line, the
+method of Frank and Wolfe (1956). The system optimum is the same computation with each traveller paying the time
+they add to all. The stochastic user equilibrium (SUE) is the same loop on route flows, each move towards the
+logit's shares of the routes (see `equilibrium`).
 """
 
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -26,7 +29,7 @@ from openmobinet.skim import pairs_table, zone_costs
 DEFAULTS = {
     "routes": None,
     "congestion": None,
-    "method": "biconjugate_frank_wolfe",
+    "method": None,
     "objective": "user",
     "bpr_alpha": 0.15,
     "bpr_beta": 4.0,
@@ -38,6 +41,9 @@ DEFAULTS = {
     "link_penalty": 0.2,
     "path_size_penalty": 0.0,
     "step_exponent": 0.75,
+    "route_set": "fixed",
+    "search_gap": np.inf,
+    "seed_routes": 0,
     "threads": 0,
 }
 #: The words a setting may take.
@@ -45,6 +51,7 @@ CHOICES = {
     "routes": ("least_cost", "logit"),
     "method": ("frank_wolfe", "biconjugate_frank_wolfe", "msa"),
     "objective": ("user", "system"),
+    "route_set": ("fixed", "grown"),
 }
 #: The largest share of the point before in a conjugate direction (Mitradjieva and Lindberg 2013: 1 - delta).
 CONJUGATE_LIMIT = 0.99
@@ -52,6 +59,8 @@ CONJUGATE_LIMIT = 0.99
 STEP_PRECISION = 1e-12
 #: How each mode chooses its routes by default: all on the least-cost route, or spread by a logit model.
 DEFAULT_ROUTES = {"car": "least_cost", "bike": "logit", "walk": "least_cost"}
+#: The method of an equilibrium by default, by `routes`: DUE by the biconjugate method, SUE by successive averages.
+DEFAULT_METHOD = {"least_cost": "biconjugate_frank_wolfe", "logit": "msa"}
 
 
 def settings_of(mode, given):
@@ -59,18 +68,23 @@ def settings_of(mode, given):
 
     `routes` is `least_cost` or `logit` (default: car and walk least cost, bike logit). `congestion` is true by
     default for cars; bike and walk times never depend on flow. Under congestion: `method` is
-    `biconjugate_frank_wolfe` (the default: the best step towards a mix of the all-or-nothing flows and the two
-    points before, which needs fewer iterations), `frank_wolfe` (the best step on the line towards the
-    all-or-nothing flows) or `msa` (successive averages); `objective` is `user` (the user equilibrium) or `system`
-    (the system optimum); `bpr_alpha` and `bpr_beta` are the delay function's parameters on links without their
-    own; the run stops at the relative gap `gap` or after `max_iterations`. Under logit routes: `max_routes` is
-    the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often written theta),
-    `link_penalty` (0.2 by default) and `path_size_penalty` (0 by default) make the routes after a pair's first
-    differ (both 0: its `max_routes` cheapest routes; see `logit.route_set`), and with
-    congestion the route flows move by 1 / (n + 1) ** `step_exponent` until their residual is `gap` (0.75 by
+    `biconjugate_frank_wolfe` (the default for DUE: the best step towards a mix of the all-or-nothing flows and the
+    two points before, which needs fewer iterations), `frank_wolfe` (the best step on the line towards the
+    all-or-nothing flows) or `msa` (successive averages; the default for SUE); `objective` is `user` (the user
+    equilibrium) or `system` (the system optimum); `bpr_alpha` and `bpr_beta` are the delay function's parameters
+    on links without their own; the run stops at the relative gap `gap` or after `max_iterations`. Under logit
+    routes: `max_routes` is the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often
+    written theta), `link_penalty` (0.2 by default) and `path_size_penalty` (0 by default) make the routes after a
+    pair's first differ (both 0: its `max_routes` cheapest routes; see `logit.route_set`); with congestion this is
+    the SUE, whose route flows move by 1 / (n + 1) ** `step_exponent` until their residual is `gap` (0.75 by
     default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1 the steps
-    die out before the equilibrium is reached). `threads` is
-    0 for one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
+    die out before the equilibrium is reached). `route_set` is
+    `fixed` (the default: each pair's set is made once, at free-flow cost; the SUE is route-based) or `grown`
+    (the SUE is link-based: each pair's set starts from its cheapest route, or from the first `seed_routes`
+    routes of the fixed set, and takes each pair's cheapest route at the costs of an iteration when it is new; a
+    route is looked for at every iteration, or with a finite `search_gap` only when the residual on the present
+    sets is at or under it; at the end each pair keeps its `max_routes` routes of most flow). `threads` is 0 for
+    one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -79,6 +93,8 @@ def settings_of(mode, given):
     run = {**DEFAULTS, **given}
     if run["routes"] is None:
         run["routes"] = DEFAULT_ROUTES[mode]
+    if run["method"] is None and run["routes"] in DEFAULT_METHOD:
+        run["method"] = DEFAULT_METHOD[run["routes"]]
     for name, words in CHOICES.items():
         if run[name] not in words:
             raise ValueError(f"settings: {name} is '{run[name]}'; it is one of {', '.join(words)}")
@@ -86,7 +102,7 @@ def settings_of(mode, given):
     for name in ("link_penalty", "path_size_penalty"):
         if isinstance(run[name], (bool, str)):
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a number, zero or more")
-    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent", "link_penalty", "path_size_penalty"):
+    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent", "link_penalty", "path_size_penalty", "search_gap"):
         run[name] = float(run[name])
         if not run[name] >= 0:
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
@@ -97,10 +113,10 @@ def settings_of(mode, given):
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is a number above zero")
     if run["routes"] == "logit" and run["congestion"] and run["objective"] == "system":
         raise ValueError("settings: objective 'system' is for least-cost routes; logit routes under congestion have no system optimum here")
-    for name in ("max_iterations", "max_routes"):
+    for name, least in (("max_iterations", 1), ("max_routes", 1), ("seed_routes", 0)):
         whole = isinstance(run[name], (int, np.integer, float)) and float(run[name]).is_integer()
-        if isinstance(run[name], bool) or not whole or run[name] < 1:
-            raise ValueError(f"settings: {name} is {run[name]!r}; it is a whole number, 1 or more")
+        if isinstance(run[name], bool) or not whole or run[name] < least:
+            raise ValueError(f"settings: {name} is {run[name]!r}; it is a whole number, {least} or more")
         run[name] = int(run[name])
     run["threads"] = thread_count(run["threads"])
     return run
@@ -108,12 +124,15 @@ def settings_of(mode, given):
 
 def settings_used(run):
     """The settings a run used, for its record: those of the congestion only under congestion, those of the logit
-    only under logit routes."""
+    only under logit routes; there, the settings of a set that grows only when it does (`route_set` is then
+    `grown`), and `step_exponent` for successive averages, `method` for another method."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
-        used += ["nest_scale", "max_routes", "link_penalty", "path_size_penalty"]
+        grown = ["route_set", "seed_routes"] if run["route_set"] == "grown" else []
+        used += ["nest_scale", "max_routes", "link_penalty", "path_size_penalty", *grown]
         if run["congestion"]:
-            used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent"]
+            used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent" if run["method"] == "msa" else "method"]
+            used += ["search_gap"] if grown else []
     elif run["congestion"]:
         used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
     return {name: run[name] for name in [*used, "threads"]}
@@ -259,10 +278,11 @@ def method_used(classes, rows, run):
     """The method an equilibrium of cars runs by: the one asked, but successive averages when the classes that
     have car trips count as different numbers of cars. Then a link's cost for one class depends on the other
     classes' flows otherwise than theirs on its own, and Frank and Wolfe's line search has no objective to
-    search; successive averages are the usual method for such asymmetric costs."""
-    with_trips = set(rows["class_id"])
-    equivalents = {classes[c]["car_equivalent"] for c in classes.ids if c in with_trips}
-    return "msa" if len(equivalents) > 1 else run["method"]
+    search; successive averages are the usual method for such asymmetric costs. Under logit routes (SUE) the
+    route flows move by successive averages."""
+    with_trips = set(rows["class_id"]) & set(classes.ids)
+    equivalents = {classes[c]["car_equivalent"] for c in with_trips}
+    return "msa" if len(equivalents) > 1 or run["routes"] == "logit" else run["method"]
 
 
 def relative_gap(cost_of_flows, cost_of_least):
@@ -276,164 +296,339 @@ def relative_gap(cost_of_flows, cost_of_least):
     return 0.0 if -1e-12 < gap < 0.0 else gap
 
 
+class Problem:
+    """What an equilibrium of one mode works on: the links' delay functions, and per class c its demand (under the
+    logit the trips of each pair, `pairs`; else the demand rows, `loading`), its weight in car equivalents, its
+    coefficient k_c on time, its path-size coefficient b_c and its other costs per link: in cost units
+    (`other_cost`) and in minutes (`other`, divided by k_c), infinite on a link the class is barred from, and zero
+    there in `payable` and `payable_cost`, for the sums over flows (a barred link carries none of the class).
+    `started` is when the equilibrium started."""
+
+    def __init__(self, network, classes, graph, rows, run):
+        self.started = time.perf_counter()
+        self.network, self.graph, self.run, self.ids = network, graph, run, classes.ids
+        self.logit = run["routes"] == "logit"
+        self.system = run["objective"] == "system" and not self.logit
+        self.method = method_used(classes, rows, run)
+        links = network._links.iloc[graph.link_rows]
+        self.free_flow = costs.free_flow_min(network, graph.mode)[graph.link_rows]
+        self.capacity, self.alpha, self.beta = costs.delay_parameters(links, graph.link_ids, run["bpr_alpha"], run["bpr_beta"])
+        self.lengths = np.nan_to_num(links["length_m"].to_numpy(dtype=float))
+        self.weight, self.per_minute, self.b, self.other_cost, self.other = {}, {}, {}, {}, {}
+        self.pairs, self.ends, self.trips, self.loading = {}, {}, {}, {}
+        for c in classes.ids:
+            mine = rows[rows["class_id"] == c]
+            coefficients = classes[c]["coefficients"]
+            per_minute = coefficients[costs.TIME_COEFFICIENT[graph.mode]]
+            if len(mine) > 0 and not per_minute > 0 and not self.logit:
+                raise ValueError(f"classes: class '{c}' has the coefficient {per_minute:g} on car time; under congestion it must be above zero")
+            self.weight[c], self.per_minute[c], self.b[c] = classes[c]["car_equivalent"], per_minute, coefficients[f"{graph.mode}_ln_path_size"]
+            self.other_cost[c] = costs.other_cost(network, classes, c, graph.mode, len(mine) > 0)[graph.link_rows]
+            self.other[c] = self.other_cost[c] / (per_minute if per_minute > 0 else 1.0)
+            if self.logit:
+                self.pairs[c] = logit.class_pairs(rows, c)
+                self.ends[c] = (self.pairs[c]["origin_node"].to_numpy(), self.pairs[c]["destination_node"].to_numpy())
+                self.trips[c] = self.pairs[c]["trips_per_h"].to_numpy(dtype=float)
+            else:
+                self.loading[c] = graph.pairs(mine["origin_node"], mine["destination_node"], mine["trips_per_h"])
+        self.payable = {c: np.where(np.isfinite(other), other, 0.0) for c, other in self.other.items()}
+        self.payable_cost = {c: np.where(np.isfinite(other), other, 0.0) for c, other in self.other_cost.items()}
+
+    def real_time(self, total):
+        """The links' times at the flows `total` (in car equivalents); without congestion their free-flow times."""
+        if not self.run["congestion"]:
+            return self.free_flow
+        return costs.link_time(self.free_flow, total, self.capacity, self.alpha, self.beta)
+
+    def felt_time(self, total):
+        """The time routes are chosen on at the flows `total`: the links' own, or for the system optimum the time
+        a car adds to all."""
+        if self.system:
+            return costs.marginal_time(self.free_flow, total, self.capacity, self.alpha, self.beta)
+        return self.real_time(total)
+
+    def felt_time_slope(self, total):
+        """How fast that time rises with the flow."""
+        slope = costs.marginal_time_slope if self.system else costs.link_time_slope
+        return slope(self.free_flow, total, self.capacity, self.alpha, self.beta)
+
+    def car_equivalents(self, flows):
+        return sum(self.weight[c] * flows[c] for c in self.ids)
+
+    def cost_of(self, flows, felt):
+        return sum(float(flows[c] @ (felt + self.payable[c])) for c in self.ids)
+
+    def other_costs(self, flows):
+        return sum(float(flows[c] @ self.payable[c]) for c in self.ids)
+
+    def objective_of(self, flows):
+        """DUE: Beckmann's objective at the link flows (the total time for the system optimum), when every class
+        counts as one car."""
+        if not all(self.weight[c] == 1.0 for c in self.ids):
+            return np.nan
+        total = self.car_equivalents(flows)
+        if self.system:
+            on_links = total * costs.link_time(self.free_flow, total, self.capacity, self.alpha, self.beta)
+        else:
+            on_links = costs.time_integral(self.free_flow, total, self.capacity, self.alpha, self.beta)
+        return float(on_links.sum()) + self.other_costs(flows)
+
+    def choice(self, routes, times, c):
+        """Class c's probability of each route of `routes` and each pair's logsum at the link times `times`."""
+        return routes.probabilities(routes.sum(self.per_minute[c] * times + self.payable_cost[c]), self.run["nest_scale"], self.b[c])
+
+    def route_set(self, c, k):
+        """Class c's `k` routes of each pair at its free-flow cost (`logit.route_set`)."""
+        penalty = (self.run["link_penalty"], self.run["path_size_penalty"])
+        return logit.route_set(self.network, self.graph, self.per_minute[c] * self.free_flow + self.other_cost[c], *self.ends[c], k, self.run["threads"], penalty=penalty)
+
+
+def on_links(sets, flows):
+    """Each class's flow on the links: `flows` itself without route sets, else the sum of its routes' flows."""
+    return flows if sets is None else {c: sets[c].arc_flows(flow) for c, flow in flows.items()}
+
+
+# The parts of the loop of `equilibrium`, each chosen by the settings: where the routes come from, the point the
+# flows move towards, the gap, and the step.
+
+
+def no_routes(p, sets, felt, flows):
+    """DUE: no route sets; the loads go straight to the links."""
+    return None, 0
+
+
+def fixed_routes(p, sets, felt, flows):
+    """SUE, route-based: each pair's `max_routes` routes at the class's free-flow cost, made at the first call."""
+    return (sets if sets is not None else {c: p.route_set(c, p.run["max_routes"]) for c in p.ids}), 0
+
+
+def grown_routes(p, sets, felt, flows):
+    """SUE, link-based: each pair's cheapest route at the times `felt` joins its set when it is new. The sets
+    start from that route alone, or from the first `seed_routes` routes of the route-based set. With a finite
+    `search_gap`, a route is looked for only when the flows are settled on the present sets: their residual at
+    or under `search_gap` (or under `gap`, when it is larger). Returns the sets and the number of routes added."""
+    run = p.run
+    if sets is None and run["seed_routes"] > 0:
+        return {c: p.route_set(c, run["seed_routes"]) for c in p.ids}, 0
+    if sets is None:
+        sets = {c: logit.RouteSet(len(p.free_flow), [[] for _ in p.trips[c]], p.lengths) for c in p.ids}
+    elif np.isfinite(run["search_gap"]) and residual_of(p, sets, flows, logit_point(p, sets, felt), felt)[0] > max(run["search_gap"], run["gap"]):
+        return sets, 0
+    cheapest = {c: p.graph.paths_arcs(p.per_minute[c] * felt + p.other_cost[c], *p.ends[c], run["threads"]) for c in p.ids}
+    return sets, sum(sets[c].add(*cheapest[c]) for c in p.ids)
+
+
+def all_or_nothing_point(p, sets, felt):
+    """DUE: every demand row's trips on its pair's cheapest route at the times `felt` (one tree per origin):
+    each class's flow on the links."""
+    return {c: p.graph.load_arcs(felt + p.other[c], p.loading[c], p.run["threads"])[0] for c in p.ids}
+
+
+def logit_point(p, sets, felt):
+    """SUE: every pair's trips spread over its routes by the logit at the times `felt`: each class's route flows."""
+    return {c: p.trips[c][sets[c].pair] * p.choice(sets[c], felt, c)[0] for c in p.ids}
+
+
+def relative_gap_of(p, sets, flows, point, felt):
+    """DUE: the relative gap of the flows against the all-or-nothing flows `point`, and the numbers `watch` gets."""
+    cost_of_flows, cost_of_least = p.cost_of(flows, felt), p.cost_of(point, felt)
+    gap = relative_gap(cost_of_flows, cost_of_least)
+    return gap, {"gap": gap, "objective": p.objective_of(flows), "cost_of_flows": cost_of_flows, "cost_of_least": cost_of_least}
+
+
+def residual_of(p, sets, flows, point, felt):
+    """SUE: the residual, sum |f - point| over the routes of all classes / the trips of the pairs with a route."""
+    trips = sum(float(p.trips[c][np.bincount(sets[c].pair, minlength=len(p.trips[c])) > 0].sum()) for c in p.ids)
+    gap = sum(float(np.abs(flows[c] - point[c]).sum()) for c in p.ids) / trips if trips > 0 else 0.0
+    return gap, {"gap": gap}
+
+
+def averages_step(n, exponent):
+    """Successive averages: the step 1 / (n + 1) ** exponent (DUE: exponent 1; SUE: `step_exponent`)."""
+    return 1.0 / (n + 1) ** exponent
+
+
+def best_step(p, sets, flows, point, total):
+    """Frank and Wolfe's step (DUE): the least, on the line from the flows towards `point`, of Beckmann's
+    objective, where its slope along the move, sum m(x + s * (y - x)) * (y - x) over the links and classes, is zero
+    (`line_search`). `total`: the flows on the links in car equivalents."""
+    move = {c: point[c] - flows[c] for c in p.ids}
+    move_total, move_vehicles, move_other = p.car_equivalents(move), sum(move.values()), p.other_costs(move)
+
+    def slope(s):
+        return float(p.felt_time(total + s * move_total) @ move_vehicles) + move_other
+
+    return line_search(slope)
+
+
+def whole(p, sets, flows):
+    """The vector the conjugate products run over (`conjugate_point`, DUE): the links' flows in car equivalents.
+    None stays None."""
+    return None if flows is None else p.car_equivalents(flows)
+
+
+def curvature(p, sets, flows, total):
+    """The objective's second derivatives along `whole`: the slope t'(X) of the links' times."""
+    return p.felt_time_slope(total)
+
+
+def iterate(p, find, watch=None, sets=None, flows=None, iterations=()):
+    """The loop of every equilibrium (`equilibrium`), with its parts chosen by the settings: `find` the route sets.
+    It starts at free-flow times, or goes on from the route sets `sets`, the flows `flows` and the rows
+    `iterations` of a loop before (for at least one iteration). Returns the sets, the flows, the rows of the
+    `iterations` table, the `Mix` (DUE) and the iteration of the last growth of the sets."""
+    run, iterations = p.run, list(iterations)
+    point_of, gap_of = (logit_point, residual_of) if p.logit else (all_or_nothing_point, relative_gap_of)
+    if flows is None:
+        felt = p.felt_time(0.0)
+        sets, _ = find(p, None, felt, None)
+        flows = point_of(p, sets, felt)
+    mix = Mix(p.other, p.felt_time(0.0)) if sets is None else None
+    exponent = run["step_exponent"] if p.logit else 1.0
+    previous, before = None, None  # the points of the two iterations before, for the conjugate moves
+    last_step, counted_from, last_growth = 1.0, len(iterations), 0
+    for n in range(len(iterations) + 1, (max(run["max_iterations"], len(iterations) + 1) if run["congestion"] else 0) + 1):
+        total = p.car_equivalents(on_links(sets, flows))
+        felt = p.felt_time(total)
+        sets, added = find(p, sets, felt, flows)
+        if added:  # new routes start without flow; the objective has changed, so the next move is plain
+            flows = {c: np.concatenate([flows[c], np.zeros(sets[c].n_routes - len(flows[c]))]) for c in p.ids}
+            previous, before, last_growth = None, None, n
+            if np.isfinite(run["search_gap"]):  # successive averages count their steps again from a growth
+                counted_from = n - 1
+        y = point_of(p, sets, felt)
+        gap, numbers = gap_of(p, sets, flows, y, felt)
+        if watch is not None:
+            watch(n, flows, numbers)
+        done = stopped_by(gap, n, time.perf_counter() - p.started, run) is not None
+        step = np.nan  # the iteration that stops takes no step: its gap belongs to the flows returned
+        if not done:
+            point, shares = y, (1.0, 0.0, 0.0)
+            if p.method == "biconjugate_frank_wolfe":
+                mixed = conjugate_point(*(whole(p, sets, v) for v in (flows, y, previous, before)), last_step, curvature(p, sets, flows, total))
+                if mixed[1] > 0.0 or mixed[2] > 0.0:
+                    of_y, of_previous, of_before = shares = mixed
+                    point = {c: of_y * y[c] + of_previous * previous[c] + (of_before * before[c] if before is not None else 0.0) for c in p.ids}
+            step = averages_step(n - counted_from, exponent) if p.method == "msa" else best_step(p, sets, flows, point, total)
+            flows = {c: flows[c] + step * (point[c] - flows[c]) for c in p.ids}
+            if mix is not None:
+                mix.move(felt, step, shares)
+            previous, before = points_kept(point, point is y, previous)
+            last_step = step
+        iterations.append(
+            {"model": p.graph.mode, "iteration": n, "gap": gap, "step": step, "objective": numbers.get("objective", np.nan), "seconds": time.perf_counter() - p.started}
+        )
+        if done:
+            break
+    return sets, flows, iterations, mix, last_growth
+
+
+def trimmed(p, sets, flows, iterations, watch):
+    """Link-based SUE: each pair keeps its `max_routes` routes of most flow (`logit.trim`), and the loop goes on
+    on the sets kept, which no longer grow, until the residual is at or under `gap` again: the flows are the SUE
+    on the routes kept, the routes loaded, priced and drawn. Also returns what the record says of the sets: the
+    routes found, the pairs trimmed, the trips on the routes dropped, the iterations after the trim, and the pairs
+    whose cheapest route at the final costs costs less than every route of their set (beyond rounding)."""
+    max_routes = p.run["max_routes"]
+    found = {
+        "routes_found": int(sum(sets[c].n_routes for c in p.ids)),
+        "pairs_trimmed": int(sum((np.bincount(sets[c].pair) > max_routes).sum() for c in p.ids)),
+        "trips_on_dropped_routes_per_h": 0.0,
+        "iterations_after_trim": 0,
+    }
+    if found["pairs_trimmed"] > 0:
+        felt = p.felt_time(p.car_equivalents(on_links(sets, flows)))
+        for c in p.ids:
+            cost = sets[c].sum(p.per_minute[c] * felt + p.payable_cost[c])
+            flows[c], dropped = logit.trim(sets[c], flows[c], cost, p.trips[c], max_routes)
+            found["trips_on_dropped_routes_per_h"] += dropped
+        before = len(iterations)
+        sets, flows, iterations, _, _ = iterate(p, fixed_routes, watch, sets, flows, iterations)
+        found["iterations_after_trim"] = len(iterations) - before
+    times = p.real_time(p.car_equivalents(on_links(sets, flows)))
+    outside = 0
+    for c in p.ids:
+        cost = p.per_minute[c] * times + p.payable_cost[c]
+        lengths, arcs = p.graph.paths_arcs(p.per_minute[c] * times + p.other_cost[c], *p.ends[c], p.run["threads"])
+        least = np.bincount(np.repeat(np.arange(len(lengths)), lengths), weights=cost[arcs], minlength=len(lengths))
+        in_set = np.full(len(lengths), np.inf)
+        np.minimum.at(in_set, sets[c].pair, sets[c].sum(cost))
+        outside += int(((lengths > 0) & (in_set - least > 1e-9 * least)).sum())
+    found["pairs_cheapest_route_outside_set"] = outside
+    return sets, flows, iterations, found
+
+
 def equilibrium(network, classes, graph, rows, run, watch=None):
-    """The user equilibrium of cars (`objective = "user"`) or their system optimum (`"system"`), by successive
-    averages (`method = "msa"`), by Frank and Wolfe's method (`"frank_wolfe"`) or by its biconjugate form
-    (`"biconjugate_frank_wolfe"`, the default).
+    """The equilibrium of cars: DUE (`routes = "least_cost"`: the user equilibrium, `objective = "user"`, or the
+    system optimum, `"system"`) or SUE (`routes = "logit"`), in one loop whose parts the settings choose.
 
-    Each class c has its own flow x_c on every link. The links' times depend on the flow of all classes in car
-    equivalents, X = sum of car_equivalent_c * x_c. A class chooses its routes on its cost in minutes,
-    m_c = t(X) + (its other costs on the link) / (its coefficient on time).
+    Each class c has its own flow on every link, x_c, or under the logit on every route of its pairs' route
+    sets, f_c. The links' times depend on the flow of all classes in car equivalents, X = sum of
+    car_equivalent_c * x_c. A class chooses its routes on its cost in minutes, m_c = t(X) + (its other costs on
+    the link) / (its coefficient on time); under the logit on the cost c_r = k_c * m_r of each route r.
 
-        x = all-or-nothing at free-flow times
+        x = the point at free-flow times
         repeat for n = 1, 2, ...:
-            y = all-or-nothing at the costs of x
-            gap = (sum x * m - sum y * m) / sum x * m          sums over classes and links
+            (SUE, link-based: each pair's cheapest route at the times of x joins its set when it is new)
+            y = the point at the times of x: DUE all-or-nothing, SUE the logit's shares of each pair's trips
+            gap = DUE (sum x * m - sum y * m) / sum x * m           sums over classes and links
+                  SUE sum |f - y| / sum of the trips                 the residual, over classes and routes
             stop when gap <= `gap` or n = `max_iterations`
-            step = 1 / (n + 1)                                  successive averages
-                 = the zero of sum m(x + s * (y - x)) * (y - x) Frank and Wolfe: the best s in [0, 1]
+            step = 1 / (n + 1) ** exponent                           successive averages (`msa`); DUE exponent 1
+                 = the best s in [0, 1] on the line from x to y      Frank and Wolfe
             x = x + step * (y - x)
 
     The biconjugate method of Frank and Wolfe is the same loop with y replaced, in the last two lines, by a mix
     of y and the points the two iterations before moved towards (`conjugate_point`).
 
-    Frank and Wolfe's step is the least, on the line from x to y, of the objective that the equilibrium minimises
-    when the links' costs are symmetric: the sum over the links of the integral of t from 0 to X, plus the
-    classes' other costs (Beckmann, McGuire and Winsten 1956); sum m * (y - x) is its slope. When classes count as
-    different numbers of cars the costs are not symmetric and that slope is the slope of nothing: such a run is
-    made by successive averages, whatever `method` asks (see `method_used`).
+    Frank and Wolfe's step is the least, on the line from x to y, of the objective the equilibrium minimises when
+    the links' costs are symmetric: the sum over the links of the integral of t from 0 to X, plus the classes'
+    other costs (Beckmann, McGuire and Winsten 1956); sum m * (y - x) is its slope. When classes count as different
+    numbers of cars the costs are not symmetric and that slope is the slope of nothing: such a run is made by
+    successive averages, whatever `method` asks (see `method_used`). The SUE moves by successive averages.
 
     For the system optimum, t is replaced in the costs, in the gap and in the objective by the time a vehicle
     adds to all, t(X) + X * t'(X); the objective is then the total time sum X * t(X) plus the other costs, each
     class weighted by its car equivalent. The times returned are the real ones.
 
-    Returns the flow of each class on the mode's links (in the order of `graph.link_rows`), the links' real times
-    at those flows, the rows of the `iterations` table (the `objective` is given when every class counts as
-    one car) and the `Mix`: the weight of each load in the flows and the times it was made at, from which a
-    pair's routes are found again (`openmobinet.loads`). `watch(n, x, numbers)` is called at every iteration
-    with the flows and a dict of `gap`, `objective`, `cost_of_flows` (sum x * m) and `cost_of_least` (sum y * m).
+    The SUE's route sets (`route_set`): route-based, each pair's `max_routes` routes made once at free-flow cost;
+    link-based, sets that grow by each pair's cheapest route (`grown_routes`) and are trimmed to `max_routes`
+    routes at the end (`trimmed`). Without congestion the loop returns the point at free-flow times.
+
+    Returns a namespace: `flows` (each class's flow on the mode's links, in the order of `graph.link_rows`),
+    `times` (the links' real times at those flows), `iterations` (the rows of the `iterations` table, whose
+    `objective` is Beckmann's under DUE when every class counts as one car), `mix` (DUE: the weight of each load in
+    the flows and the times it was made at, from which a pair's routes are found again, `openmobinet.loads`),
+    `routes` (SUE: per class its route set, its pairs, its route flows and probabilities and each pair's logsum)
+    and `grown` (link-based SUE: what the record says of its sets). `watch(n, x, numbers)` is called at every
+    iteration with the flows and a dict of `gap` and, under DUE, `objective`, `cost_of_flows` (sum x * m) and
+    `cost_of_least` (sum y * m).
     """
-    started = time.perf_counter()
-    system = run["objective"] == "system"
-    method = method_used(classes, rows, run)
-    links = network._links.iloc[graph.link_rows]
-    free_flow = costs.free_flow_min(network, graph.mode)[graph.link_rows]
-    capacity, alpha, beta = costs.delay_parameters(links, graph.link_ids, run["bpr_alpha"], run["bpr_beta"])
-
-    weight, other, pairs = {}, {}, {}
-    for c in classes.ids:
-        mine = rows[rows["class_id"] == c]
-        per_minute = classes[c]["coefficients"][costs.TIME_COEFFICIENT[graph.mode]]
-        if len(mine) > 0 and not per_minute > 0:
-            raise ValueError(f"classes: class '{c}' has the coefficient {per_minute:g} on car time; under congestion it must be above zero")
-        weight[c] = classes[c]["car_equivalent"]
-        # The class's other costs in minutes: zero where it has none, infinite on a link it is barred from.
-        other[c] = costs.other_cost(network, classes, c, graph.mode, len(mine) > 0)[graph.link_rows] / (per_minute if per_minute > 0 else 1.0)
-        pairs[c] = graph.pairs(mine["origin_node"], mine["destination_node"], mine["trips_per_h"])
-    # A barred link carries none of the class, so its infinite cost counts for nothing in a sum over flows.
-    payable = {c: np.where(np.isfinite(other[c]), other[c], 0.0) for c in classes.ids}
-
-    def felt_time(total):
-        """The time routes are chosen on at the links' flows `total` (in car equivalents): the link's own time,
-        or for the system optimum the time added to all."""
-        if system:
-            return costs.marginal_time(free_flow, total, capacity, alpha, beta)
-        return costs.link_time(free_flow, total, capacity, alpha, beta)
-
-    def felt_time_slope(total):
-        """How fast that time rises with the flow."""
-        if system:
-            return costs.marginal_time_slope(free_flow, total, capacity, alpha, beta)
-        return costs.link_time_slope(free_flow, total, capacity, alpha, beta)
-
-    def load(felt):
-        return {c: graph.load_arcs(felt + other[c], pairs[c], run["threads"])[0] for c in classes.ids}
-
-    def car_equivalents(flows):
-        return sum(weight[c] * flows[c] for c in classes.ids)
-
-    def cost_of(flows, felt):
-        return sum(float(flows[c] @ (felt + payable[c])) for c in classes.ids)
-
-    def other_costs(flows):
-        return sum(float(flows[c] @ payable[c]) for c in classes.ids)
-
-    one_car_each = all(weight[c] == 1.0 for c in classes.ids)
-
-    def objective_of(flows):
-        if not one_car_each:
-            return np.nan
-        total = car_equivalents(flows)
-        if system:
-            on_links = total * costs.link_time(free_flow, total, capacity, alpha, beta)
-        else:
-            on_links = costs.time_integral(free_flow, total, capacity, alpha, beta)
-        return float(on_links.sum()) + other_costs(flows)
-
-    x = load(felt_time(0.0))
-    mix = Mix(other, felt_time(0.0))
-    iterations = []
-    previous, before, last_step = None, None, 1.0  # the points of the two iterations before, for the conjugate moves
-    for n in range(1, run["max_iterations"] + 1):
-        total = car_equivalents(x)
-        felt = felt_time(total)
-        y = load(felt)
-        cost_of_flows, cost_of_least = cost_of(x, felt), cost_of(y, felt)
-        gap = relative_gap(cost_of_flows, cost_of_least)
-        objective = objective_of(x)
-        if watch is not None:
-            watch(n, x, {"gap": gap, "objective": objective, "cost_of_flows": cost_of_flows, "cost_of_least": cost_of_least})
-        done = stopped_by(gap, n, time.perf_counter() - started, run) is not None
-        step = np.nan  # the iteration that stops takes no step: its gap belongs to the flows returned
-        if not done:
-            towards, shares = y, (1.0, 0.0, 0.0)
-            if method == "biconjugate_frank_wolfe":
-                of_y, of_previous, of_before = conjugate_point(
-                    total,
-                    car_equivalents(y),
-                    None if previous is None else car_equivalents(previous),
-                    None if before is None else car_equivalents(before),
-                    last_step,
-                    felt_time_slope(total),
-                )
-                if of_previous > 0.0 or of_before > 0.0:
-                    towards = {c: of_y * y[c] + of_previous * previous[c] + (of_before * before[c] if before is not None else 0.0) for c in classes.ids}
-                    shares = (of_y, of_previous, of_before)
-
-            def best_step(point):
-                """The move from x towards `point`, and Frank and Wolfe's step on it."""
-                move = {c: point[c] - x[c] for c in classes.ids}
-                move_total, move_vehicles, move_other = car_equivalents(move), sum(move.values()), other_costs(move)
-
-                def slope(s):  # sum m(x + s * (y - x)) * (y - x): the slope of the objective along the move
-                    return float(felt_time(total + s * move_total) @ move_vehicles) + move_other
-
-                return move, line_search(slope)
-
-            if method == "msa":
-                move, step = {c: y[c] - x[c] for c in classes.ids}, 1.0 / (n + 1)
-            else:
-                move, step = best_step(towards)
-            x = {c: x[c] + step * move[c] for c in classes.ids}
-            mix.move(felt, step, shares)
-            previous, before = points_kept(towards, towards is y, previous)
-            last_step = step
-        iterations.append(
-            {"model": graph.mode, "iteration": n, "gap": gap, "step": step, "objective": objective, "seconds": time.perf_counter() - started}
-        )
-        if done:
-            break
-    return x, costs.link_time(free_flow, car_equivalents(x), capacity, alpha, beta), iterations, mix
+    p = Problem(network, classes, graph, rows, run)
+    find = (grown_routes if run["route_set"] == "grown" else fixed_routes) if p.logit else no_routes
+    sets, flows, iterations, mix, last_growth = iterate(p, find, watch)
+    grown = None
+    if find is grown_routes:
+        sets, flows, iterations, grown = trimmed(p, sets, flows, iterations, watch)
+        grown["last_growth"] = last_growth
+    on = on_links(sets, flows)
+    times = p.real_time(p.car_equivalents(on))
+    routes = None
+    if sets is not None:
+        routes = {c: dict(zip(("set", "pairs", "flow", "probability", "logsum"), (sets[c], p.pairs[c], flows[c], *p.choice(sets[c], times, c)))) for c in p.ids}
+    return SimpleNamespace(flows=on, times=times, iterations=iterations, mix=mix, routes=routes, grown=grown)
 
 
 def assign(network, demand, classes=None, mode="car", **settings):
     """Assign the demand of one mode: every demand row naming `mode` travels by it.
 
     Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
-    `max_iterations`, `gap`, `nest_scale`, `max_routes`, `step_exponent`, `threads`. With least-cost routes and
-    without congestion this is the all-or-nothing assignment at free-flow times; with congestion (cars) the user
-    equilibrium, or the system optimum. With logit routes the trips of a pair spread over its route set: one
-    loading without congestion, the stochastic user equilibrium with it. Returns a `Result` with the tables
+    `max_iterations`, `gap`, `nest_scale`, `max_routes`, `step_exponent`, `route_set`, `search_gap`,
+    `seed_routes`, `threads`. With least-cost routes and without congestion this is the all-or-nothing assignment
+    at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
+    With logit routes the trips of a pair spread over its route set: one loading without congestion, the
+    stochastic user equilibrium (SUE) with it, route-based or link-based (`route_set`; the record of a
+    link-based SUE says, under `route_sets`, how its sets grew and were trimmed). Returns a `Result` with the tables
     `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
     demand and class: the cost, time and length of its least-cost route at the final times; under logit routes
     the logsum and the expected time and length over its routes), `routes` (under logit routes: every route with
@@ -450,18 +645,17 @@ def assign(network, demand, classes=None, mode="car", **settings):
     graph = mode_graph(network, mode)
     rows, lost, intrazonal_trips = demand_rows(demand, classes, mode, graph, counts)
     free_flow = costs.free_flow_min(network, mode)
-    time_min, iterations, routes, skims, mix = free_flow, None, None, None, None
-    if run["routes"] == "logit":
-        chosen, arc_times, iterations = logit.logit_assignment(network, classes, graph, rows, run)
-        flows = {c: graph.per_link(one["set"].arc_flows(one["flow"])) for c, one in chosen.items()}
-        time_min = graph.per_link(arc_times, fill=np.nan)
-        routes = logit.routes_table(network, classes, graph, chosen, arc_times)
-        skims = logit.skims_table(network, classes, graph, chosen, arc_times)
-    elif run["congestion"]:
-        run["method"] = method_used(classes, rows, run)  # the record holds the method the run used
-        arc_flows, arc_times, iterations, mix = equilibrium(network, classes, graph, rows, run)
-        flows = {class_id: graph.per_link(flow) for class_id, flow in arc_flows.items()}
-        time_min = graph.per_link(arc_times, fill=np.nan)
+    time_min, iterations, routes, skims, mix, grown = free_flow, None, None, None, None, None
+    if run["routes"] == "logit" or run["congestion"]:
+        if run["congestion"]:
+            run["method"] = method_used(classes, rows, run)  # the record holds the method the run used
+        solved = equilibrium(network, classes, graph, rows, run)
+        flows = {class_id: graph.per_link(flow) for class_id, flow in solved.flows.items()}
+        time_min = graph.per_link(solved.times, fill=np.nan)
+        iterations, mix, grown = solved.iterations, solved.mix, solved.grown
+        if solved.routes is not None:
+            routes = logit.routes_table(network, classes, graph, solved.routes, solved.times)
+            skims = logit.skims_table(network, classes, graph, solved.routes, solved.times)
     stop = None
     if iterations:  # the last iteration's own seconds say what stopped it
         stop = stopped_by(iterations[-1]["gap"], iterations[-1]["iteration"], np.inf, run)
@@ -493,6 +687,8 @@ def assign(network, demand, classes=None, mode="car", **settings):
     if run["congestion"]:
         found["gap"] = float(iterations["gap"].iloc[-1])
         found["stopped_by"] = stop
+    if grown is not None:
+        found["route_sets"] = grown
     if skims is None:
         skims = skims_of_rows(network, classes, mode, time_min, rows, run["threads"])
     result = Result(

@@ -10,43 +10,84 @@ c_r the route's cost at the current link times, mu the `nest_scale` (1 / mu is o
 route's path size by length (Ben-Akiva and Bierlaire 1999) and b the class's coefficient `<mode>_ln_path_size`:
 -1 gives the path-size logit, in which routes that share links count for less; 0 the plain logit.
 
-Without congestion that is one loading. With congestion (cars) the route flows move step by step towards their
-target, by 1 / (n + 1) to the power `step_exponent` (0.75 by default; 1 is successive averages), to the
-stochastic user equilibrium, in which no traveller can lower the cost they perceive.
+Without congestion that is one loading. With congestion (cars) it is the stochastic user equilibrium (SUE), in
+which no traveller can lower the cost they perceive, found by the loop of `assign.equilibrium`: on these route sets,
+made once at free-flow cost (route-based), or on sets that grow by each pair's cheapest route at the costs of each
+iteration (link-based; `RouteSet.add`, `trim`).
 """
-
-import time
 
 import numpy as np
 import pandas as pd
 
 from openmobinet import _core, costs
 from openmobinet.classes import Classes
-from openmobinet.graph import _indices, _values, mode_graph, stopped_by, thread_count
+from openmobinet.graph import _indices, _values, mode_graph, thread_count
 
 
 class RouteSet:
     """The routes of a list of pairs, on the links of one mode (numbered as the mode's graph numbers them).
 
-    `first[i]` to `first[i + 1]` are the routes of pair i, cheapest first at free-flow cost; `pair` gives each
-    route's pair and `number` its rank in the pair (0 the cheapest). `length_m` and `path_size` are per route.
+    `pair` gives each route's pair and `number` its rank in the pair: in a set made at once (`route_set`) 0 is the
+    cheapest at free-flow cost; in a set that grows (`add`) the routes are numbered in the order they were found.
+    `length_m` and `path_size` are per route, by each link's length `arc_length`.
     """
 
     def __init__(self, n_arcs, routes_of_pairs, arc_length):
-        counts = np.array([len(routes) for routes in routes_of_pairs], dtype=int)
         flat = [arcs for routes in routes_of_pairs for arcs in routes]
-        self.n_arcs = n_arcs
-        self.n_pairs = len(routes_of_pairs)
-        self.n_routes = len(flat)
-        self.first = np.concatenate([[0], np.cumsum(counts)])
-        self.pair = np.repeat(np.arange(self.n_pairs), counts)
-        self.number = np.arange(self.n_routes) - self.first[self.pair]
+        self.n_arcs, self.n_pairs, self.arc_length = n_arcs, len(routes_of_pairs), arc_length
+        self.pair = np.repeat(np.arange(self.n_pairs), [len(routes) for routes in routes_of_pairs])
         # One entry per link of a route: the link, and the route it belongs to.
         self.arcs = np.concatenate(flat).astype(int) if flat else np.empty(0, dtype=int)
-        self.route = np.repeat(np.arange(self.n_routes), [len(arcs) for arcs in flat])
-        self.first_entry = np.concatenate([[0], np.cumsum([len(arcs) for arcs in flat])]).astype(int)
-        self.length_m = self.sum(arc_length)
-        self.path_size = self._path_sizes(arc_length)
+        self.route = np.repeat(np.arange(len(flat)), [len(arcs) for arcs in flat])
+        self._known = None
+        self._measure()
+
+    def _measure(self):
+        """What follows from the routes: their count, where each one's links start, its rank in its pair, its
+        length and its path size."""
+        self.n_routes = len(self.pair)
+        self.first_entry = np.concatenate([[0], np.cumsum(np.bincount(self.route, minlength=self.n_routes))]).astype(int)
+        self.number = place_in_group(self.pair, np.argsort(self.pair, kind="stable"))
+        self.length_m = self.sum(self.arc_length)
+        self.path_size = self._path_sizes(self.arc_length)
+
+    def add(self, lengths, arcs):
+        """Add to each pair the route given for it when the route has a link and the pair does not have it yet:
+        one route per pair, in the pairs' order, its links laid end to end in `arcs`, `lengths[i]` of them for
+        pair i (as `graph.paths_arcs` gives them). The new routes come after the others, so a route keeps its
+        place and a vector over the routes grows by zeros at its end; the path sizes are taken again over each
+        pair's whole set. Returns the number of routes added."""
+        marks = self._marks(np.arange(self.n_pairs), lengths, arcs)
+        if self._known is None:
+            self._known = set(self._marks(self.pair, np.diff(self.first_entry), self.arcs))
+        new = np.array([i for i, mark in enumerate(marks) if lengths[i] > 0 and mark not in self._known], dtype=int)
+        if len(new) == 0:
+            return 0
+        self._known.update(marks[i] for i in new)
+        taken = np.zeros(self.n_pairs, dtype=bool)
+        taken[new] = True
+        self.arcs = np.concatenate([self.arcs, arcs[taken[np.repeat(np.arange(self.n_pairs), lengths)]]])
+        self.route = np.concatenate([self.route, self.n_routes + np.repeat(np.arange(len(new)), lengths[new])])
+        self.pair = np.concatenate([self.pair, new])
+        self._measure()
+        return len(new)
+
+    def keep(self, kept):
+        """Keep only the routes `kept` (a boolean per route), in their order; the path sizes are taken again."""
+        entries = kept[self.route]
+        self.arcs, self.route = self.arcs[entries], (np.cumsum(kept) - 1)[self.route[entries]]
+        self.pair, self._known = self.pair[kept], None
+        self._measure()
+
+    def _marks(self, pairs, lengths, arcs):
+        """Each route's mark: its pair and the sums over its links of two random 64-bit numbers per link, as
+        `openmobinet.loads` marks routes. Two routes of a pair with the same mark are, all but certainly, one."""
+        from openmobinet.loads import SEED, _summed  # here: that module imports this one
+
+        numbers = np.random.default_rng(SEED).integers(0, np.iinfo(np.uint64).max, size=(2, self.n_arcs), dtype=np.uint64, endpoint=True)
+        ends = np.cumsum(lengths)
+        sums = [_summed(one, arcs, ends - lengths, ends).tolist() for one in numbers]
+        return list(zip(np.asarray(pairs).tolist(), *sums))
 
     def sum(self, arc_values):
         """The sum of a link value along each route."""
@@ -60,7 +101,7 @@ class RouteSet:
         """The expected value of a route's value over the routes of each pair, each route weighted by its
         probability; missing for a pair without a route."""
         summed = np.bincount(self.pair, weights=probability * route_values, minlength=self.n_pairs)
-        return np.where(np.diff(self.first) > 0, summed, np.nan)
+        return np.where(np.bincount(self.pair, minlength=self.n_pairs) > 0, summed, np.nan)
 
     def links_of(self, route):
         """The links of one route, in order."""
@@ -151,83 +192,26 @@ def class_pairs(rows, class_id):
     return pairs.reset_index()
 
 
-def logit_assignment(network, classes, graph, rows, run, watch=None):
-    """The logit loading of one mode on route sets, and with `congestion` the stochastic user equilibrium.
+def place_in_group(group, order):
+    """Each item's place in its group (0 the first) when the items are taken in `order`, which takes the groups
+    one after the other in rising order."""
+    ordered = group[order]
+    place = np.empty(len(group), dtype=int)
+    place[order] = np.arange(len(group)) - np.searchsorted(ordered, ordered)
+    return place
 
-    Per class c: its route sets at its free-flow costs, and the flow f_r on each route.
 
-        f = demand * P at free-flow times                           one logit loading; without congestion: done
-        repeat for n = 1, 2, ...:
-            times = the delay function at the links' flows          all classes, in car equivalents
-            target = demand * P at the routes' costs at those times
-            residual = sum |f - target| / sum demand                 over the routes of all classes
-            stop when residual <= `gap` or n = `max_iterations`
-            f = f + (target - f) / (n + 1) ** `step_exponent`       successive averages at an exponent of 1
-
-    Returns per class its route set, its pairs (a table: zones, nodes, trips), its route flows, probabilities
-    and each pair's logsum; the links' times; the rows of the `iterations` table. `watch(n, flows, numbers)` is called at every iteration with the route flows per class
-    and a dict holding the `gap` (the residual).
-    """
-    started = time.perf_counter()
-    mode = graph.mode
-    links = network._links.iloc[graph.link_rows]
-    free_flow = costs.free_flow_min(network, mode)[graph.link_rows]
-    capacity, alpha, beta = costs.delay_parameters(links, graph.link_ids, run["bpr_alpha"], run["bpr_beta"])
-
-    sets, pairs, demand, per_minute, other, weight, path_size_coefficient = {}, {}, {}, {}, {}, {}, {}
-    for c in classes.ids:
-        coefficients = classes[c]["coefficients"]
-        per_minute[c] = coefficients[costs.TIME_COEFFICIENT[mode]]
-        pairs[c] = class_pairs(rows, c)
-        other[c] = costs.other_cost(network, classes, c, mode, len(pairs[c]) > 0)[graph.link_rows]  # infinite on a barred link
-        weight[c] = classes[c]["car_equivalent"]
-        path_size_coefficient[c] = coefficients[f"{mode}_ln_path_size"]
-        sets[c] = route_set(
-            network, graph, per_minute[c] * free_flow + other[c], pairs[c]["origin_node"], pairs[c]["destination_node"], run["max_routes"], run["threads"],
-            penalty=(run["link_penalty"], run["path_size_penalty"]),
-        )
-        demand[c] = pairs[c]["trips_per_h"].to_numpy(dtype=float)[sets[c].pair]  # each route's pair's trips
-
-    def choose(times):
-        """Each class's route probabilities and logsums at the link times."""
-        chosen = {}
-        for c in classes.ids:
-            route_cost = sets[c].sum(per_minute[c] * times + np.where(np.isfinite(other[c]), other[c], 0.0))
-            chosen[c] = sets[c].probabilities(route_cost, run["nest_scale"], path_size_coefficient[c])
-        return chosen
-
-    def link_times(flows):
-        if not run["congestion"]:
-            return free_flow
-        car_equivalents = sum(weight[c] * sets[c].arc_flows(flows[c]) for c in classes.ids)
-        return costs.link_time(free_flow, car_equivalents, capacity, alpha, beta)
-
-    chosen = choose(free_flow)
-    flows = {c: demand[c] * chosen[c][0] for c in classes.ids}
-    iterations = []
-    if run["congestion"]:
-        all_trips = sum(float(demand[c][sets[c].number == 0].sum()) for c in classes.ids)
-        for n in range(1, run["max_iterations"] + 1):
-            chosen = choose(link_times(flows))
-            target = {c: demand[c] * chosen[c][0] for c in classes.ids}
-            residual = sum(float(np.abs(flows[c] - target[c]).sum()) for c in classes.ids) / all_trips if all_trips > 0 else 0.0
-            if watch is not None:
-                watch(n, flows, {"gap": residual})
-            done = stopped_by(residual, n, time.perf_counter() - started, run) is not None
-            step = np.nan
-            if not done:
-                step = 1.0 / (n + 1) ** run["step_exponent"]
-                flows = {c: flows[c] + step * (target[c] - flows[c]) for c in classes.ids}
-            iterations.append({"model": mode, "iteration": n, "gap": residual, "step": step, "objective": np.nan, "seconds": time.perf_counter() - started})
-            if done:
-                break
-    times = link_times(flows)
-    chosen = choose(times)
-    found = {
-        c: {"set": sets[c], "pairs": pairs[c], "flow": flows[c], "probability": chosen[c][0], "logsum": chosen[c][1]}
-        for c in classes.ids
-    }
-    return found, times, iterations
+def trim(routes, flow, cost, trips, max_routes):
+    """At most `max_routes` routes for each pair of a set that grew: its routes of most flow `flow` (of equal flow
+    the cheaper by `cost`, then the one found first), over which the pair's trips `trips` are restated in
+    proportion to their flows. The set keeps only those routes, their path sizes taken again among them. Returns
+    their flows and the flow of the routes dropped."""
+    kept = place_in_group(routes.pair, np.lexsort((routes.number, cost, -flow, routes.pair))) < max_routes
+    on_kept = np.bincount(routes.pair[kept], weights=flow[kept], minlength=routes.n_pairs)
+    restated = flow[kept] * (trips / np.where(on_kept > 0, on_kept, 1.0))[routes.pair[kept]]
+    dropped = float(flow[~kept].sum())
+    routes.keep(kept)
+    return restated, dropped
 
 
 def routes_table(network, classes, graph, found, times):
