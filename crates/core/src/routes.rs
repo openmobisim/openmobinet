@@ -16,25 +16,18 @@
 //! As for the trees: an arc of infinite cost does not exist for the call, and no route passes
 //! through a node closed to through routes.
 //!
-//! A second search, `distinct_routes`, is for graphs in which one place is several nodes (a
-//! transit stop with its platforms and its lines' calls): each arc may name a group that it
-//! reaches, and a route reaches no group twice. That rule cannot be put on Yen's deviations, so
-//! the routes are found by growing ways from the origin, cheapest bound first (cost so far + the
-//! backward tree's cost on to the destination), never by an arc whose group the way has reached:
-//! the ways that arrive come out cheapest first. Of the ways that stand at one node having
-//! reached the same groups, only the k cheapest grow on: what such ways can still do is the same,
-//! so the others cannot be part of the k cheapest routes. (For that the graph must be such that
-//! the nodes a way has passed matter only through the groups it has reached, as in a graph of
-//! stops; a node is still never passed twice.)
-//!
-//! The sets of groups can multiply the ways where groups are joined in many ways, most of all
-//! when the cheap way on to the destination leads through a group already reached. A pair whose
-//! search makes more ways than a search by node alone could is therefore searched again with a
-//! backward tree per group reached: the cost to go without that group's arcs. A way that cannot
-//! arrive is then not made, nor one that must cost more than the k-th route. The routes are the
-//! same; see `Pair::bounded`. What stays without a bound: a pair with very many ways that are no
-//! dearer than its k-th route by any one group's tree, or with fewer than k routes where every
-//! way can still arrive by any one group's tree.
+//! With a `Penalty`, the routes after a pair's first are made to differ. The next route is the
+//! cheapest at raised costs that is not one of the routes found: every arc that n of the routes
+//! found take costs `link` times n times its cost more, and `path_size` times its share of the
+//! first route's length times n / (n + 1) more. (For a route as long as the first, the second
+//! raise adds up to `path_size` times one minus the route's path size among the routes found and
+//! itself; a first route of length 0 gives no such raise.) It is found by Yen's method on the
+//! raised costs. With a penalty that is not small that method seldom goes past its first search,
+//! because the routes found then cost clearly more than the others; with a very small one it must
+//! step past them, and the search can take longer than without a penalty. The backward tree of the plain costs
+//! bounds the raised cost to go from below, so every search stays exact. The routes come back
+//! cheapest first at their plain costs, ties by the smaller sequence of arcs. Without a penalty
+//! (both 0) they are Yen's.
 
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -66,6 +59,9 @@ struct Search {
     arc: Vec<u32>,
     barred_node: Vec<bool>,
     heap: BinaryHeap<Label>,
+    /// The raised costs of a search with a penalty (made at its first pair, then kept plain
+    /// between pairs).
+    raised: Vec<f64>,
 }
 
 impl Search {
@@ -78,6 +74,7 @@ impl Search {
             arc: vec![0; n_nodes],
             barred_node: vec![false; n_nodes],
             heap: BinaryHeap::new(),
+            raised: Vec::new(),
         }
     }
 
@@ -172,12 +169,13 @@ impl PartialEq for Candidate {
 impl Eq for Candidate {}
 
 /// The cost of a route: its arcs' costs added from the origin on.
-fn route_cost(cost: &[f64], arcs: &[u32]) -> f64 {
+pub(crate) fn route_cost(cost: &[f64], arcs: &[u32]) -> f64 {
     arcs.iter().map(|&arc| cost[arc as usize]).sum()
 }
 
-/// The at most `k` cheapest loopless routes from `origin` to `destination`, cheapest first, with
-/// their costs.
+/// The at most `k` cheapest loopless routes from `origin` to `destination` that are not in `skip`,
+/// cheapest first, with their costs.
+#[allow(clippy::too_many_arguments)]
 fn k_routes(
     graph: &Graph,
     cost: &[f64],
@@ -185,6 +183,7 @@ fn k_routes(
     origin: u32,
     destination: u32,
     k: usize,
+    skip: &HashSet<Vec<u32>>,
     search: &mut Search,
 ) -> Vec<(f64, Vec<u32>)> {
     let mut found: Vec<Candidate> = Vec::new();
@@ -196,8 +195,9 @@ fn k_routes(
     };
     let mut known: HashSet<Vec<u32>> = HashSet::from([first.clone()]);
     let mut waiting: BinaryHeap<Candidate> = BinaryHeap::new();
+    let mut new = usize::from(!skip.contains(&first));
     found.push(Candidate { cost: route_cost(cost, &first), arcs: first, shared: 0 });
-    while found.len() < k {
+    while new < k {
         let last = &found[found.len() - 1];
         // The root grows arc by arc; its nodes but the spur node are barred from the search.
         for node in last.arcs[..last.shared].iter().map(|&arc| graph.from(arc)) {
@@ -226,267 +226,119 @@ fn k_routes(
             search.barred_node[node as usize] = false;
         }
         match waiting.pop() {
-            Some(next) => found.push(next),
+            Some(next) => {
+                new += usize::from(!skip.contains(&next.arcs));
+                found.push(next);
+            }
             None => break,
         }
     }
+    found.retain(|route| !skip.contains(&route.arcs));
     found.sort_by(|a, b| b.cmp(a)); // cheapest first, ties by the smaller sequence of arcs
     found.into_iter().map(|route| (route.cost, route.arcs)).collect()
 }
 
-/// An arc that reaches no group.
-pub const NO_GROUP: u32 = u32::MAX;
-
-/// No way before (the origin's way), or no arc (the arc the origin's way came by).
-const NONE: u32 = u32::MAX;
-
-/// A way from the origin that may still grow: the node it stands at, its cost so far, the arc it
-/// came by and the way it grew from (its index among the ways; `NONE` for the origin's way).
-struct Way {
-    node: u32,
-    cost: f64,
-    arc: u32,
-    before: u32,
+/// How the routes after a pair's first are made to differ (see the module's text). With both
+/// numbers 0 the routes are the k cheapest.
+#[derive(Debug, Clone, Copy)]
+pub struct Penalty<'a> {
+    /// For each route found that takes an arc, the arc costs this share of its cost more.
+    pub link: f64,
+    /// The cost added to a route as long as the first that the routes found cover entirely, less
+    /// as they cover less of it.
+    pub path_size: f64,
+    /// The length of every arc: read only with a path-size penalty.
+    pub length: &'a [f64],
 }
 
-/// A way waiting to grow: the least a route through it can cost, and its index.
-struct Waiting {
-    bound: f64,
-    way: u32,
-}
+impl Penalty<'_> {
+    /// No penalty: the k cheapest routes.
+    pub const NONE: Penalty<'static> = Penalty { link: 0.0, path_size: 0.0, length: &[] };
 
-impl Ord for Waiting {
-    /// The least bound, then the way made first, is the greatest: the heap pops it.
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        other.bound.total_cmp(&self.bound).then_with(|| other.way.cmp(&self.way))
-    }
-}
-
-impl PartialOrd for Waiting {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for Waiting {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == std::cmp::Ordering::Equal
-    }
-}
-
-impl Eq for Waiting {}
-
-/// How far above the cost of the k-th route a way's least cost may lie before the way is left
-/// out: far more than the rounding of a sum of costs, far less than any difference between routes.
-const ROUNDING: f64 = 1e-9;
-
-/// For one destination, the least cost from every node on to it without the arcs that reach one
-/// group: what a way that has reached the group must at least still pay, and infinite where such
-/// a way cannot arrive at all. One backward tree per group, grown when first asked for and kept
-/// for the destination's other pairs.
-struct Without {
-    destination: u32,
-    to_go: HashMap<u32, Vec<f64>>,
-    tree: Option<Tree>,
-    cost: Vec<f64>,
-}
-
-impl Without {
-    fn new() -> Self {
-        Self { destination: NONE, to_go: HashMap::new(), tree: None, cost: Vec::new() }
+    fn is_none(&self) -> bool {
+        self.link == 0.0 && self.path_size == 0.0
     }
 
-    /// The least a way must still pay from `node` when it has reached `groups` and `group`: the
-    /// greatest of `plain`, the cost to go by any arc, and the costs to go without each of those
-    /// groups alone.
-    fn least(&mut self, pair: &Pair, plain: f64, node: u32, groups: &[u32], group: u32) -> f64 {
-        if self.destination != pair.destination {
-            self.to_go.clear();
-            self.destination = pair.destination;
+    fn check(&self, graph: &Graph) -> Result<()> {
+        for (name, value) in [("link", self.link), ("path_size", self.path_size)] {
+            if !(value.is_finite() && value >= 0.0) {
+                return Err(Error::new(format!("the {name} penalty is {value}; it is 0 or more")));
+            }
         }
-        if group != NO_GROUP && !self.to_go.contains_key(&group) {
-            self.cost.clear();
-            let costs = pair.cost.iter().zip(pair.arc_group);
-            self.cost
-                .extend(costs.map(|(&cost, &its)| if its == group { f64::INFINITY } else { cost }));
-            let tree = self.tree.get_or_insert_with(|| Tree::new(pair.graph.n_nodes()));
-            tree.grow(pair.graph, &self.cost, pair.destination, Direction::Backward);
-            self.to_go.insert(group, tree.cost.clone());
+        if self.path_size > 0.0 {
+            if self.length.len() != graph.n_arcs() {
+                return Err(Error::new(format!(
+                    "length has {} values for {} arcs",
+                    self.length.len(),
+                    graph.n_arcs()
+                )));
+            }
+            if let Some(arc) = self.length.iter().position(|&l| !(l.is_finite() && l >= 0.0)) {
+                return Err(Error::new(format!("the length of arc {arc} is not 0 or more")));
+            }
         }
-        let without = |group| self.to_go.get(group).map_or(plain, |tree| tree[node as usize]);
-        groups.iter().chain(&[group]).map(without).fold(plain, f64::max)
+        Ok(())
     }
 }
 
-/// One pair to search, with the graph, the arcs' costs and groups, and the backward tree's cost
-/// from every node to the destination.
-struct Pair<'a> {
-    graph: &'a Graph,
-    cost: &'a [f64],
-    arc_group: &'a [u32],
-    to_go: &'a [f64],
+/// At most `k` routes from `origin` to `destination` that differ by `penalty`: the cheapest first,
+/// then each the cheapest at the costs the routes found raise (the module's text); cheapest first
+/// at their plain costs.
+#[allow(clippy::too_many_arguments)]
+fn penalised_routes(
+    graph: &Graph,
+    cost: &[f64],
+    to_go: &[f64],
     origin: u32,
     destination: u32,
     k: usize,
-}
-
-impl Pair<'_> {
-    /// The at most `k` cheapest routes of the pair that pass no node twice and reach no group
-    /// twice, cheapest first, with their costs.
-    ///
-    /// First the plain search. Were the ways counted by their node alone, at most `k` would grow
-    /// from each node and the search could make no more than `k` ways for every arc of the graph.
-    /// A search that has made more is one whose ways multiply with the sets of groups they have
-    /// reached (lines that cross in many ways, or a pair without a route by the rule): it is given
-    /// up and the pair is searched with bounds by group instead (`bounded`), to the same routes.
-    fn routes(&self, without: &mut Without) -> Vec<(f64, Vec<u32>)> {
-        if self.origin == self.destination
-            || self.k == 0
-            || self.to_go[self.origin as usize].is_infinite()
-        {
-            return Vec::new();
+    penalty: &Penalty,
+    search: &mut Search,
+) -> Vec<(f64, Vec<u32>)> {
+    let mut found: HashSet<Vec<u32>> = HashSet::new();
+    let mut routes: Vec<Vec<u32>> =
+        k_routes(graph, cost, to_go, origin, destination, 1, &found, search)
+            .into_iter()
+            .map(|(_, arcs)| arcs)
+            .collect();
+    if search.raised.len() != cost.len() {
+        search.raised = cost.to_vec();
+    }
+    let first_length: f64 = match (penalty.path_size > 0.0, routes.first()) {
+        (true, Some(first)) => first.iter().map(|&arc| penalty.length[arc as usize]).sum(),
+        _ => 0.0,
+    };
+    // How many of the routes found take each arc.
+    let mut taken: HashMap<u32, u32> = HashMap::new();
+    while !routes.is_empty() && routes.len() < k {
+        let last = &routes[routes.len() - 1];
+        for &arc in last {
+            let times = taken.entry(arc).or_insert(0);
+            *times += 1;
+            let n = f64::from(*times);
+            let a = arc as usize;
+            let mut raised = cost[a] * (1.0 + penalty.link * n);
+            if first_length > 0.0 {
+                raised += penalty.path_size * penalty.length[a] / first_length * n / (n + 1.0);
+            }
+            search.raised[a] = raised;
         }
-        match self.search(None, false, f64::INFINITY, self.most()) {
-            Some(found) => found,
-            None => self.bounded(without),
+        found.insert(last.clone());
+        let raised = std::mem::take(&mut search.raised);
+        let next = k_routes(graph, &raised, to_go, origin, destination, 1, &found, search);
+        search.raised = raised;
+        match next.into_iter().next() {
+            Some((_, arcs)) => routes.push(arcs),
+            None => break,
         }
     }
-
-    /// The most ways a search by node alone could make: `k` for every arc of the graph.
-    fn most(&self) -> usize {
-        self.k.saturating_mul(self.graph.n_arcs())
+    for &arc in taken.keys() {
+        search.raised[arc as usize] = cost[arc as usize];
     }
-
-    /// The routes of the plain search, found with the costs to go without each group reached
-    /// (`Without`), a backward tree per group. A way that cannot arrive without reaching a group
-    /// again is not made. And a first search, ordered by those sharper costs, finds what the k-th
-    /// route costs; the search proper, in the plain search's order, then makes no way that must
-    /// cost more.
-    ///
-    /// Neither rule changes the routes. Whether a way is left out depends only on its node, its
-    /// groups and its cost, and a dearer way at the same node with the same groups is left out
-    /// with it: of the ways that stand at one node having reached the same groups, those left out
-    /// are the last to come off the heap, so the others grow on or not exactly as in the plain
-    /// search, and in the same order. A way left out never arrives, or arrives (as does every way
-    /// grown from it) at more than the k-th route costs, when the search has ended. Should the
-    /// search proper end with fewer than `k` routes under a limit (the first search's k-th cost
-    /// was below the plain search's, which a graph of stops does not do), it is run again
-    /// without a limit.
-    fn bounded(&self, without: &mut Without) -> Vec<(f64, Vec<u32>)> {
-        let first = self.search(Some(without), true, f64::INFINITY, usize::MAX).unwrap_or_default();
-        let limit = match first.last() {
-            Some((cost, _)) if first.len() == self.k => cost * (1.0 + ROUNDING),
-            _ => f64::INFINITY,
-        };
-        let found = self.search(Some(without), false, limit, usize::MAX).unwrap_or_default();
-        if found.len() == self.k || limit.is_infinite() {
-            return found;
-        }
-        self.search(Some(without), false, f64::INFINITY, usize::MAX).unwrap_or_default()
-    }
-
-    /// One search: ways grow from the origin, least bound first, and those that arrive are the
-    /// routes, until there are `k`. At most `k` ways grow on from one node with one set of groups
-    /// reached: they come off the heap cheapest first there, so the first `k` are the cheapest.
-    ///
-    /// With `without`, a way is made only if it can still arrive without the arcs of any one group
-    /// it has reached, at a cost of at most `limit` in all; and with `sharper` the ways are ordered
-    /// by that cost instead of the plain cost to go. None when more than `most` ways were made.
-    fn search(
-        &self,
-        mut without: Option<&mut Without>,
-        sharper: bool,
-        limit: f64,
-        most: usize,
-    ) -> Option<Vec<(f64, Vec<u32>)>> {
-        let (cost, to_go) = (self.cost, self.to_go);
-        let mut found: Vec<(f64, Vec<u32>)> = Vec::new();
-        let mut ways = vec![Way { node: self.origin, cost: 0.0, arc: NONE, before: NONE }];
-        let mut waiting =
-            BinaryHeap::from([Waiting { bound: to_go[self.origin as usize], way: 0 }]);
-        let mut grown: HashMap<(u32, Vec<u32>), usize> = HashMap::new();
-        let (mut nodes, mut groups, mut arcs) = (Vec::new(), Vec::new(), Vec::new());
-        while let Some(next) = waiting.pop() {
-            if ways.len() > most {
-                return None;
-            }
-            self.read_back(&ways, next.way, &mut nodes, &mut groups, &mut arcs);
-            let (node, so_far) = (ways[next.way as usize].node, ways[next.way as usize].cost);
-            if node == self.destination {
-                arcs.reverse();
-                found.push((route_cost(cost, &arcs), arcs.clone()));
-                if found.len() == self.k {
-                    break;
-                }
-                continue;
-            }
-            let already = grown.entry((node, groups.clone())).or_insert(0);
-            if *already == self.k {
-                continue; // k cheaper ways stand here having reached the same groups
-            }
-            *already += 1;
-            for &arc in self.graph.out_arcs(node) {
-                let onto = self.graph.to(arc);
-                let closed = onto != self.destination && !self.graph.through(onto);
-                let group = self.arc_group[arc as usize];
-                if cost[arc as usize].is_infinite()
-                    || closed
-                    || to_go[onto as usize].is_infinite()
-                    || nodes.contains(&onto)
-                    || (group != NO_GROUP && groups.binary_search(&group).is_ok())
-                {
-                    continue;
-                }
-                let cost_there = so_far + cost[arc as usize];
-                let mut bound = cost_there + to_go[onto as usize];
-                if let Some(without) = without.as_deref_mut() {
-                    let least = cost_there
-                        + without.least(self, to_go[onto as usize], onto, &groups, group);
-                    if least.is_infinite() || least > limit {
-                        continue; // it cannot arrive, or only at more than the k-th route costs
-                    }
-                    if sharper {
-                        bound = least;
-                    }
-                }
-                let Ok(index) = u32::try_from(ways.len()) else {
-                    break; // more ways than can be counted: the routes found so far stand
-                };
-                ways.push(Way { node: onto, cost: cost_there, arc, before: next.way });
-                waiting.push(Waiting { bound, way: index });
-            }
-        }
-        // Cheapest first, ties by the smaller sequence of arcs.
-        found.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        Some(found)
-    }
-
-    /// The nodes, the groups reached (sorted) and the arcs (last first) of the way `at`, read back
-    /// to the origin.
-    fn read_back(
-        &self,
-        ways: &[Way],
-        mut at: u32,
-        nodes: &mut Vec<u32>,
-        groups: &mut Vec<u32>,
-        arcs: &mut Vec<u32>,
-    ) {
-        nodes.clear();
-        groups.clear();
-        arcs.clear();
-        while at != NONE {
-            let way = &ways[at as usize];
-            nodes.push(way.node);
-            if way.before != NONE {
-                arcs.push(way.arc);
-                if self.arc_group[way.arc as usize] != NO_GROUP {
-                    groups.push(self.arc_group[way.arc as usize]);
-                }
-            }
-            at = way.before;
-        }
-        groups.sort_unstable();
-    }
+    let mut out: Vec<(f64, Vec<u32>)> =
+        routes.into_iter().map(|arcs| (route_cost(cost, &arcs), arcs)).collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    out
 }
 
 /// The `k` cheapest loopless routes of each pair, cheapest first, ties by the smaller sequence of
@@ -512,46 +364,38 @@ pub fn shortest_routes(
         threads,
         || Search::new(graph.n_nodes()),
         |to_go, origin, destination, search| {
-            k_routes(graph, cost, to_go, origin, destination, k, search)
+            k_routes(graph, cost, to_go, origin, destination, k, &HashSet::new(), search)
         },
     )
 }
 
-/// The `k` cheapest routes of each pair that reach no group twice (and pass no node twice),
-/// cheapest first, ties by the smaller sequence of arcs. `arc_group` gives for each arc the group
-/// it reaches, or `NO_GROUP`. As `shortest_routes` otherwise.
-///
-/// The graph must be such that the nodes a way has passed matter only through the groups it has
-/// reached (as where every node belongs to a group that the arcs into it reach): of the ways at
-/// one node with the same groups reached only the `k` cheapest grow on. On a graph without that
-/// property a route can be missed when more than one is asked for; use `shortest_routes` there.
+/// At most `k` loopless routes of each pair that differ by `penalty` (the module's text), cheapest
+/// first; with `Penalty::NONE` those of `shortest_routes`.
 ///
 /// # Errors
-/// As `shortest_routes`, and when `arc_group` has not one value per arc.
-pub fn distinct_routes(
+/// As `shortest_routes`, and when a penalty is negative or not a number, or (with a path-size
+/// penalty) `penalty.length` has not one length of 0 or more per arc.
+pub fn differing_routes(
     graph: &Graph,
     cost: &[f64],
-    arc_group: &[u32],
     od_origin: &[u32],
     od_destination: &[u32],
     k: usize,
+    penalty: &Penalty,
     threads: usize,
 ) -> Result<Routes> {
-    if arc_group.len() != graph.n_arcs() {
-        return Err(Error::new(format!(
-            "arc_group has {} values for {} arcs",
-            arc_group.len(),
-            graph.n_arcs()
-        )));
+    penalty.check(graph)?;
+    if penalty.is_none() {
+        return shortest_routes(graph, cost, od_origin, od_destination, k, threads);
     }
     routes_of_pairs(
         graph,
         cost,
         (od_origin, od_destination),
         threads,
-        Without::new,
-        |to_go, origin, destination, without| {
-            Pair { graph, cost, arc_group, to_go, origin, destination, k }.routes(without)
+        || Search::new(graph.n_nodes()),
+        |to_go, origin, destination, search| {
+            penalised_routes(graph, cost, to_go, origin, destination, k, penalty, search)
         },
     )
 }
@@ -559,7 +403,7 @@ pub fn distinct_routes(
 /// The routes of every pair by `of_pair` (the backward tree's costs to the destination, the
 /// origin, the destination, the thread's search memory as `memory` makes it), the pairs of one
 /// destination sharing its backward tree.
-fn routes_of_pairs<F, M, S>(
+pub(crate) fn routes_of_pairs<F, M, S>(
     graph: &Graph,
     cost: &[f64],
     (od_origin, od_destination): (&[u32], &[u32]),
@@ -614,9 +458,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{NO_GROUP, Pair, Without, distinct_routes, shortest_routes};
+    use super::{Penalty, differing_routes, shortest_routes};
     use crate::graph::Graph;
-    use crate::trees::{Direction, Tree};
 
     /// Nodes 0 to 3. Arcs: 0: 0->1 (1), 1: 0->2 (4), 2: 1->2 (2), 3: 1->3 (7), 4: 2->3 (1).
     /// The three routes from 0 to 3, by hand: arcs 0, 2, 4 cost 4; arcs 1, 4 cost 5; arcs 0, 3
@@ -706,229 +549,85 @@ mod tests {
         assert_eq!(one, shortest_routes(&graph, &cost, &origins, &destinations, 4, 8).unwrap());
     }
 
-    // Routes that reach no group twice. On the diamond, arcs 0 (0->1) and 4 (2->3) may reach one
-    // group: then the cheapest route, arcs 0, 2, 4, reaches it twice and is no route.
+    // Routes that differ by a penalty. Nodes 0 to 3. Arcs: 0: 0->1 (5, 500 m), 1: 1->3 (5, 500 m),
+    // 2: 0->2 (2.6, 260 m), 3: 2->1 (2.6, 260 m), 4: 0->3 (11, 1 100 m). By hand: route A, arcs
+    // 0, 1, costs 10 and is 1 000 m long; route B, arcs 2, 3, 1, a side-step off A, costs 10.2 and
+    // shares A's arc 1; route C, arc 4, costs 11 and shares nothing.
+    fn side_step() -> (Graph, Vec<f64>, Vec<f64>) {
+        let graph = Graph::new(4, vec![0, 1, 0, 2, 0], vec![1, 3, 2, 1, 3], vec![true; 4]).unwrap();
+        (graph, vec![5.0, 5.0, 2.6, 2.6, 11.0], vec![500.0, 500.0, 260.0, 260.0, 1100.0])
+    }
 
-    #[test]
-    fn on_the_diamond_without_groups_the_routes_are_the_loopless_ones() {
-        // (True of this graph, which has no cycle; not of every graph: see `distinct_routes`.)
-        let (graph, cost) = diamond(vec![true; 4]);
-        let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 5], &[0], &[3], 3, 1).unwrap();
-        assert_eq!(routes.cost, [4.0, 5.0, 8.0]);
-        assert_eq!(routes.arcs, [0, 2, 4, 1, 4, 0, 3]);
+    fn routes_of(found: &super::Routes) -> Vec<Vec<u32>> {
+        let mut at = 0;
+        found
+            .arcs_per_route
+            .iter()
+            .map(|&n| {
+                at += n as usize;
+                found.arcs[at - n as usize..at].to_vec()
+            })
+            .collect()
     }
 
     #[test]
-    fn a_route_that_reaches_a_group_twice_is_none() {
-        let (graph, cost) = diamond(vec![true; 4]);
-        let group = [7, NO_GROUP, NO_GROUP, NO_GROUP, 7];
-        let routes = distinct_routes(&graph, &cost, &group, &[0], &[3], 3, 1).unwrap();
-        assert_eq!(routes.cost, [5.0, 8.0]);
-        assert_eq!(routes.arcs, [1, 4, 0, 3]);
+    fn without_a_penalty_the_routes_are_the_cheapest() {
+        let (graph, cost, length) = side_step();
+        let none = Penalty { link: 0.0, path_size: 0.0, length: &length };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &none, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![2, 3, 1]]);
     }
 
     #[test]
-    fn k_routes_are_found_however_many_cheaper_ways_reach_a_group_twice() {
-        // From 0 to 1: one arc that costs 100; and 40 arcs out to node 2 and 40 arcs back from it,
-        // each costing 1 and each reaching group 5. Every way out and back, 1 600 of them at a
-        // cost of 2, reaches group 5 twice: the one route is the arc that costs 100.
-        let mut from = vec![0];
-        let mut to = vec![1];
-        let mut cost = vec![100.0];
-        let mut group = vec![NO_GROUP];
-        for _ in 0..40 {
-            from.extend([0, 2]);
-            to.extend([2, 1]);
-            cost.extend([1.0, 1.0]);
-            group.extend([5, 5]);
-        }
-        let graph = Graph::new(3, from, to, vec![true; 3]).unwrap();
-        let routes = distinct_routes(&graph, &cost, &group, &[0], &[1], 6, 1).unwrap();
-        assert_eq!(routes.cost, [100.0]);
+    fn a_small_link_penalty_keeps_the_side_step() {
+        // After A, arcs 0 and 1 cost 10 % more: B costs 2.6 + 2.6 + 5.5 = 10.7 < C's 11.
+        let (graph, cost, _) = side_step();
+        let penalty = Penalty { link: 0.1, path_size: 0.0, length: &[] };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &penalty, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![2, 3, 1]]);
     }
 
     #[test]
-    fn no_distinct_route_passes_a_node_twice() {
-        // Arcs 0->1 (1), 1->2 (1), 2->1 (1), 1->3 (10), 2->3 (10), none reaching a group. From 0 to
-        // 3: by 1 (11) and by 1 and 2 (12). Round 1, 2, 1 and on (13) would pass node 1 twice.
-        let graph = Graph::new(4, vec![0, 1, 2, 1, 2], vec![1, 2, 1, 3, 3], vec![true; 4]).unwrap();
-        let cost = [1.0, 1.0, 1.0, 10.0, 10.0];
-        let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 5], &[0], &[3], 3, 1).unwrap();
-        assert_eq!(routes.cost, [11.0, 12.0]);
+    fn a_larger_link_penalty_takes_the_route_that_shares_nothing() {
+        // After A, arcs 0 and 1 cost 30 % more: B costs 2.6 + 2.6 + 6.5 = 11.7 > C's 11.
+        let (graph, cost, _) = side_step();
+        let penalty = Penalty { link: 0.3, path_size: 0.0, length: &[] };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &penalty, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![4]]);
+        assert_eq!(found.cost, vec![10.0, 11.0]);
     }
 
     #[test]
-    fn the_cheapest_distinct_route_comes_first_when_fewer_are_asked_for() {
-        let (graph, cost) = diamond(vec![true; 4]);
-        let group = [7, NO_GROUP, NO_GROUP, NO_GROUP, 7];
-        let routes = distinct_routes(&graph, &cost, &group, &[0], &[3], 1, 1).unwrap();
-        assert_eq!(routes.cost, [5.0]);
+    fn the_routes_that_differ_come_cheapest_first_at_their_own_costs() {
+        // With 3 routes at a link penalty of 0.3: A, then C (as above), then B at 11.7; at their
+        // own costs B (10.2) comes before C (11).
+        let (graph, cost, _) = side_step();
+        let penalty = Penalty { link: 0.3, path_size: 0.0, length: &[] };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 3, &penalty, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![2, 3, 1], vec![4]]);
+        assert_eq!(found.cost, vec![10.0, 10.2, 11.0]);
     }
 
     #[test]
-    fn every_group_a_way_has_reached_is_remembered() {
-        // A line of nodes 0 to 4; the arcs reach the groups 7, 8, 9, 7. The one way reaches 7 twice,
-        // with two other groups in between: there is no route.
-        let graph = Graph::new(5, vec![0, 1, 2, 3], vec![1, 2, 3, 4], vec![true; 5]).unwrap();
-        let routes = distinct_routes(&graph, &[1.0; 4], &[7, 8, 9, 7], &[0], &[4], 3, 1).unwrap();
-        assert_eq!(routes.routes_per_pair, [0]);
+    fn a_path_size_penalty_raises_a_shared_link_by_its_share_of_the_first_route() {
+        // After A, arc 1 (500 m of A's 1 000 m, taken once) costs q * 0.5 * 1/2 more: B costs
+        // 10.2 + q / 4. At q = 2, 10.7 < 11: B; at q = 4, 11.2 > 11: C.
+        let (graph, cost, length) = side_step();
+        let two = Penalty { link: 0.0, path_size: 2.0, length: &length };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &two, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![2, 3, 1]]);
+        let four = Penalty { link: 0.0, path_size: 4.0, length: &length };
+        let found = differing_routes(&graph, &cost, &[0], &[3], 2, &four, 1).unwrap();
+        assert_eq!(routes_of(&found), vec![vec![0, 1], vec![4]]);
     }
 
     #[test]
-    fn no_distinct_route_takes_an_arc_of_infinite_cost() {
-        let (graph, mut cost) = diamond(vec![true; 4]);
-        cost[2] = f64::INFINITY; // 1->2: the routes left are arcs 1, 4 (5) and arcs 0, 3 (8)
-        let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 5], &[0], &[3], 3, 1).unwrap();
-        assert_eq!(routes.cost, [5.0, 8.0]);
-    }
-
-    #[test]
-    fn distinct_routes_of_equal_cost_come_by_the_smaller_sequence_of_arcs() {
-        // Arcs 0: 0->1 (1), 1: 0->2 (3), 2: 1->2 (2). From 0 to 2 both routes cost 3: the arc 1
-        // alone arrives first in the search, and arcs 0, 2 are the smaller sequence.
-        let graph = Graph::new(3, vec![0, 0, 1], vec![1, 2, 2], vec![true; 3]).unwrap();
-        let cost = [1.0, 3.0, 2.0];
-        let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 3], &[0], &[2], 2, 1).unwrap();
-        assert_eq!((routes.arcs_per_route, routes.arcs), (vec![2, 1], vec![0, 2, 1]));
-    }
-
-    #[test]
-    fn a_corridor_without_a_route_is_searched_to_its_end() {
-        // Nodes 0 to 16 in a row, four arcs from each to the next, each reaching the next node's
-        // group; the last arcs, into node 16, reach group 1 again. No way arrives without
-        // reaching group 1 twice. There are 4^15 ways to node 15: only because at most k of the
-        // ways at one node with the same groups grow on does the search come to its end.
-        let (mut from, mut to, mut group) = (Vec::new(), Vec::new(), Vec::new());
-        for node in 0..16_u32 {
-            for _ in 0..4 {
-                from.push(node);
-                to.push(node + 1);
-                group.push(if node == 15 { 1 } else { node + 1 });
-            }
-        }
-        let graph = Graph::new(17, from, to, vec![true; 17]).unwrap();
-        let routes = distinct_routes(&graph, &[1.0; 64], &group, &[0], &[16], 3, 1).unwrap();
-        assert_eq!(routes.routes_per_pair, [0]);
-    }
-
-    #[test]
-    fn a_long_corridor_of_groups_is_searched_without_growing_every_way() {
-        // Nodes 0 to 30 in a row, four arcs from each to the next (costs 1, 2, 3, 4), each reaching
-        // the next node's group: 4^30 ways lead from 0 to 30. The three cheapest: all at 1 (30),
-        // and one arc at 2 (31), by the first such arc first.
-        let (mut from, mut to, mut cost, mut group) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        for node in 0..30_u32 {
-            for extra in 0..4_u32 {
-                from.push(node);
-                to.push(node + 1);
-                cost.push(1.0 + f64::from(extra));
-                group.push(node + 1);
-            }
-        }
-        let graph = Graph::new(31, from, to, vec![true; 31]).unwrap();
-        let routes = distinct_routes(&graph, &cost, &group, &[0], &[30], 3, 1).unwrap();
-        assert_eq!(routes.cost, [30.0, 31.0, 31.0]);
-    }
-
-    #[test]
-    fn a_group_array_of_the_wrong_length_is_refused() {
-        let (graph, cost) = diamond(vec![true; 4]);
-        assert!(distinct_routes(&graph, &cost, &[NO_GROUP; 4], &[0], &[3], 3, 1).is_err());
-    }
-
-    #[test]
-    fn no_distinct_route_passes_through_a_closed_node() {
-        let (graph, cost) = diamond(vec![true, false, true, true]);
-        let routes = distinct_routes(&graph, &cost, &[NO_GROUP; 5], &[0], &[3], 3, 1).unwrap();
-        assert_eq!(routes.cost, [5.0]);
-    }
-
-    #[test]
-    fn the_distinct_routes_are_the_same_at_1_2_and_8_threads() {
-        let (graph, cost) = diamond(vec![true; 4]);
-        let pairs: Vec<u32> = (0..4).collect();
-        let (origins, destinations): (Vec<u32>, Vec<u32>) =
-            pairs.iter().flat_map(|&o| pairs.iter().map(move |&d| (o, d))).unzip();
-        let group = [7, NO_GROUP, NO_GROUP, NO_GROUP, 7];
-        let one = distinct_routes(&graph, &cost, &group, &origins, &destinations, 3, 1).unwrap();
-        for threads in [2, 8] {
-            let other = distinct_routes(&graph, &cost, &group, &origins, &destinations, 3, threads)
-                .unwrap();
-            assert_eq!(one, other);
-        }
-    }
-
-    // The search with bounds by group. A mesh: nodes 0 to n - 1, an arc from each to every other
-    // (cost 1) that reaches the group of the node it leads to. The origin is node n, with one arc
-    // to node 0 (cost 1) that reaches group 0; the destinations are the nodes from n + 1 on,
-    // entered by `exits` (from, to, cost, group). The ways through the mesh are as many as the
-    // orders of its nodes.
-    fn mesh(n: u32, exits: &[(u32, u32, f64, u32)]) -> (Graph, Vec<f64>, Vec<u32>) {
-        let (mut from, mut to, mut cost, mut group) = (vec![n], vec![0], vec![1.0], vec![0]);
-        for a in 0..n {
-            for b in (0..n).filter(|&b| b != a) {
-                from.push(a);
-                to.push(b);
-                cost.push(1.0);
-                group.push(b);
-            }
-        }
-        for &(node, destination, its_cost, its_group) in exits {
-            from.push(node);
-            to.push(destination);
-            cost.push(its_cost);
-            group.push(its_group);
-        }
-        let n_nodes = exits.iter().map(|exit| exit.1).max().unwrap() as usize + 1;
-        (Graph::new(n_nodes, from, to, vec![true; n_nodes]).unwrap(), cost, group)
-    }
-
-    #[test]
-    fn a_pair_without_a_route_through_a_mesh_of_groups_has_none() {
-        // Every arc into the destination reaches group 0, which every way reaches by its first
-        // arc: no route. The plain search makes more ways than 3 for each of the 256 arcs (the
-        // ways at a node differ by the nodes passed), so the pair is searched with the bounds.
-        let exits: Vec<(u32, u32, f64, u32)> = (1..16).map(|node| (node, 17, 1.0, 0)).collect();
-        let (graph, cost, group) = mesh(16, &exits);
-        let routes = distinct_routes(&graph, &cost, &group, &[16], &[17], 3, 1).unwrap();
-        assert_eq!(routes.routes_per_pair, [0]);
-    }
-
-    #[test]
-    fn the_routes_through_a_mesh_of_groups_cost_what_they_cost_by_hand() {
-        // The destination is entered from node 0 for nothing by an arc that reaches group 0 again
-        // (no route), and from node 1 for 100. By hand: the origin, 0, 1 and on costs 1 + 1 + 100;
-        // by one more node of the mesh in between, 103. Every way through the mesh is within 1 of
-        // the destination by the arc from node 0, so the plain bound holds none of them back and
-        // the pair is searched with the bounds.
-        let (graph, cost, group) = mesh(16, &[(0, 17, 0.0, 0), (1, 17, 100.0, NO_GROUP)]);
-        let routes = distinct_routes(&graph, &cost, &group, &[16], &[17], 3, 1).unwrap();
-        assert_eq!(routes.cost, [102.0, 103.0, 103.0]);
-    }
-
-    #[test]
-    fn the_costs_to_go_without_a_group_are_those_of_each_pairs_own_destination() {
-        // Two destinations in one call, both searched with the bounds. Each is entered from node 0
-        // for nothing by an arc that reaches group 0 again (no route): node 17 also from node 1
-        // for 100, node 18 from node 2 for 50. By hand, as above: 1 + 1 + 100 and one node more
-        // in between; 1 + 1 + 50 and one node more. The trees of the first destination say that
-        // only node 1 leads on, which is wrong for the second.
-        let exits =
-            [(0, 17, 0.0, 0), (1, 17, 100.0, NO_GROUP), (0, 18, 0.0, 0), (2, 18, 50.0, NO_GROUP)];
-        let (graph, cost, group) = mesh(16, &exits);
-        let routes = distinct_routes(&graph, &cost, &group, &[16, 16], &[17, 18], 3, 1).unwrap();
-        assert_eq!(routes.cost, [102.0, 103.0, 103.0, 52.0, 53.0, 53.0]);
-    }
-
-    /// A graph of 5 to 8 nodes and 10 to 25 arcs with costs of 1 to 6, from the numbers of `seed`.
-    fn small_graph(numbers: &mut Numbers) -> (Graph, Vec<f64>) {
-        let n = 5 + numbers.below(4);
-        let n_arcs = 10 + numbers.below(16);
-        let from: Vec<u32> = (0..n_arcs).map(|_| numbers.below(n)).collect();
-        let to: Vec<u32> = (0..n_arcs).map(|_| numbers.below(n)).collect();
-        let cost: Vec<f64> = (0..n_arcs).map(|_| f64::from(1 + numbers.below(6))).collect();
-        (Graph::new(n as usize, from, to, vec![true; n as usize]).unwrap(), cost)
+    fn a_negative_penalty_and_a_missing_length_are_refused() {
+        let (graph, cost, length) = side_step();
+        let negative = Penalty { link: -0.1, path_size: 0.0, length: &length };
+        assert!(differing_routes(&graph, &cost, &[0], &[3], 2, &negative, 1).is_err());
+        let missing = Penalty { link: 0.0, path_size: 1.0, length: &length[..4] };
+        assert!(differing_routes(&graph, &cost, &[0], &[3], 2, &missing, 1).is_err());
     }
 
     /// A small generator of numbers that look random (a linear congruential generator).
@@ -936,129 +635,151 @@ mod tests {
 
     impl Numbers {
         fn below(&mut self, n: u32) -> u32 {
-            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             u32::try_from((self.0 >> 33) % u64::from(n)).unwrap()
         }
     }
 
-    fn to_go(graph: &Graph, cost: &[f64], destination: u32) -> Vec<f64> {
-        let mut tree = Tree::new(graph.n_nodes());
-        tree.grow(graph, cost, destination, Direction::Backward);
-        tree.cost.clone()
-    }
-
-    /// The costs of all routes from `at` to `destination` that pass no node in `nodes` again and
-    /// reach no group in `groups` again, by trying every arc: the brute force of the tests.
+    /// Every loopless route from `at` to `destination` not through `passed`, by trying every arc.
     fn every_route(
-        (graph, cost, group): (&Graph, &[f64], &[u32]),
-        (at, destination): (u32, u32),
-        so_far: f64,
-        (nodes, groups): (&mut Vec<u32>, &mut Vec<u32>),
-        costs: &mut Vec<f64>,
-    ) {
+        graph: &Graph,
+        at: u32,
+        destination: u32,
+        passed: &mut Vec<u32>,
+    ) -> Vec<Vec<u32>> {
         if at == destination {
-            costs.push(so_far);
-            return;
+            return vec![Vec::new()];
         }
+        passed.push(at);
+        let mut all = Vec::new();
         for &arc in graph.out_arcs(at) {
-            let (onto, its) = (graph.to(arc), group[arc as usize]);
-            if nodes.contains(&onto) || groups.contains(&its) {
-                continue;
+            let next = graph.to(arc);
+            if !passed.contains(&next) {
+                for mut rest in every_route(graph, next, destination, passed) {
+                    rest.insert(0, arc);
+                    all.push(rest);
+                }
             }
-            nodes.push(onto);
-            groups.push(its);
-            let there = so_far + cost[arc as usize];
-            every_route((graph, cost, group), (onto, destination), there, (nodes, groups), costs);
-            nodes.pop();
-            groups.pop();
+        }
+        passed.pop();
+        all
+    }
+
+    #[test]
+    fn the_routes_that_differ_are_those_a_brute_force_picks_one_by_one() {
+        // On 200 small graphs with costs and lengths without ties: the first route is the
+        // cheapest of all; each next the cheapest of the others at the costs the routes picked
+        // raise, by the rule of the module's text, tried on every loopless route.
+        let mut numbers = Numbers(7);
+        for _ in 0..200 {
+            let n_nodes = 5 + numbers.below(4);
+            let n_arcs = 10 + numbers.below(16) as usize;
+            let (mut from, mut to) = (Vec::new(), Vec::new());
+            while from.len() < n_arcs {
+                let (a, b) = (numbers.below(n_nodes), numbers.below(n_nodes));
+                if a != b {
+                    from.push(a);
+                    to.push(b);
+                }
+            }
+            let cost: Vec<f64> =
+                (0..n_arcs).map(|_| 1.0 + f64::from(numbers.below(1000)) / 97.0).collect();
+            let length: Vec<f64> =
+                (0..n_arcs).map(|_| 50.0 + f64::from(numbers.below(1000))).collect();
+            let link = f64::from(numbers.below(5)) / 10.0;
+            let path_size = f64::from(numbers.below(5));
+            let graph =
+                Graph::new(n_nodes as usize, from, to, vec![true; n_nodes as usize]).unwrap();
+            let penalty = Penalty { link, path_size, length: &length };
+            let found = differing_routes(&graph, &cost, &[0], &[1], 4, &penalty, 1).unwrap();
+            let mut left = every_route(&graph, 0, 1, &mut Vec::new());
+            let plain = |route: &Vec<u32>| route.iter().map(|&a| cost[a as usize]).sum::<f64>();
+            let mut picked: Vec<Vec<u32>> = Vec::new();
+            while picked.len() < 4 && !left.is_empty() {
+                let first_length: f64 =
+                    picked.first().map_or(0.0, |r| r.iter().map(|&a| length[a as usize]).sum());
+                let raised = |route: &Vec<u32>| {
+                    route
+                        .iter()
+                        .map(|&a| {
+                            let n = f64::from(
+                                u32::try_from(picked.iter().filter(|r| r.contains(&a)).count())
+                                    .unwrap(),
+                            );
+                            let mut c = cost[a as usize] * (1.0 + link * n);
+                            if first_length > 0.0 {
+                                c += path_size * length[a as usize] / first_length * n / (n + 1.0);
+                            }
+                            c
+                        })
+                        .sum::<f64>()
+                };
+                let best = (0..left.len())
+                    .min_by(|&i, &j| raised(&left[i]).total_cmp(&raised(&left[j])))
+                    .unwrap();
+                picked.push(left.swap_remove(best));
+            }
+            picked.sort_by(|a, b| plain(a).total_cmp(&plain(b)));
+            assert_eq!(routes_of(&found), picked);
         }
     }
 
     #[test]
-    fn the_search_with_bounds_finds_the_cheapest_routes_of_a_brute_force() {
-        // 300 small graphs in which every arc reaches the group of the node it leads to (three or
-        // four groups), from node 0 to the last node, 1 to 4 routes asked.
-        let mut numbers = Numbers(11);
-        for _ in 0..300 {
-            let (graph, cost) = small_graph(&mut numbers);
-            let n_groups = 3 + numbers.below(2);
-            let of_node: Vec<u32> = (0..graph.n_nodes()).map(|_| numbers.below(n_groups)).collect();
-            let group: Vec<u32> = (0..graph.n_arcs())
-                .map(|arc| of_node[graph.to(u32::try_from(arc).unwrap()) as usize])
-                .collect();
-            let (origin, destination) = (0, u32::try_from(graph.n_nodes()).unwrap() - 1);
-            let k = 1 + numbers.below(4) as usize;
-            let mut expected = Vec::new();
-            let ends = (origin, destination);
-            let passed = (&mut vec![origin], &mut Vec::new());
-            every_route((&graph, &cost, &group), ends, 0.0, passed, &mut expected);
-            expected.sort_by(f64::total_cmp);
-            expected.truncate(k);
-            let to_go = to_go(&graph, &cost, destination);
-            let (cost, arc_group, to_go) = (&cost[..], &group[..], &to_go[..]);
-            let pair = Pair { graph: &graph, cost, arc_group, to_go, origin, destination, k };
-            let found: Vec<f64> =
-                pair.bounded(&mut Without::new()).into_iter().map(|route| route.0).collect();
-            assert_eq!(found, expected);
+    fn the_routes_that_differ_of_many_pairs_are_those_of_each_pair_alone() {
+        // The raised costs of one pair must not reach the next pair of the same thread.
+        let n = 30u32;
+        let (mut from, mut to, mut cost) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..n {
+            for (step, c) in [(1, 1.0), (2, 2.25), (5, 5.75)] {
+                from.push(i);
+                to.push((i + step) % n);
+                cost.push(c + f64::from(i % 7) / 16.0);
+            }
         }
-    }
-
-    #[test]
-    fn the_bounds_by_group_change_no_route_of_the_plain_search() {
-        // 2 000 small graphs with groups given to the arcs at random (some reach none), where the
-        // plain search may itself miss a route: with the bounds, the same routes by the same arcs.
-        let mut numbers = Numbers(5);
-        for _ in 0..2000 {
-            let (graph, cost) = small_graph(&mut numbers);
-            let group: Vec<u32> = (0..graph.n_arcs())
-                .map(|_| [0, 1, 2, 3, NO_GROUP, NO_GROUP][numbers.below(6) as usize])
-                .collect();
-            let (origin, destination) = (0, u32::try_from(graph.n_nodes()).unwrap() - 1);
-            let k = 1 + numbers.below(4) as usize;
-            let to_go = to_go(&graph, &cost, destination);
-            let (cost, arc_group, to_go) = (&cost[..], &group[..], &to_go[..]);
-            let pair = Pair { graph: &graph, cost, arc_group, to_go, origin, destination, k };
-            let plain = pair.search(None, false, f64::INFINITY, usize::MAX).unwrap();
-            assert_eq!(pair.bounded(&mut Without::new()), plain);
+        let graph = Graph::new(n as usize, from, to, vec![true; n as usize]).unwrap();
+        let length = vec![100.0; cost.len()];
+        let penalty = Penalty { link: 0.2, path_size: 0.5, length: &length };
+        let origins: Vec<u32> = (0..n).map(|i| (i * 11 + 4) % n).collect();
+        let destinations: Vec<u32> = (0..n).map(|i| (i * 3) % n).collect();
+        let together =
+            differing_routes(&graph, &cost, &origins, &destinations, 4, &penalty, 1).unwrap();
+        let mut alone = super::Routes::default();
+        for (&origin, &destination) in origins.iter().zip(&destinations) {
+            let one =
+                differing_routes(&graph, &cost, &[origin], &[destination], 4, &penalty, 1).unwrap();
+            alone.routes_per_pair.extend(one.routes_per_pair);
+            alone.cost.extend(one.cost);
+            alone.arcs_per_route.extend(one.arcs_per_route);
+            alone.arcs.extend(one.arcs);
         }
+        assert_eq!(together, alone);
     }
 
     #[test]
-    fn a_search_under_a_limit_below_the_kth_cost_ends_with_fewer_routes() {
-        // The diamond's routes cost 4, 5 and 8: under a limit of 6 the third is not found, which
-        // tells `bounded` to search again without a limit.
-        let (graph, cost) = diamond(vec![true; 4]);
-        let to_go = to_go(&graph, &cost, 3);
-        let (cost, arc_group, to_go) = (&cost[..], &[NO_GROUP; 5][..], &to_go[..]);
-        let pair = Pair { graph: &graph, cost, arc_group, to_go, origin: 0, destination: 3, k: 3 };
-        let found = pair.search(Some(&mut Without::new()), false, 6.0, usize::MAX).unwrap();
-        assert_eq!(found.iter().map(|route| route.0).collect::<Vec<f64>>(), [4.0, 5.0]);
-    }
-
-    #[test]
-    fn the_search_with_bounds_goes_on_without_a_limit_when_the_limit_left_it_short() {
-        // Nodes 0 to 4, from 0 to 1, three routes asked. Arcs (cost, group): 0: 3->2 (1), 1: 0->2
-        // (0, group 1), 2: 2->3 (2), 3: 0->4 (1), 4: 0->3 (0, group 1), 5: 4->2 (1, group 1),
-        // 6: 4->2 (2), 7: 3->4 (0), 8: 3->1 (1, group 0). The four routes by hand: arcs 4, 8 cost
-        // 1; arcs 1, 2, 8 cost 3; arcs 3, 5, 2, 8 cost 5; arcs 3, 6, 2, 8 cost 6. So three routes
-        // are found, the first two at 1 and 3.
-        //
-        // The third cost is not asserted. This graph is not one of stops: of the ways at node 2
-        // that have reached group 1, one has passed node 3 and cannot go on, and under the count
-        // it shuts out the way by arcs 3, 5. The plain search therefore gives 6 for the third
-        // route where 5 is right, as the head of this file says it can on such a graph. The search
-        // ordered by the sharper costs finds 5, so the search under that limit ends with two
-        // routes, and the third comes only from the search without a limit.
-        let from = vec![3, 0, 2, 0, 0, 4, 4, 3, 3];
-        let to = vec![2, 2, 3, 4, 3, 2, 2, 4, 1];
-        let cost = [1.0, 0.0, 2.0, 1.0, 0.0, 1.0, 2.0, 0.0, 1.0];
-        let group = [NO_GROUP, 1, NO_GROUP, NO_GROUP, 1, 1, NO_GROUP, NO_GROUP, 0];
-        let graph = Graph::new(5, from, to, vec![true; 5]).unwrap();
-        let to_go = to_go(&graph, &cost, 1);
-        let (cost, arc_group, to_go) = (&cost[..], &group[..], &to_go[..]);
-        let pair = Pair { graph: &graph, cost, arc_group, to_go, origin: 0, destination: 1, k: 3 };
-        let found: Vec<f64> =
-            pair.bounded(&mut Without::new()).into_iter().map(|route| route.0).collect();
-        assert_eq!((found.len(), &found[..2]), (3, &[1.0, 3.0][..]));
+    fn the_routes_that_differ_are_the_same_at_1_2_and_8_threads() {
+        let n = 40u32;
+        let (mut from, mut to, mut cost) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..n {
+            for (step, c) in [(1, 1.0), (3, 2.5), (7, 6.25)] {
+                from.push(i);
+                to.push((i + step) % n);
+                cost.push(c + f64::from(i) / 64.0);
+            }
+        }
+        let graph = Graph::new(n as usize, from, to, vec![true; n as usize]).unwrap();
+        let length = vec![100.0; cost.len()];
+        let penalty = Penalty { link: 0.2, path_size: 0.5, length: &length };
+        let origins: Vec<u32> = (0..n).map(|i| (i * 7 + 3) % n).collect();
+        let destinations: Vec<u32> = (0..n).collect();
+        let one = differing_routes(&graph, &cost, &origins, &destinations, 4, &penalty, 1).unwrap();
+        for threads in [2, 8] {
+            let other =
+                differing_routes(&graph, &cost, &origins, &destinations, 4, &penalty, threads)
+                    .unwrap();
+            assert_eq!(one, other);
+        }
     }
 }
