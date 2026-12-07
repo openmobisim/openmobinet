@@ -640,7 +640,7 @@ def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=Non
 
 def run_convergence(result, axes=None, path=None):
     """The convergence of `omn.run`, two panels side by side: the mode loop (the mode gap at each mode iteration,
-    and the car's relative gap at its end) and the car's relative gap over the iterations of its last equilibrium;
+    and the car's relative gap at its end) and the car's relative gap over the iterations of its last assignment;
     each stopping gap of the record as a dashed line. Returns the two axes."""
     import matplotlib.pyplot as plt
 
@@ -666,10 +666,12 @@ def run_convergence(result, axes=None, path=None):
     for ax, rows in ((left, loop), (right, car)):  # iterations are whole numbers, even when the loop stops after one
         ax.set_xlim(0.5, max(len(rows), 1) + 0.5)
         ax.xaxis.set_major_locator(mpl.ticker.MaxNLocator(integer=True, min_n_ticks=1))
+    from openmobinet.map import assignment_name  # the map's names, so the two never differ
+
     left.set_xlabel("mode iteration")
-    right.set_xlabel("iteration of the last car equilibrium")
+    right.set_xlabel("iteration of the cars' last assignment")
     _title(left, "the mode loop")
     car_settings = settings.get("car", {}) if isinstance(settings.get("car"), dict) else {}
-    equilibrium = "SUE" if car_settings.get("routes") == "logit" else "system optimum" if car_settings.get("objective") == "system" else "DUE"
-    _title(right, f"the cars' {equilibrium}")
+    named = assignment_name("car", car_settings)  # SUE and DUE only under congestion
+    _title(right, f"the cars: {named[1]}" if named else "the cars")
     return _saved(axes, path)

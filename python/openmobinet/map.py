@@ -596,7 +596,7 @@ def _provenance(network, result):
     return " · ".join(parts)
 
 
-def _assignment_of(mode, settings):
+def assignment_name(mode, settings):
     """How a run assigned a mode, as the assignments are usually named: a short name and a long one, or None."""
     routes = settings.get("routes")
     if mode == "transit":
@@ -631,8 +631,8 @@ def _settings_of(result, mode):
 
 
 def _assignments(result):
-    """Per mode the result assigned, how it was assigned (`_assignment_of`), from its record."""
-    named = {mode: _assignment_of(mode, of) for mode, of in _modes_settings(result).items() if mode in MODES}
+    """Per mode the result assigned, how it was assigned (`assignment_name`), from its record."""
+    named = {mode: assignment_name(mode, of) for mode, of in _modes_settings(result).items() if mode in MODES}
     return {mode: name for mode, name in named.items() if name is not None}
 
 

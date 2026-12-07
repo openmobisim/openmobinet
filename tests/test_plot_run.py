@@ -188,6 +188,15 @@ def test_the_convergence_of_a_run_draws_the_mode_loop_beside_the_cars_equilibriu
     assert list(left.lines[0].get_ydata()) == [0.1, 0.002] and list(right.lines[0].get_ydata()) == [0.5, 0.01, 0.0001]
 
 
+# An SUE is the logit under congestion; the logit without it is the stochastic assignment, one loading (the
+# manual's table of assignments).
+def test_the_convergence_of_a_run_without_congestion_names_the_cars_logit_a_stochastic_assignment():
+    iterations = pd.DataFrame({"model": ["modes"], "iteration": [1], "gap": [0.001], "step": [np.nan], "objective": np.nan, "seconds": [1.0], "car_gap": [np.nan]})  # fmt: skip
+    settings = {"mode_gap": 0.005, "car": {"routes": "logit", "congestion": False}}
+    _, right = omn.plot.run_convergence(omn.Result({"settings": settings}, iterations=iterations))
+    assert right.get_title(loc="left") == "the cars: stochastic assignment (logit)"
+
+
 @pytest.mark.parametrize("name", FIGURES)
 def test_every_figure_can_be_saved_where_it_is_asked(name):
     assert "path" in inspect.signature(getattr(omn.plot, name)).parameters
