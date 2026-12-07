@@ -224,7 +224,8 @@ those pairs. On Delft, 0.5 % more demand moves 0.023 % of the link flow beyond t
 (9 pairs and classes, with 6.2 % of the trips, end with another route set); on DOTNET, 1 % more moves 0.077 %, but
 2 % more moves 3.4 % (315 pairs and classes, 22.5 % of the trips). `search_routes=2` adds each pair's two cheapest
 routes at each search: its steps are smaller where the default's are large (Delft 0.065 % at 1 %, DOTNET 1.8 % at
-2 %), but it puts more trips on slower routes (19.1 % on routes more than 10 % slower on DOTNET) and takes longer
+2 %), but on DOTNET it moves more at small increases (0.31 % at 0.5 % and 0.40 % at 1 %, against 0.038 % and
+0.077 %), and it puts more trips on slower routes (19.1 % on routes more than 10 % slower on DOTNET) and takes longer
 (0.39 seconds against 0.23).
 
 ## The assignments compared on the built-in cases
@@ -240,32 +241,32 @@ each the median of three runs after a first one.
 | Assignment | Iterations | Gap at the stop | Stopped by | Run time (s) | Mean car trip time (min) | Car hours travelled per hour (h/h) |
 |---|---|---|---|---|---|---|
 | All-or-nothing (at free-flow times) | 1 | | | 0.01 | 7.40 | 2 956 |
-| Stochastic assignment (logit, at free-flow times) | 1 | | | 0.06 | 9.16 |
+| Stochastic assignment (logit, at free-flow times) | 1 | | | 0.06 | 9.16 | 3 657 |
 | DUE, `msa` | 500 | 0.0014 | `max_iterations` | 0.18 | 14.94 | 5 965 |
 | DUE, `frank_wolfe` | 500 | 0.00032 | `max_iterations` | 0.32 | 14.92 | 5 957 |
-| DUE, `biconjugate_frank_wolfe` | 229 | 0.000099 | `gap` | 0.17 | 14.91 |
+| DUE, `biconjugate_frank_wolfe` | 229 | 0.000099 | `gap` | 0.17 | 14.91 | 5 955 |
 | System optimum, `biconjugate_frank_wolfe` | 500 | 0.000093 | `gap` | 0.36 | 14.85 | 5 932 |
 | SUE route-based, `msa` | 145 | 0.000098 | `gap` | 0.23 | 17.75 | 7 088 |
 | SUE route-based, `biconjugate_frank_wolfe` | 21 | 0.000058 | `gap` | 0.19 | 17.75 | 7 088 |
 | SUE link-based, `msa` | 417 | 0.000098 | `gap` | 0.27 | 15.85 | 6 329 |
 | SUE link-based, `biconjugate_frank_wolfe` | 75 | 0.000059 | `gap` | 0.23 | 15.85 | 6 330 |
-| SUE link-based, `search_routes=2` | 65 | 0.000091 | `gap` | 0.39 | 16.15 |
+| SUE link-based, `search_routes=2` | 65 | 0.000091 | `gap` | 0.39 | 16.15 | 6 448 |
 
 **Delft, cars alone**
 
 | Assignment | Iterations | Gap at the stop | Stopped by | Run time (s) | Mean car trip time (min) | Car hours travelled per hour (h/h) |
 |---|---|---|---|---|---|---|
 | All-or-nothing (at free-flow times) | 1 | | | 0.24 | 5.76 | 2 211 |
-| Stochastic assignment (logit, at free-flow times) | 1 | | | 0.68 | 6.23 |
+| Stochastic assignment (logit, at free-flow times) | 1 | | | 0.68 | 6.23 | 2 394 |
 | DUE, `msa` | 271 | 0.000099 | `gap` | 3.68 | 6.22 | 2 390 |
 | DUE, `frank_wolfe` | 13 | 0.000098 | `gap` | 0.47 | 6.22 | 2 390 |
-| DUE, `biconjugate_frank_wolfe` | 11 | 0.000085 | `gap` | 0.43 | 6.22 |
+| DUE, `biconjugate_frank_wolfe` | 11 | 0.000085 | `gap` | 0.43 | 6.22 | 2 391 |
 | System optimum, `biconjugate_frank_wolfe` | 34 | 0.000092 | `gap` | 0.83 | 6.07 | 2 333 |
 | SUE route-based, `msa` | 20 | 0.000091 | `gap` | 0.78 | 6.58 | 2 533 |
 | SUE route-based, `biconjugate_frank_wolfe` | 3 | 0.000029 | `gap` | 0.73 | 6.58 | 2 533 |
 | SUE link-based, `msa` | 47 | 0.000086 | `gap` | 0.45 | 6.19 | 2 381 |
 | SUE link-based, `biconjugate_frank_wolfe` | 6 | 0.0000083 | `gap` | 0.37 | 6.19 | 2 381 |
-| SUE link-based, `search_routes=2` | 6 | 0.000070 | `gap` | 1.21 | 6.19 |
+| SUE link-based, `search_routes=2` | 6 | 0.000070 | `gap` | 1.21 | 6.19 | 2 380 |
 
 The mean trip time counts the connectors; the hours travelled leave them out (Delft has connectors, DOTNET none).
 The route-based runs include the search of the route sets; on Delft it takes 0.56 of their 0.73 seconds.
@@ -293,7 +294,7 @@ For the DUE, its routes are those `routes_between` finds again.
 | SUE link-based | 1.3 | 3 | 44.5 | 4.2 | 0 |
 | SUE link-based, `search_routes=2` | 2.3 | 6 | 0.7 | 5.6 | 0.6 |
 
-How much more demand moves the link flows: the sum over the car links of $|x'_a - f\,x_a|$ over the sum of
+How much more demand moves the link flows: the sum over the car links (connectors included) of $|x'_a - f\,x_a|$ over the sum of
 $f\,x_a$, with $x$ the flows at the demand and $x'$ those at $f$ times it, for 0.5 %, 1 % and 2 % more demand
 ($f$ = 1.005, 1.01 and 1.02). An assignment whose shares follow the costs smoothly moves flow in proportion to the
 increase; one whose route sets change with the demand moves it in steps. Each run stopped at the default gap, and
@@ -309,7 +310,7 @@ assignments, the last column counts the pairs and classes whose route set differ
 | DOTNET | SUE link-based | 0.038 | 0.077 | 3.4 | 315 |
 | DOTNET | SUE link-based, `search_routes=2` | 0.31 | 0.40 | 1.8 | 265 |
 | Delft | Stochastic assignment (logit, at free-flow times) | 0 | 0 | 0 | 0 |
-| Delft | DUE, `biconjugate_frank_wolfe` | 0.17 | 0.34 | 0.80 | |
+| Delft | DUE, `biconjugate_frank_wolfe` | 0.17 | 0.33 | 0.80 | |
 | Delft | DUE, `biconjugate_frank_wolfe`, gap 0.000001 | 0.069 | 0.16 | 0.52 | |
 | Delft | SUE route-based | 0.034 | 0.068 | 0.14 | 0 |
 | Delft | SUE link-based | 0.023 | 1.9 | 2.0 | 14 |
@@ -320,14 +321,15 @@ What the tables show:
 - **Spread against realism.** The route-based SUE spreads every pair's trips but keeps routes chosen before
   congestion, many of them slow; the link-based SUE keeps only routes that were the cheapest at some congested
   state, but leaves many pairs on one route. The DUE leaves most pairs on one route by its principle.
-- **Smoothness.** Under congestion more demand does not scale every link's flow by the same factor: the busiest
-  routes grow dearer and some trips move to others, so some flow moves in every equilibrium. The route-based SUE
-  moves it in proportion to the increase (about 0.16 % per 1 % on DOTNET and 0.068 % on Delft). The DUE does so
-  too once its gap is small (at 0.000001: 0.27 % at 1 % on DOTNET, in 1 390 and 1 488 iterations and 0.94 and
-  1.00 seconds; 0.16 % on Delft, in 33 and 53 iterations and 0.80 and 1.15 seconds); at the default gap part of
-  its figure is the error the gap leaves. The link-based SUE moves in steps: little until a change of demand makes
-  routes join the sets, then much (DOTNET 3.4 % at 2 %, Delft 1.9 % at 1 %); `search_routes=2` makes the steps
-  smaller, not gone. So one increase of demand alone can make the link-based SUE look smooth or not, depending on
-  where its steps fall.
+- **Smoothness.** Under congestion more demand does not scale every link's flow by the same factor: the busiest routes
+  grow dearer and some trips move to others, so some flow moves in every equilibrium. The route-based SUE moves it in
+  proportion to the increase (about 0.16 % per 1 % on DOTNET and 0.068 % on Delft). On DOTNET the DUE does so too once
+  its gap is small (at 0.000001: 0.27 % at 1 %, in 1 390 and 1 488 iterations and 0.94 and 1.00 seconds); on Delft, at
+  the same gap, it moves 0.16 % at 1 % (in 33 and 53 iterations and 0.80 and 1.15 seconds) but 0.52 % at 2 %, more
+  than in proportion. At the default gap part of the DUE's figure is the error the gap leaves. The link-based SUE
+  moves in steps: little until a change of demand makes routes join the sets, then much (DOTNET 3.4 % at 2 %, Delft
+  1.9 % at 1 %). So one increase of demand alone can make the link-based SUE look smooth or not, depending on where
+  its steps fall. `search_routes=2` makes the large steps smaller, but on DOTNET it moves more than the default at
+  small increases.
 - **Speed.** The biconjugate method needs the fewest iterations for every equilibrium; on Delft the DUE by
   successive averages takes 8.5 times as long as by the biconjugate method.

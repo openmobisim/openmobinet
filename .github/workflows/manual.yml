@@ -16,10 +16,11 @@ on:
 permissions:
   contents: read
 
-# One publication at a time; a run started by a tag is never cancelled.
+# A pull request's builds replace each other; publications (by tag or by hand) share one group and run one at a
+# time, never cancelled.
 concurrency:
-  group: manual-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: manual-${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -35,8 +36,14 @@ jobs:
       - name: Build the pages, every warning an error
         shell: bash
         run: |
-          # A tag v<version> names the version on the pages; otherwise conf.py's own.
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export OPENMOBINET_VERSION="${GITHUB_REF_NAME#v}"; fi
+          # The version on the pages: a tag v<version>'s, otherwise the workspace's in Cargo.toml (0.1.0-dev before
+          # the first release).
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            export OPENMOBINET_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            export OPENMOBINET_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          fi
+          echo "version on the pages: $OPENMOBINET_VERSION"
           sphinx-build -W --keep-going -b html manual _site
       - name: Keep the pages for the publication
         if: github.event_name != 'pull_request'
