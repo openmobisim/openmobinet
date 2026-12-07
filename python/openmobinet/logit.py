@@ -4,11 +4,12 @@ The route set of a pair of zones, for a class and a mode, is its `max_routes` ch
 class's free-flow cost; with a penalty (`link_penalty`, `path_size_penalty`) the routes after the first differ more
 (see `route_set`). Among them the travellers of the pair spread by a logit model:
 
-    P_r is proportional to exp(-c_r / mu - b * ln PS_r)
+    P_r is proportional to exp(-c_r / nest_scale - b * ln PS_r)
 
-c_r the route's cost at the current link times, mu the `nest_scale` (1 / mu is often written theta), PS_r the
-route's path size by length (Ben-Akiva and Bierlaire 1999) and b the class's coefficient `<mode>_ln_path_size`:
--1 gives the path-size logit, in which routes that share links count for less; 0 the plain logit.
+(the manual writes exp(-mu * c_r - b * ln PS_r): its scale mu is 1 / `nest_scale`, often written theta), with c_r the
+route's cost at the current link times, PS_r the route's path size by length (Ben-Akiva and Bierlaire 1999) and b the
+class's coefficient `<mode>_ln_path_size`: -1 gives the path-size logit, in which routes that share links count for
+less; 0 the plain logit.
 
 Without congestion that is one loading. With congestion (cars) it is the stochastic user equilibrium (SUE), in
 which no traveller can lower the cost they perceive, found by the loop of `assign.equilibrium`: on these route sets,
@@ -129,9 +130,9 @@ class RouteSet:
         return np.where(self.length_m > 0, summed / np.where(self.length_m > 0, self.length_m, 1.0), 1.0)
 
     def probabilities(self, route_cost, nest_scale, path_size_coefficient):
-        """Each route's probability within its pair, P_r proportional to exp(-c_r / mu - b * ln PS_r), and each
-        pair's logsum, -mu * ln of the sum of those exponentials: the cost of the whole set as travellers
-        perceive it (infinite for a pair without a route)."""
+        """Each route's probability within its pair, P_r proportional to exp(-c_r / nest_scale - b * ln PS_r) (the
+        manual's mu is 1 / nest_scale), and each pair's logsum, -nest_scale * ln of the sum of those exponentials: the
+        cost of the whole set as travellers perceive it (infinite for a pair without a route)."""
         value = -np.asarray(route_cost, dtype=float) / nest_scale - path_size_coefficient * np.log(self.path_size)
         best = np.full(self.n_pairs, -np.inf)
         np.maximum.at(best, self.pair, value)  # the exponentials are taken against each pair's best value

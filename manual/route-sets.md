@@ -21,7 +21,8 @@ mode and the map take.
 
 ## A fixed set
 
-A fixed set is made once, at the class's free-flow costs. Its first route is the pair's cheapest loopless route.
+A fixed set is made once, at the class's free-flow costs. Its first route is the pair's cheapest loopless route
+(loopless routes are found by the method of [Yen 1971](#yen-1971)).
 Each next route is the cheapest loopless route at raised costs that is not in the set yet: a link that $n$ routes
 of the set already take costs $(1 + \lambda n)$ times its cost, plus $\pi\,(l_a / L_1)\,n/(n+1)$, with
 $\lambda$ the `link_penalty`, $\pi$ the `path_size_penalty`, $l_a$ the link's length and $L_1$ the first route's

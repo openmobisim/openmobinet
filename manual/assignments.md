@@ -36,7 +36,7 @@ describes the others, and ends with a comparison of all of them on the two built
 
 ## The delay function
 
-A car link's time rises with its flow by the function of the Bureau of Public Roads (1964):
+A car link's time rises with its flow by the function of the [Bureau of Public Roads (1964)](#bpr-1964):
 
 $$t_a(X_a) = t_{0,a} \left(1 + \alpha \left(\frac{X_a}{C_a}\right)^{\beta}\right),$$
 
@@ -48,7 +48,7 @@ time then rises steeply, but the link still carries the flow.
 ## All-or-nothing (AON)
 
 **How it works.** Every pair's trips, per class, go on the pair's cheapest route at the free-flow costs. One tree
-of cheapest routes from each origin zone serves all its destinations.
+of cheapest routes from each origin zone ([Dijkstra 1959](#dijkstra-1959)) serves all its destinations.
 
 **Settings.** `routes="shortest"`; for cars also `congestion=False`.
 
@@ -67,10 +67,12 @@ its cheapest route, then routes that differ from those found before (see [Route 
 trips spread over them by the logit of their costs with the path-size term (see
 [Classes and costs](classes-and-costs)), in one loading:
 
-$$P_r \propto \exp(-c_r/\mu - b\,\ln PS_r).$$
+$$P_r \propto \exp(-\mu\, c_r - b\,\ln PS_r),$$
+
+with $\mu$ the scale of the choice of route (see [Classes and costs](classes-and-costs.md#the-choice-of-route)).
 
 **Settings.** `routes="logit"` (for cars also `congestion=False`: their set is then made at once,
-`route_set="fixed"` being the default without congestion), `max_routes`, `nest_scale` ($\mu$, 0.5 cost units),
+`route_set="fixed"` being the default without congestion), `max_routes`, `nest_scale` ($1/\mu$, 0.5 cost units),
 `link_penalty`, `path_size_penalty`, and the class's coefficient `<mode>_ln_path_size` ($b$).
 
 **Advantages.** Travellers who perceive costs differently spread over routes that are nearly as good, so a pair's
@@ -83,9 +85,9 @@ times, 56.5 % of the car trips would take a route more than 10 % slower than the
 
 ## Deterministic user equilibrium (DUE)
 
-**How it works.** Wardrop's first principle (1952): at the equilibrium no traveller can lower their cost by
+**How it works.** Wardrop's first principle ([Wardrop 1952](#wardrop-1952)): at the equilibrium no traveller can lower their cost by
 changing route, so every route that carries a pair's trips has the pair's least cost, and no unused route costs
-less. The link flows that meet it minimise Beckmann's objective (Beckmann, McGuire and Winsten 1956),
+less. The link flows that meet it minimise Beckmann's objective ([Beckmann, McGuire and Winsten 1956](#beckmann-1956)),
 
 $$\min_x \; \sum_a \int_0^{X_a} t_a(u)\,du \;+\; \text{the classes' other costs},$$
 
@@ -94,15 +96,16 @@ each:
 
 1. $x$ = the all-or-nothing flows at free-flow times.
 2. At iteration $n$: load all-or-nothing at the times of $x$, giving $y$; compute the relative gap
-   $(\sum_a x_a m_a - \sum_a y_a m_a) / \sum_a x_a m_a$, with $m_a$ each class's cost of the link in minutes; stop
+   $(\sum_a x_a m_a - \sum_a y_a m_a) / \sum_a x_a m_a$ ([Boyce, Ralevic-Dekic and Bar-Gera 2004](#boyce-2004)), with
+   $m_a$ each class's cost of the link in minutes; stop
    when it is at most `gap`, or after `max_iterations` iterations or `max_seconds` seconds.
 3. Move $x \leftarrow x + s\,(y - x)$ and go back to 2.
 
 The `method` sets the step $s$ and the point moved towards:
 
-- `msa`, the method of successive averages: $s = 1/(n+1)$;
-- `frank_wolfe` (Frank and Wolfe 1956): the step that minimises Beckmann's objective on the line from $x$ to $y$;
-- `biconjugate_frank_wolfe` (Mitradjieva and Lindberg 2013), the default: the best step towards a mix of $y$ and
+- `msa`, the method of successive averages ([Powell and Sheffi 1982](#powell-sheffi-1982)): $s = 1/(n+1)$;
+- `frank_wolfe` ([Frank and Wolfe 1956](#frank-wolfe-1956); for traffic, [LeBlanc, Morlok and Pierskalla 1975](#leblanc-1975)): the step that minimises Beckmann's objective on the line from $x$ to $y$;
+- `biconjugate_frank_wolfe` ([Mitradjieva and Lindberg 2013](#mitradjieva-lindberg-2013)), the default: the best step towards a mix of $y$ and
   the points of the two iterations before, chosen so that each move is conjugate to the two moves before it; near
   the equilibrium it does not zigzag as Frank and Wolfe does, and needs far fewer iterations.
 
@@ -162,10 +165,10 @@ spread so that the total is least. There is no system optimum under logit routes
 
 ## Stochastic user equilibrium (SUE)
 
-The SUE is the logit of the stochastic assignment under congestion (Daganzo and Sheffi 1977): no traveller can
-lower the cost they perceive by changing route. Its route flows $f$ minimise Fisk's objective (Fisk 1980),
+The SUE is the logit of the stochastic assignment under congestion ([Daganzo and Sheffi 1977](#daganzo-sheffi-1977); [Sheffi 1985](#sheffi-1985)): no traveller can
+lower the cost they perceive by changing route. Its route flows $f$ minimise Fisk's objective ([Fisk 1980](#fisk-1980)),
 
-$$\sum_a \int_0^{X_a} t_a(u)\,du \;+\; \text{the other costs} \;+\; \sum_c \frac{\mu}{k_c} \sum_{r} f_r \left(\ln f_r - 1 + b_c \ln PS_r\right),$$
+$$\sum_a \int_0^{X_a} t_a(u)\,du \;+\; \text{the other costs} \;+\; \sum_c \frac{1}{\mu\, k_c} \sum_{r} f_r \left(\ln f_r - 1 + b_c \ln PS_r\right),$$
 
 with $k_c$ the class's coefficient on car time and $b_c$ its path-size coefficient, and they are found by the loop
 of the DUE on route flows: at each iteration the point $y$ is the logit's shares of each pair's trips at the
@@ -178,7 +181,7 @@ takes larger steps). openmobinet has two SUEs, which differ in where each pair's
 
 **How it works.** Each pair's `max_routes` routes are found before the loading, at free-flow costs (the cheapest,
 then routes that differ by the `link_penalty`), and stay fixed; the trips spread over them by the path-size logit,
-$P_r \propto \exp(-c_r/\mu - b\,\ln PS_r)$, at the congested costs.
+$P_r \propto \exp(-\mu\, c_r - b\,\ln PS_r)$, at the congested costs.
 
 **Settings.** `routes="logit"`, `route_set="fixed"`, and those of the stochastic assignment and of the loop.
 
@@ -194,7 +197,7 @@ and 37.8 % of the trips take a route more than 10 % slower than their pair's fas
 ### Link-based SUE
 
 **How it works.** Each pair's set starts from its cheapest route at free-flow costs and grows during the
-assignment, by column generation: whenever the residual of the route flows on the present sets is at or under
+assignment, by column generation ([Damberg, Lundgren and Patriksson 1996](#damberg-1996)): whenever the residual of the route flows on the present sets is at or under
 `search_gap` (0.001 by default, so when the flows have settled), each pair's cheapest route at the current times
 joins its set if it is new. A search finds that one route per pair and no other (with `search_routes` above 1, that
 many of its cheapest): a route never the cheapest at a search is never found, so it never joins, even when it is

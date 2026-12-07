@@ -50,14 +50,28 @@ check() {
 }
 on_disk() { local p hit=1; for p in docs CLAUDE.md .claude; do [ -e "$p" ] && { echo "$p"; hit=0; }; done; return $hit; }
 tree_paths() { { git ls-files && git ls-files --others --exclude-standard; } | grep -E "$PATHS"; }
-tree_names() { git grep -nIE --untracked "$NAMES" -- . ':!tools/guard.sh'; }
+# A notebook keeps each image as one line of base64 text ("image/png": "iVBOR..."), in which a short name turns up by
+# chance (a false alarm of 2026-12-07: four letters inside a figure). Those lines alone are not searched for names;
+# every other line is, and a search that errors still stops the guard.
+IMAGE='"image/(png|jpeg|gif)": "[A-Za-z0-9+/=]+(\\n)?",?$'
+without_images() {  # without_images SEARCH...: what SEARCH finds, less the image lines; check's exit codes
+  local out rc
+  out=$("$@")
+  rc=$?
+  [ "$rc" -gt 1 ] && return "$rc"
+  out=$(printf '%s\n' "$out" | grep -vE "$IMAGE")
+  [ -n "$out" ] || return 1
+  printf '%s\n' "$out"
+}
+tree_names() { without_images git grep -nIE --untracked "$NAMES" -- . ':!tools/guard.sh'; }
 staged_paths() { git diff --cached --name-only --diff-filter=ACMR | grep -E "$PATHS"; }
-staged_names() { git grep --cached -nIE "$NAMES" -- . ':!tools/guard.sh'; }
+staged_names() { without_images git grep --cached -nIE "$NAMES" -- . ':!tools/guard.sh'; }
 message_names() { grep -v '^#' "$1" | grep -nE "$NAMES"; }
 commit_paths() { git ls-tree -r --name-only "$1" | grep -E "$PATHS"; }
-commit_names() { git grep -nIE "$NAMES" "$1" -- . ':!tools/guard.sh'; }
+commit_names() { without_images git grep -nIE "$NAMES" "$1" -- . ':!tools/guard.sh'; }
 log_names() { git log --format='%h %B' "$@" | grep -E "$NAMES"; }
-added_names() { git log -p --format='commit %h' "$@" -- . ':!tools/guard.sh' | grep -E '^\+' | grep -E "$NAMES"; }
+added_lines() { git log -p --format='commit %h' "$@" -- . ':!tools/guard.sh' | grep -E '^\+' | grep -E "$NAMES"; }
+added_names() { without_images added_lines "$@"; }
 
 install_hooks() {
   local names workspace hooks here

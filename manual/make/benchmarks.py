@@ -57,12 +57,15 @@ METRES_PER_MILE = 1609.344
 
 #: The three methods of `omn.assign` for the user equilibrium of cars, and their names in the tables.
 METHODS = {"msa": "successive averages", "frank_wolfe": "Frank-Wolfe", "biconjugate_frank_wolfe": "biconjugate Frank-Wolfe"}
-#: The one setting of every run; every other setting keeps its default.
-SETTINGS = {"routes": "shortest", "gap": 1e-6, "max_iterations": 2000, "max_seconds": 600, "threads": 0}
+#: The one setting of every run; every other setting keeps its default. A gap of 0 lets every method run to its
+#: end (its 2 000 iterations or its 600 seconds), so that the methods are drawn over the same iterations.
+SETTINGS = {"routes": "shortest", "gap": 0.0, "max_iterations": 2000, "max_seconds": 600, "threads": 0}
 #: The relative gaps the compact table gives the iterations and the seconds to.
 GAPS = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6)
-#: The kind of machine the stored outputs were run on (change it when running the page elsewhere), and its threads.
-MACHINE = "an Apple-silicon laptop"
+#: The relative gaps the figures mark: the default `gap` of `omn.assign`, and the page's own level.
+MARKED = (1e-4, 1e-6)
+#: The machine the stored outputs were run on (change it when running the page elsewhere), and its threads.
+MACHINE = "the laptop of Getting started (an Apple M2 Pro)"
 THREADS = os.cpu_count()
 
 
@@ -389,8 +392,6 @@ def _seconds():
     return f"s, one run on {MACHINE} with {THREADS} threads"
 
 
-#: Whether a run met its gap, in plain words, by what stopped it.
-MET = {"gap": "yes", "max_iterations": "no: its 2 000 iterations ran out first", "max_seconds": "no: its 600 s ran out first"}
 
 
 def _row(one):
@@ -398,7 +399,7 @@ def _row(one):
     found = one["differences"]
     return {
         ("the stop", "stopped by (setting)"): one["stopped by"],
-        ("the stop", "relative gap of 1e-6 met"): MET[one["stopped by"]],
+        ("the stop", "first iteration at a relative gap of 1e-6 (iterations)"): _number(one["reached"][1e-6][0]) or "not reached",
         ("the stop", "iterations run (iterations)"): _number(one["iterations"]),
         ("the stop", f"time to the stop ({_seconds()})"): _number(one["seconds"]),
         ("relative gap at the stop (none)", "by openmobinet"): _gap(one["gap"]),
@@ -464,11 +465,28 @@ def _say(text):
 
 
 def convergence_figure(found):
-    """The relative gap by iteration of the three runs, drawn by `omn.plot.convergence`, one line per method."""
+    """The relative gap by iteration of the three runs, drawn by `omn.plot.convergence`, one line per method; a
+    grey horizontal line at each gap of `MARKED` (dashed 1e-4, dotted 1e-6), and a vertical line of the same kind,
+    in the method's colour, at the first iteration each method reached it."""
     import matplotlib.pyplot as plt
 
     table = pd.concat([iterations.assign(model=method) for method, iterations in found["iterations"].items()])
+    from matplotlib.lines import Line2D
+
     ax = omn.plot.convergence(omn.Result({}, iterations=table))
+    methods = list(ax.get_lines())
+    for line in methods:  # thousands of iterations: a plain line, without a marker at each
+        line.set_marker("")
+        line.set_linewidth(1.4)
+    colors = {line.get_label(): line.get_color() for line in methods}
+    for level, style in zip(MARKED, ("--", ":")):
+        ax.axhline(level, color="0.45", linestyle=style, linewidth=1.0)
+        for method, iterations in found["iterations"].items():
+            reached = iterations[iterations["gap"] <= level]
+            if len(reached):
+                ax.axvline(reached["iteration"].iloc[0], color=colors[method], linestyle=style, linewidth=1.0)
+    marks = [Line2D([], [], color="0.45", linestyle=style, linewidth=1.0, label=f"gap {level:.6f}".rstrip("0") + ", and where first reached") for level, style in zip(MARKED, ("--", ":"))]
+    ax.legend(handles=[*methods, *marks], fontsize=8, frameon=False, loc="upper right")
     ax.set_ylabel("relative gap (none)")
     ax.set_title(f"{found['network']}: the relative gap by iteration")
     plt.show()

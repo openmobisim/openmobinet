@@ -30,16 +30,29 @@ from the first to the last, so a journey holds at least one ride: a journey on f
 Walks are taken at the network's walking speed, and never through another zone's centroid.
 
 **Waits.** The wait for vehicles that come every $h$ minutes is `wait_factor` × $h$; the default 0.5 is the mean
-wait for vehicles at regular intervals (Spiess and Florian 1989).
+wait for vehicles at regular intervals ([Spiess and Florian 1989](#spiess-florian-1989)).
 
 ## Optimal strategies
 
-**How it works** (Spiess and Florian 1989). A traveller does not choose one itinerary but a strategy: at each stop,
+**How it works** ([Spiess and Florian 1989](#spiess-florian-1989)). A traveller does not choose one itinerary but a strategy: at each stop,
 a set of attractive lines, and the rule to board the first vehicle of them to come. Waiting for several lines
 together shortens the wait: the combined wait at a stop is `wait_factor` over the sum of the attractive lines'
 frequencies, and each line takes a share of the boardings in proportion to its frequency. Among all strategies the
 one of least expected cost is found for every destination, and the trips follow it: their flows on the lines are
 its expected flows. The skim's `cost` is the strategy's expected cost, its constant included.
+
+The example network of the paper shows it. Four lines join four stops: line 1 from O to D in 25 minutes; line 2
+from O by X to Y (7 and 6 minutes); line 3 from X by Y to D (4 and 4 minutes); line 4 from Y to D (10 minutes),
+coming every 12, 12, 30 and 6 minutes. From O to D the optimal strategy boards the first of lines 1 and 2 to come
+(together every 6 minutes, so a wait of 3 minutes, half the travellers on each); on line 2 it stays on board at X,
+since waiting there for line 3 (15 minutes on average) costs more than riding on; at Y it boards the first of lines
+3 and 4 (together every 5 minutes: a wait of 2.5 minutes, one sixth on line 3 and five sixths on line 4). Its
+expected time is $3 + \tfrac12\,25 + \tfrac12\,(13 + 2.5 + \tfrac16\,4 + \tfrac56\,10) = 27.75$ minutes, the
+paper's and openmobinet's (a validation test checks it, with the volumes):
+
+```{image} _static/figures/transit_strategy.png
+:alt: The example network of Spiess and Florian (1989): four lines between the stops O, X, Y and D, each drawn as wide as its volume per traveller in the optimal strategy from O to D.
+```
 
 **Settings.** `routes="strategies"`, `wait_factor` (0.5), `threads`.
 
@@ -58,9 +71,10 @@ routes (below), and the interactive map draws those routes.
 time. Each line is waited for on its own, `wait_factor` times its headway. The pair's trips spread over the routes
 by the logit,
 
-$$P_r \propto \exp(-c_r/\mu - b\,\ln PS_r),$$
+$$P_r \propto \exp(-\mu\, c_r - b\,\ln PS_r),$$
 
-with $\mu$ the `nest_scale`, $b$ the class's `transit_ln_path_size` (0, the plain logit, on the built-in cases) and
+with $\mu$ the scale of [the choice of route](classes-and-costs.md#the-choice-of-route) (the setting `nest_scale`
+is $1/\mu$), $b$ the class's `transit_ln_path_size` (0, the plain logit, on the built-in cases) and
 $PS_r$ the route's path size by riding minutes. The skim's `cost` is the logsum of the routes, plus the constant.
 
 **Settings.** `routes="logit"`, `max_routes` (6), `nest_scale` (0.5), `wait_factor`, `threads`.

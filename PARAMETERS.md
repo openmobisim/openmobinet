@@ -16,7 +16,7 @@ Every parameter of openmobinet, with its unit, its default value, where that val
 | max_iterations | iterations | 500 | the most iterations of an equilibrium | tests/test_equilibrium.py |
 | max_seconds | s | 3 600 | the most seconds of an equilibrium. Its loop stops at the first of three: the gap reached, `max_iterations`, `max_seconds`; the record says which (`stopped_by`). A run stopped by its time depends on the machine | tests/test_equilibrium.py |
 | gap | none | 0.0001 | the relative gap at which an equilibrium stops; under logit routes the residual of the route flows | tests/test_equilibrium.py |
-| nest_scale | cost | 0.5 | openmobisim's scale of the route logit, mu; 1 / mu is often written theta | tests/test_logit.py, tests/test_transit_routes.py |
+| nest_scale | cost | 0.5 | the inverse of the route logit's scale mu (often written theta): mu = 1 / `nest_scale`, so 0.5 gives mu = 2 per cost unit; openmobisim's value. A smaller value makes the choice follow the costs more closely | tests/test_logit.py, tests/test_transit_routes.py |
 | max_routes | routes | 6 | the size of a pair's fixed route set at free-flow cost (`route_set = "fixed"`): its cheapest loopless route, then routes that differ by `link_penalty` and `path_size_penalty` (both 0: its cheapest loopless routes; among routes of equal cost at the last place the choice is then fixed but follows no rule to rely on). For every road assignment, how many of the routes it used (a DUE's loads, an SUE's set) the choice of mode prices and the map draws per pair and class: those of lowest cost at the final times (of equal cost the one of more flow, then the one found first), or all when it used fewer; the assignment keeps every route with its flow. In `run`, walkers on their shortest path (the default) have that one route. Transit under `routes = "logit"`: its cheapest routes at the class's costs, none of them at one stop twice | tests/test_logit.py, tests/test_transit_routes.py |
 | link_penalty | none | 0.2 | how the routes of a pair's set (car, bike, walk) are made to differ: each route after the first is the cheapest loopless route at link costs raised by the routes already in the set, a link that n of them take costing `link_penalty` x n x its cost more; the routes are then costed at their own costs. 0 gives the `max_routes` cheapest routes, which on a city's streets are nearly one route (on Delft, routes 2 to 6 of a bike set lie 91 % on the cheapest, median). 0.2 is where the routes stop growing apart fast on Delft: 24 % on the cheapest for bikes and 58 % for cars, the slowest route of a set taking 18 % and 19 % longer than its first route (medians; cars at the equilibrium's times). A value below about 0.05 can make the search slower than 0 (at 0.001 on Delft the search of the route sets takes 2.1 times as long for bikes and 2.4 times for cars); 0.2 makes it faster | tests/test_route_penalty.py |
 | path_size_penalty | cost | 0 | a second way to make the routes differ, in cost units: a link that n routes of the set take costs `path_size_penalty` x (its length / the first route's length) x n / (n + 1) more, which adds up to `path_size_penalty` x (1 - the route's path size) for a route as long as the first. On the two built-in cases it reaches the same spread as `link_penalty` with longer detours, because its raise does not shrink with the trip | tests/test_route_penalty.py |
@@ -29,3 +29,56 @@ Every parameter of openmobinet, with its unit, its default value, where that val
 | mode_iterations | iterations | 50 | the most iterations of the mode loop of `run` | tests/test_run.py |
 | mode_gap | none | 0.005 | the mode gap at which the mode loop of `run` stops: the trips its shares leave in another mode than the shares at its costs would, over all trips (0.005: half a percent). Chosen where the gap stops falling fast on the two built-in cases, after 1 to 5 iterations, the mode shares then within 0.03 percentage points of those after 100 iterations (DOTNET 0.024, Delft 0.008); a smaller gap and more iterations go further, slowly (successive averages): DOTNET's mode gap is 0.00036 after 50 iterations and 0.00018 after 100 | tests/test_run.py |
 | stop_gap_max | m | 1 500 | a stop farther than this from every node of a walk link is not joined to the network: vehicles pass it, nobody boards or alights there. the value of openmobisim's limit on the walk to a stop (El-Geneidy and others 2014: 85 % of walks to commuter rail are under 1 259 m) | tests/test_transit.py |
+
+## The coefficients of a class
+
+A class's cost of a route is the sum over its links of coefficient times attribute, plus the mode's constant (see
+[Classes and costs](classes-and-costs)); positive is worse. A class that gives no coefficient at all is time-only:
+1 on each time coefficient below and 0 on every other, so its cost is minutes. A class that gives some coefficients
+has 0 on those it leaves out. The names and the time-only default are openmobisim's; the built-in cases give every
+class the values of the last column but one, openmobisim's values for its example cases.
+
+| Coefficient | Unit | Default (time-only class) | Built-in cases | Meaning | Test |
+|---|---|---|---|---|---|
+| car_drive_min | cost per min | 1 | 0.1 | a minute driving a car link | tests/test_classes.py, tests/test_assign.py |
+| bike_ride_min | cost per min | 1 | 0.1 | a minute riding a bike link | tests/test_classes.py, tests/test_costs.py |
+| walk_min | cost per min | 1 | 0.165 | a minute walking a walk link | tests/test_classes.py, tests/test_run.py |
+| transit_in_vehicle_min | cost per min | 1 | 0.1 | a minute on board a transit vehicle | tests/test_classes.py, tests/test_transit_parts.py |
+| transit_access_min | cost per min | 1 | 0.165 | a minute walking from the zone to the first stop | tests/test_classes.py, tests/test_transit.py |
+| transit_egress_min | cost per min | 1 | 0.165 | a minute walking from the last stop to the zone | tests/test_classes.py, tests/test_transit.py |
+| transit_first_wait_min | cost per min | 1 | 0.145 | a minute waiting at the first stop | tests/test_classes.py, tests/test_transit_parts.py |
+| transit_transfer_wait_min | cost per min | 1 | 0.145 | a minute waiting at a stop of transfer | tests/test_classes.py, tests/test_transit.py |
+| transit_transfer_walk_min | cost per min | 1 | 0.165 | a minute walking between two stops at a transfer | tests/test_classes.py, tests/test_transit.py |
+| transit_transfers | cost per transfer | 0 | 0.5 | each boarding after the first | tests/test_classes.py, tests/test_transit_parts.py |
+| money_eur | cost per euro | 0 | 0.6 | a euro paid: the toll of a car link (its column `toll_eur`) and the fare of a transit line | tests/test_classes.py, tests/test_classes_complete.py |
+| car_ln_path_size | none | 0 | -1 | b in the choice of car routes, $-\mu c_r - b \ln PS_r$: 0 the plain logit, -1 the path-size logit | tests/test_classes.py, tests/test_logit.py |
+| bike_ln_path_size | none | 0 | 0 | b in the choice of bike routes | tests/test_classes.py, tests/test_logit.py |
+| walk_ln_path_size | none | 0 | 0 | b in the choice of walking routes (walkers take their shortest path in `run`) | tests/test_classes.py |
+| transit_ln_path_size | none | 0 | 0 | b in the choice of transit routes, the path size by riding minutes | tests/test_classes.py, tests/test_transit_routes.py |
+| is_car | cost | 0 | 0 | the car's alternative-specific constant (ASC), added to its cost in the choice of mode | tests/test_classes.py, tests/test_classes_complete.py |
+| is_bike | cost | 0 | 0 | the bike's alternative-specific constant | tests/test_classes.py, tests/test_logit.py |
+| is_walk | cost | 0 | 0.5 | walking's alternative-specific constant | tests/test_classes.py, tests/test_run.py |
+| is_transit | cost | 0 | 0.25 | transit's alternative-specific constant | tests/test_classes.py, tests/test_run.py |
+| `<mode>.<column>` | cost per unit of the column | 0 | none | any numeric link column as an attribute of the mode's cost, for example `bike.stress_m` or `car.toll_eur` (a class's own `car.toll_eur` replaces `money_eur` on tolls) | tests/test_classes.py, tests/test_costs.py |
+
+Each class also has:
+
+| Setting | Unit | Default | Built-in cases | Meaning | Test |
+|---|---|---|---|---|---|
+| car_equivalent | cars | 1 | 1 | how many cars a vehicle of the class counts as in the delay function | tests/test_classes_complete.py, tests/test_assign.py |
+| barred | a link column | none | none | the name of a true/false link column: the links where it is true cost infinity for the class | tests/test_classes.py, tests/test_costs.py |
+
+## Centroids and connectors: `network.connect`
+
+The settings of `network.connect`, which gives a zone without a node a centroid and connectors (see [Zones,
+centroids and connectors](zones)).
+
+| Setting | Unit | Default | Meaning | Test |
+|---|---|---|---|---|
+| k | connectors | 3 | the most street nodes a centroid is joined to, per mode | tests/test_connect.py |
+| modes | modes | car, bike, walk | the modes the connectors serve | tests/test_connect.py |
+| min_gap_m | m | 100 | a node taken after the first is at least this far from every node already taken | tests/test_connect.py |
+| max_length_m | m | 250 | a node taken after the first is at most this far from the centroid | tests/test_connect.py |
+| car_speed_km_h | km/h | 30 | the car speed of a connector | tests/test_connect.py |
+| capacity_veh_h | vehicles per hour | 99 999 | the capacity of a connector, so high that it never congests | tests/test_connect.py |
+| not_on | road classes | motorway, motorway_link, trunk, trunk_link | for cars, a node of such a link is never taken | tests/test_connect.py |

@@ -11,15 +11,14 @@ The routes are found on a graph of stops in which every walk is one arc (`StopGr
 routes of a pair then differ in their boardings or alightings, never in the streets walked. The choice
 among them is the logit of the other modes,
 
-    P_r proportional to exp(-c_r / mu - b * ln PS_r)
+    P_r proportional to exp(-c_r / nest_scale - b * ln PS_r)
 
-with mu the `nest_scale`, b the class's coefficient `transit_ln_path_size` and PS_r the route's path size by riding
-minutes. With b = 0, the default, it is the plain logit. With b = -1 routes that share most of their ride (the same
-line boarded one stop earlier) count as nearly one route; the cost of transit can then lie above the cost of its
-cheapest route, and rise with `max_routes`, because a poor route that shares a good route's ride lowers the good
-route's path size. The cost of transit for a pair is the logsum, -mu * ln of the sum of the
-exponentials, plus the mode's constant.
-"""
+(the manual's scale mu is 1 / `nest_scale`), with b the class's coefficient `transit_ln_path_size` and PS_r the route's
+path size by riding minutes. With b = 0, the default, it is the plain logit. With b = -1 routes that share most of their
+ride (the same line boarded one stop earlier) count as nearly one route; the cost of transit can then lie above the cost
+of its cheapest route, and rise with `max_routes`, because a poor route that shares a good route's ride lowers the good
+route's path size. The cost of transit for a pair is the logsum, -nest_scale * ln of the sum of the exponentials, plus
+the mode's constant."""
 
 import hashlib
 import weakref

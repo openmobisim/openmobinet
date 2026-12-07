@@ -41,6 +41,8 @@ pip install openmobinet
 ## Results
 
 - [Reading results](results): every table of a result, the record, saving and opening.
+- [Skims](skims): the zone-to-zone costs, times and distances of each mode, from a model's result or for every
+  pair of zones.
 - [The interactive map](map): what it shows and how to use it.
 - [Figures](figures): the figures of `omn.plot`.
 
@@ -48,9 +50,13 @@ pip install openmobinet
 
 - [The user equilibrium of cars](benchmarks): the three methods (successive averages, Frank-Wolfe, biconjugate
   Frank-Wolfe) on five networks whose equilibrium is known: how close each run's link flows are to the known
-  flows when it stops, what stopped it, and how long it took.
+  flows, where each method reached the default gap and a smaller one, and how long it took.
 - [The methods and their tests](tests): what the tests of each method check, and where their expected values come
   from.
+
+## References
+
+- [References](references): the works the manual cites, each with its link.
 
 ```{toctree}
 :hidden:
@@ -87,6 +93,7 @@ parameters
 :caption: Results
 
 results
+skims
 map
 figures
 ```
@@ -97,4 +104,11 @@ figures
 
 benchmarks
 tests
+```
+
+```{toctree}
+:hidden:
+:caption: References
+
+references
 ```

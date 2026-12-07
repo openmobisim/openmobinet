@@ -187,7 +187,7 @@ The lengths were left out, so each link takes the straight line between its ends
 classes were left out, so the one class `everyone` is time-only: its cost is minutes. At the equilibrium both roads
 take 2.60 minutes, and 865 of the 2 000 trips per hour take the straight road: each road's time,
 $2.4\,(1 + 0.15\,(865/1000)^4)$ and $2.56\,(1 + 0.15\,(1135/2000)^4)$ minutes, is the same, as Wardrop's first
-principle asks.
+principle asks ([Wardrop 1952](#wardrop-1952)).
 
 `network.summary()` counts the links, their length and the connectors per mode, the capacities, the nodes,
 centroids and zones; `network.check()` lists the network's problems (zones that cannot reach others, dead ends,
