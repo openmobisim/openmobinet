@@ -334,14 +334,14 @@ def test_nobody_boards_where_no_ride_leads_to_the_destination():
 
 # Two classes in one run. One line every 10 min from S1 to S2 in 10 min; both classes wait 5 min at 1 per minute;
 # class a rides at 1 per minute (cost 15), class b at 2 (cost 25). 30 and 100 trips per hour.
-def two_classes():
+def two_classes(**settings):
     network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
     transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
     time_only = {name: 1.0 for name in PRICED if name.endswith("_min")}
     classes = omn.Classes({"a": {"coefficients": time_only}, "b": {"coefficients": {**time_only, "transit_in_vehicle_min": 2.0}}})
     rows = [("O", "D", "a", "transit", 30.0), ("O", "D", "b", "transit", 100.0)]
     demand = omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
-    return omn.assign_transit(network, transit, demand, classes)
+    return omn.assign_transit(network, transit, demand, classes, **settings)
 
 
 def test_each_class_pays_its_own_coefficients():
@@ -351,6 +351,11 @@ def test_each_class_pays_its_own_coefficients():
 
 def test_the_lines_carry_the_travellers_of_all_classes():
     assert two_classes().lines["boardings"].tolist() == [130.0, 0.0]
+
+
+def test_the_lines_carry_the_travellers_of_all_classes_by_logit_routes():
+    # One line, one route for each class: 30 + 100 = 130 board at S1.
+    assert two_classes(routes="logit").lines["boardings"].tolist() == [130.0, 0.0]
 
 
 def test_the_record_counts_as_assigned_only_the_trips_with_a_journey():

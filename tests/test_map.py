@@ -144,6 +144,16 @@ def test_positions_in_degrees_are_put_on_a_plane_in_metres(tmp_path):
     assert (arrays["ny"][1] - arrays["ny"][0]) / 10 == pytest.approx(metres, abs=0.05)  # to the decimetre
 
 
+def test_positions_in_degrees_are_narrowed_east_west_by_the_cosine_of_the_latitude(tmp_path):
+    """Two nodes 0.01 degree of longitude apart at 60 degrees north are R x 0.01 x pi / 180 x cos(60) = 555.98 m
+    apart (R = 6 371 008.8 m; cos(60 degrees) = 1 / 2)."""
+    nodes = pd.DataFrame({"node_id": ["a", "b"], "lon_deg": [4.0, 4.01], "lat_deg": [60.0, 60.0]})
+    links = pd.DataFrame({"link_id": ["ab"], "upstream": ["a"], "downstream": ["b"], "modes": ["car"], "car_speed_km_h": [50.0]})
+    _, arrays = read(omn.Network.from_tables(nodes, links).map(tmp_path / "net.html"))
+    metres = 6_371_008.8 * 0.01 * math.pi / 180 * 0.5
+    assert (arrays["nx"][1] - arrays["nx"][0]) / 10 == pytest.approx(metres, abs=0.05)  # to the decimetre
+
+
 def test_each_zones_outline_is_held_point_by_point(tmp_path):
     """Zone S's outline has 4 points, at the square's corners (in dm); zone T has none."""
     _, arrays = read(network().map(tmp_path / "net.html"))

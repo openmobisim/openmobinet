@@ -130,6 +130,14 @@ def test_the_loop_stops_at_the_first_mode_gap_at_or_below_mode_gap():
     assert (found["iterations"], found["stopped_by"]) == (3, "mode_gap")
 
 
+def test_a_mode_gap_of_exactly_mode_gap_stops_the_loop():
+    # Without congestion the first target equals the first demands: the mode gap is exactly 0, which a `mode_gap`
+    # of 0 accepts at the first iteration.
+    network = network_of([car("car", 10.0), bike("bike", 3000.0)])
+    found = run(network, [("A", "B", "c", "car;bike", 100.0)], mode_gap=0.0).record["found"]
+    assert (found["iterations"], found["stopped_by"]) == (1, "mode_gap")
+
+
 def test_the_record_holds_the_last_mode_gap():
     _, gaps = hand_loop(3)
     assert car_or_bike(mode_iterations=3, mode_gap=0.0).record["found"]["mode_gap"] == pytest.approx(gaps[-1], rel=1e-9)

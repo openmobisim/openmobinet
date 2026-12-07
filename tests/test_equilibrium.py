@@ -182,6 +182,14 @@ def test_a_run_that_reaches_its_gap_says_so():
     assert run(two_links(), gap=1e-2).record["found"]["stopped_by"] == "gap"
 
 
+def test_a_run_stops_when_its_gap_equals_the_gap_asked():
+    # One link from A to B: all trips are on the only route from the start, so the gap is exactly 0 at iteration 1.
+    # With 0 asked the run stops there, by its gap.
+    result = run(case_of([("only", "A", "B", 10.0, 1000.0, 0.15, 4.0)], [("A", "B", 500.0)]), gap=0.0, max_iterations=5)
+    assert result.iterations["gap"].tolist() == [0.0]
+    assert result.record["found"]["stopped_by"] == "gap"
+
+
 def test_a_run_that_uses_up_its_iterations_says_so():
     assert run(two_links(10.0, 12.0), method="msa", gap=0.0, max_iterations=5).record["found"]["stopped_by"] == "max_iterations"
 

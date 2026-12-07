@@ -125,6 +125,12 @@ def test_through_is_true_where_it_is_not_given():
     assert network().nodes["through"].tolist() == [True, True, True]
 
 
+def test_through_is_true_where_its_cell_is_empty():
+    # TABLES: `through` is optional and true by default; an empty cell is a value not given.
+    given = nodes().assign(through=[True, None, False])
+    assert network(the_nodes=given).nodes["through"].tolist() == [True, True, False]
+
+
 def test_the_parameters_default_to_the_network_speeds():
     built = network()
     assert built.parameters == {"bike_speed": 15.0, "walk_speed": 4.8}

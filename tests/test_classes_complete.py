@@ -167,8 +167,8 @@ def barred(**settings):
 
 @pytest.mark.parametrize(
     "settings",
-    [{"congestion": False}, {"gap": 1e-9}, {"routes": "logit"}],
-    ids=["all_or_nothing", "user_equilibrium", "stochastic_equilibrium"],
+    [{"congestion": False}, {"gap": 1e-9}, {"routes": "logit"}, {"routes": "logit", "route_set": "grown"}],
+    ids=["all_or_nothing", "user_equilibrium", "stochastic_equilibrium", "stochastic_equilibrium_link_based"],
 )
 def test_barred_a_link_carries_none_of_the_class_barred_from_it(settings):
     assert class_flows(barred(**settings))[("fast", "truck")] == 0.0
