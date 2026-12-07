@@ -106,12 +106,12 @@ def test_the_minutes_in_vehicles_of_common_lines_are_the_frequency_weighted_mean
 
 
 # Under the logit the same two lines are two routes: A with a wait of 5 min and a ride of 10 (15 min), B with a wait
-# of 10 and a ride of 12 (22 min); the share of A is 1 / (1 + exp(-(22 - 15) / mu)) (test_transit_routes.py).
-@pytest.mark.parametrize("mu", [0.5, 4.0])
+# of 10 and a ride of 12 (22 min); the share of A is 1 / (1 + exp(-(22 - 15) / nest_scale)) (test_transit_routes.py).
+@pytest.mark.parametrize("nest_scale", [0.5, 4.0])
 @pytest.mark.parametrize("column, on_a, on_b", [("wait_min", 5.0, 10.0), ("in_vehicle_min", 10.0, 12.0), ("time_min", 15.0, 22.0)])
-def test_the_logits_parts_are_the_probability_weighted_mean_of_the_two_routes(mu, column, on_a, on_b):
-    share = 1 / (1 + math.exp(-(22.0 - 15.0) / mu))
-    assert skim(common_lines(routes="logit", max_routes=2, nest_scale=mu), column) == pytest.approx([share * on_a + (1 - share) * on_b], rel=1e-12)
+def test_the_logits_parts_are_the_probability_weighted_mean_of_the_two_routes(nest_scale, column, on_a, on_b):
+    share = 1 / (1 + math.exp(-(22.0 - 15.0) / nest_scale))
+    assert skim(common_lines(routes="logit", max_routes=2, nest_scale=nest_scale), column) == pytest.approx([share * on_a + (1 - share) * on_b], rel=1e-12)
 
 
 def test_each_logit_routes_time_is_its_wait_and_its_ride():

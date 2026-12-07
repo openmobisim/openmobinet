@@ -228,22 +228,23 @@ def test_the_record_holds_each_modes_share_of_the_trips():
 
 # The nested logit at closed form. Bike has two routes that share no link: 3 km direct (12 min, cost 1.2) and 3.5 km
 # by M (14 min, cost 1.4); car one route of 8 min (cost 0.8), without congestion. The bike's cost is its logsum
-# L = -mu ln(exp(-1.2 / mu) + exp(-1.4 / mu)), and the car's share exp(-0.8) / (exp(-0.8) + exp(-L)).
-@pytest.mark.parametrize("mu", [0.5, 1.0])
-def test_the_nested_logit_shares_the_modes_by_the_logsum_of_their_routes(mu):
+# L = -nest_scale ln(exp(-1.2 / nest_scale) + exp(-1.4 / nest_scale)), and the car's share
+# exp(-0.8) / (exp(-0.8) + exp(-L)).
+@pytest.mark.parametrize("nest_scale", [0.5, 1.0])
+def test_the_nested_logit_shares_the_modes_by_the_logsum_of_their_routes(nest_scale):
     network = network_of(
         [car("car", 8.0), bike("direct", 3000.0), bike("am", 1000.0, down="M"), bike("mb", 2500.0, up="M")],
         points={"A": 0.0, "M": 1000.0, "B": 3000.0},
     )
-    logsum = -mu * math.log(math.exp(-1.2 / mu) + math.exp(-1.4 / mu))
+    logsum = -nest_scale * math.log(math.exp(-1.2 / nest_scale) + math.exp(-1.4 / nest_scale))
     expected = math.exp(-0.8) / (math.exp(-0.8) + math.exp(-logsum))
-    assert share_of(run(network, [("A", "B", "c", "car;bike", 100.0)], nest_scale=mu), "car") == pytest.approx(expected, rel=1e-12)
+    assert share_of(run(network, [("A", "B", "c", "car;bike", 100.0)], nest_scale=nest_scale), "car") == pytest.approx(expected, rel=1e-12)
 
 
 # A car pair with two routes of equal cost at equilibrium: two links side by side, 10 min and
 # 1 000 veh/h each, 2 000 trips/h by car only. At equilibrium each carries 1 000: 11.5 min, cost 1.15. With the
-# plain logit (b = 0) the car's cost is the logsum of two equal routes, 1.15 - mu ln 2.
-def test_two_car_routes_of_equal_equilibrium_cost_have_the_logsum_least_cost_minus_mu_ln_2():
+# plain logit (b = 0) the car's cost is the logsum of two equal routes, 1.15 - nest_scale ln 2.
+def test_two_car_routes_of_equal_equilibrium_cost_have_the_logsum_least_cost_minus_nest_scale_ln_2():
     network = network_of([car("one", 10.0, 1000.0), car("two", 10.0, 1000.0)])
     result = run(network, [("A", "B", "c", "car", 2000.0)], {**TENTH, "car_ln_path_size": 0.0})
     assert cost_of(result, "car") == pytest.approx(1.15 - 0.5 * math.log(2.0), rel=1e-9)
@@ -251,7 +252,8 @@ def test_two_car_routes_of_equal_equilibrium_cost_have_the_logsum_least_cost_min
 
 # The path-size term in a mode's cost. Three bike routes of 6 km (those of test_logit.py): two share their first 2 km
 # (path size 5/6 each), the third shares nothing (1). With b = -1 the logsum is
-# -mu ln sum exp(-c / mu + ln PS) = c - mu ln(5/6 + 5/6 + 1) = 2.4 - 0.5 ln(8/3), at 24 min and 0.1 per minute.
+# -nest_scale ln sum exp(-c / nest_scale + ln PS) = c - nest_scale ln(5/6 + 5/6 + 1) = 2.4 - 0.5 ln(8/3), at 24 min
+# and 0.1 per minute.
 def test_a_modes_cost_holds_the_path_size_term():
     network = network_of(
         [bike("ad1", 4000.0, up="M"), bike("ad2", 4000.0, up="M"), bike("am", 2000.0, down="M"), bike("direct", 6000.0)],

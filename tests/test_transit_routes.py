@@ -23,23 +23,23 @@ ROW = [("O", "D", "everyone", "transit", 100.0)]
 
 # Two lines between the same two stops, on the nodes of zones O and D. Line A every 10 min rides 10 min: a wait of
 # 5 min, 15 in all. Line B every 20 min rides 12 min: a wait of 10 min, 22 in all. They share no ride, so each has
-# path size 1, and the share of A is 1 / (1 + exp(-(22 - 15) / mu)).
+# path size 1, and the share of A is 1 / (1 + exp(-(22 - 15) / nest_scale)).
 def two_lines(**settings):
     network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
     transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0]), "B": (20.0, 0.0, ["S1", "S2"], [12.0])})
     return run(network, transit, ROW, routes="logit", max_routes=2, **settings)
 
 
-@pytest.mark.parametrize("mu", [0.5, 1.0, 4.0])
-def test_two_lines_share_the_travellers_by_the_logit_of_their_costs(mu):
-    share = 1 / (1 + math.exp(-(22.0 - 15.0) / mu))
-    assert two_lines(nest_scale=mu).routes["probability"].tolist() == pytest.approx([share, 1 - share], rel=1e-12)
+@pytest.mark.parametrize("nest_scale", [0.5, 1.0, 4.0])
+def test_two_lines_share_the_travellers_by_the_logit_of_their_costs(nest_scale):
+    share = 1 / (1 + math.exp(-(22.0 - 15.0) / nest_scale))
+    assert two_lines(nest_scale=nest_scale).routes["probability"].tolist() == pytest.approx([share, 1 - share], rel=1e-12)
 
 
-@pytest.mark.parametrize("mu", [0.5, 4.0])
-def test_the_cost_of_transit_is_the_logsum_of_the_routes(mu):
-    logsum = -mu * math.log(math.exp(-15.0 / mu) + math.exp(-22.0 / mu))
-    assert cost(two_lines(nest_scale=mu)) == pytest.approx([logsum], rel=1e-12)
+@pytest.mark.parametrize("nest_scale", [0.5, 4.0])
+def test_the_cost_of_transit_is_the_logsum_of_the_routes(nest_scale):
+    logsum = -nest_scale * math.log(math.exp(-15.0 / nest_scale) + math.exp(-22.0 / nest_scale))
+    assert cost(two_lines(nest_scale=nest_scale)) == pytest.approx([logsum], rel=1e-12)
 
 
 def test_each_route_costs_its_wait_and_its_ride():
@@ -165,12 +165,13 @@ TIME_ONLY = {name: 1.0 for name in PRICED if name.endswith("_min")}
 
 
 def test_by_default_the_logsum_is_the_plain_logits():
-    # Each route: waits of 5 + 5 min and rides of 15 min: 25. Two routes of equal cost: 25 - mu * ln 2, mu 0.5.
+    # Each route: waits of 5 + 5 min and rides of 15 min: 25. Two routes of equal cost: 25 - nest_scale * ln 2,
+    # nest_scale 0.5.
     assert cost(shared_ride()) == pytest.approx([25.0 - 0.5 * math.log(2)], rel=1e-12)
 
 
 def test_with_the_path_size_on_the_logsum_counts_routes_that_share_a_ride_as_less_than_two():
-    # With the class's `transit_ln_path_size` at -1: 25 - mu * ln(2 * 2 / 3).
+    # With the class's `transit_ln_path_size` at -1: 25 - nest_scale * ln(2 * 2 / 3).
     result = shared_ride({**TIME_ONLY, "transit_ln_path_size": -1.0})
     assert cost(result) == pytest.approx([25.0 - 0.5 * math.log(4 / 3)], rel=1e-12)
 

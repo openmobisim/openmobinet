@@ -203,9 +203,9 @@ def test_car_equivalents_set_the_time_of_a_link_under_logit_routes():
 
 def test_car_equivalents_set_the_fixed_point_of_a_stochastic_equilibrium():
     """Two parallel links, 10 and 12 min, capacity 1 000 veh/h each; the 500 cars and 500 trucks above, both
-    time-only, mu = 1, so both take link one with the same probability p. Link one carries 1 500 p car equivalents
-    and link two 1 500 (1 - p); p solves p = 1 / (1 + exp(t1(1 500 p) - t2(1 500 (1 - p)))), by bisection here:
-    0.6612 (counting vehicles, 1 000 p, would give 0.8002). Successive averages: two tiers, the largest error of a
+    time-only, nest_scale = 1, so both take link one with the same probability p. Link one carries 1 500 p car
+    equivalents and link two 1 500 (1 - p); p solves p = 1 / (1 + exp(t1(1 500 p) - t2(1 500 (1 - p)))), by bisection
+    here: 0.6612 (counting vehicles, 1 000 p, would give 0.8002). Successive averages: two tiers, the largest error of a
     class's flow on link one after 10 and after 1 000 iterations, the second smaller and under 1e-8 of the flow
     (measured: 3.3e-4 after 10, 6.0e-11 after 1 000; the bound is this test's)."""
     p = bisect(lambda q: q - 1 / (1 + math.exp(bpr(10.0, 1500.0 * q) - bpr(12.0, 1500.0 * (1 - q)))), 0.0, 1.0)
@@ -252,8 +252,8 @@ def test_bike_stress_does_not_move_a_class_without_the_coefficient():
 
 @pytest.mark.parametrize("beta", [THRESHOLD - 0.0005, THRESHOLD + 0.0005], ids=["below", "above"])
 def test_bike_stress_under_logit_routes_gives_the_calm_route_its_binary_logit_share(beta):
-    # The two routes share no link (path size 1 each): P(calm) = 1 / (1 + exp((6 - 2 100 beta) / mu)), mu = 0.5;
-    # 0.109 below the threshold and 0.891 above it.
+    # The two routes share no link (path size 1 each): P(calm) = 1 / (1 + exp((6 - 2 100 beta) / nest_scale)),
+    # nest_scale = 0.5; 0.109 below the threshold and 0.891 above it.
     calm = stressed(beta, routes="logit").routes.set_index("links").loc["side1;side2", "probability"]
     assert calm == pytest.approx(1 / (1 + math.exp((6.0 - 2100.0 * beta) / 0.5)), rel=1e-12)
 
@@ -323,7 +323,7 @@ def test_twins_share_one_route_set():
 
 
 def test_twins_under_logit_routes_each_take_their_trips_times_the_binary_logit():
-    # No congestion, mu = 0.5: P(one) = 1 / (1 + exp(-(12 - 10) / 0.5)) for both classes.
+    # No congestion, nest_scale = 0.5: P(one) = 1 / (1 + exp(-(12 - 10) / 0.5)) for both classes.
     p = 1 / (1 + math.exp(-4.0))
     flows = class_flows(run(parallel([10.0, 12.0]), TWIN_ROWS, TWINS, routes="logit", congestion=False))
     expected = {("one", "x"): 1500 * p, ("two", "x"): 1500 * (1 - p), ("one", "y"): 500 * p, ("two", "y"): 500 * (1 - p)}
@@ -346,9 +346,9 @@ def test_twins_at_equilibrium_each_use_only_links_of_their_shortest_routes():
     assert max(time[link] - time.min() for link, _ in used) == pytest.approx(0.0, abs=1e-6)
 
 
-# Each class's own coefficients in the logit: two links of 10 and 13 min without congestion, mu = 1. A class paying 1
-# per minute takes link one with 1 / (1 + exp(-3)); a class paying 2 per minute sees a difference of 6: 1 / (1 +
-# exp(-6)).
+# Each class's own coefficients in the logit: two links of 10 and 13 min without congestion, nest_scale = 1. A class
+# paying 1 per minute takes link one with 1 / (1 + exp(-3)); a class paying 2 per minute sees a difference of 6:
+# 1 / (1 + exp(-6)).
 def test_each_class_takes_the_logit_of_its_own_costs():
     classes = omn.Classes({"one_per_minute": {}, "two_per_minute": {"coefficients": {"car_drive_min": 2.0}}})
     rows = [("A", "B", "one_per_minute", "car", 100.0), ("A", "B", "two_per_minute", "car", 100.0)]
@@ -390,7 +390,7 @@ def test_constant_each_logit_route_cost_holds_it():
 
 
 def test_constant_the_logsum_skim_holds_it():
-    # -mu ln(exp(-10 / mu) + exp(-13 / mu)) + 5 at mu = 0.5.
+    # -nest_scale ln(exp(-10 / nest_scale) + exp(-13 / nest_scale)) + 5 at nest_scale = 0.5.
     expected = -0.5 * math.log(math.exp(-20.0) + math.exp(-26.0)) + 5.0
     skims = run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, routes="logit", congestion=False).skims
     assert skims["cost"].tolist() == pytest.approx([expected], rel=1e-12)
