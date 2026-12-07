@@ -125,6 +125,12 @@ def test_through_is_true_where_it_is_not_given():
     assert network().nodes["through"].tolist() == [True, True, True]
 
 
+def test_through_is_true_where_its_cell_is_empty():
+    # TABLES: `through` is optional and true by default; an empty cell is a value not given.
+    given = nodes().assign(through=[True, None, False])
+    assert network(the_nodes=given).nodes["through"].tolist() == [True, True, False]
+
+
 def test_the_parameters_default_to_the_network_speeds():
     built = network()
     assert built.parameters == {"bike_speed": 15.0, "walk_speed": 4.8}
@@ -138,10 +144,18 @@ def test_the_tables_returned_are_copies():
     assert built.links.loc[0, "capacity_veh_h"] == 1800.0 and built.nodes.loc[0, "x_m"] == 0.0
 
 
-def test_the_input_table_is_not_changed():
-    given = links().drop(columns="length_m")
-    network(the_links=given)
-    assert "length_m" not in given.columns
+def test_the_input_tables_are_not_changed():
+    # Whole numbers as identifiers and as capacities: reading makes the first text and the second real numbers, so
+    # a reader that worked on the caller's tables would change them. Each is compared with a copy taken before.
+    given_nodes = pd.DataFrame({"node_id": [1, 2], "x_m": [0, 300], "y_m": [0, 0]})
+    given_links = pd.DataFrame(
+        {"link_id": [7, 8], "upstream": [1, 2], "downstream": [2, 1], "modes": ["car", "car"], "car_speed_km_h": [50, 50], "capacity_veh_h": [1800, 600]}
+    )
+    given_zones = pd.DataFrame({"zone_id": [10, 20], "node_id": [1, 2]})
+    before = [table.copy() for table in (given_nodes, given_links, given_zones)]
+    omn.Network.from_tables(given_nodes, given_links, given_zones)
+    for table, kept in zip((given_nodes, given_links, given_zones), before):
+        pd.testing.assert_frame_equal(table, kept)
 
 
 # Changes: each returns a new network and leaves the old one as it was.

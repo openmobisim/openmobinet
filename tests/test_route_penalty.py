@@ -56,8 +56,8 @@ def side_step():
     return case_of(SIDE_STEP_NODES, side_step_links())
 
 
-def logsum(costs, mu=0.5):
-    return -mu * math.log(sum(math.exp(-c / mu) for c in costs))
+def logsum(costs, nest_scale=0.5):
+    return -nest_scale * math.log(sum(math.exp(-c / nest_scale) for c in costs))
 
 
 @pytest.mark.parametrize(("link_penalty", "routes"), [(0.0, ["om;md", "os;sm;md"]), (0.1, ["om;md", "os;sm;md"]), (0.3, ["om;md", "od"])])

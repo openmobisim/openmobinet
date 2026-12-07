@@ -91,8 +91,8 @@ def test_zones_are_drawn_as_an_area_a_star_and_a_square():
     network, _ = case()
     ax = omn.plot.network(network, zones=True)
     assert paths_in(ax) == [8, 4, 1]  # links, connectors, the one outline
-    markers = {line.get_marker(): len(line.get_xdata()) for line in ax.lines}
-    assert markers == {"*": 1, "s": 1}  # zone S on its centroid, zone T on a network node
+    markers = {line.get_marker(): list(zip(line.get_xdata(), line.get_ydata())) for line in ax.lines}
+    assert markers == {"*": [(500.0, 500.0)], "s": [(1000.0, 0.0)]}  # zone S on its centroid, zone T on node n2
 
 
 def test_the_link_with_the_largest_value_takes_the_top_colour_of_the_map():
@@ -147,8 +147,11 @@ def test_the_two_directions_of_a_street_lie_side_by_side():
 
 
 def test_zones_by_value_fills_each_outline():
+    """Zone S's outline is the square of 1 000 m: the one area drawn has its four corners."""
     network, _ = case()
-    assert len(omn.plot.zones(network, "jobs").collections[0].get_paths()) == 1  # zone S
+    areas = omn.plot.zones(network, "jobs").collections[0]
+    assert isinstance(areas, matplotlib.collections.PolyCollection)
+    assert [path.vertices[:4].tolist() for path in areas.get_paths()] == [[[0.0, 0.0], [1000.0, 0.0], [1000.0, 1000.0], [0.0, 1000.0]]]
 
 
 def test_zones_by_value_marks_a_zone_without_an_outline_at_its_point():
@@ -163,11 +166,15 @@ def test_the_zone_with_the_largest_value_takes_the_top_colour_of_the_map():
 
 
 def test_desire_lines_add_the_two_directions_of_a_pair():
-    network, demand = case()
-    ax = omn.plot.desire_lines(demand, network, max_width=8.0)
-    lines = ax.collections[0]
-    assert len(lines.get_paths()) == 1  # S to T and T to S are one line
-    assert lines.get_linewidths().tolist() == [8.0]  # the only pair is the widest
+    """S to T 60 and T to S 40 trips per hour are one line of 100; S to U 80 is a line of 80: widths 8 and 6.4 points
+    (were the larger direction taken, 60 against 80: 6 and 8)."""
+    network, _ = case()
+    zones = pd.concat([network.zones, pd.DataFrame({"zone_id": ["U"], "node_id": ["n4"], "shape": [None], "jobs": [10.0]})], ignore_index=True)
+    network = network.replace(zones=zones)
+    rows = [("S", "T", "everyone", "car", 60.0), ("T", "S", "everyone", "car", 40.0), ("S", "U", "everyone", "car", 80.0)]
+    demand = omn.Demand.from_table(pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"]), network)
+    lines = omn.plot.desire_lines(demand, network, max_width=8.0).collections[0]
+    assert sorted(np.asarray(lines.get_linewidths()).tolist()) == pytest.approx([6.4, 8.0])
 
 
 def test_a_route_is_drawn_over_the_network():

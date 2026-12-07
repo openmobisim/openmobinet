@@ -131,8 +131,9 @@ def test_no_node_beyond_max_length_is_taken_after_the_nearest():
 
 
 def test_a_zone_that_names_a_node_is_left_alone():
-    zones = pd.concat([zone_at(100, 130), pd.DataFrame({"zone_id": ["W"], "node_id": ["240_240"]})])
-    network = connected(grid_nodes(), grid_links(), zones)
+    # W names the node 240_240 and has a point of its own, (250, 250): without the rule it would get a centroid there.
+    named = pd.DataFrame({"zone_id": ["W"], "node_id": ["240_240"], "x_m": [250.0], "y_m": [250.0]})
+    network = connected(grid_nodes(), grid_links(), pd.concat([zone_at(100, 130), named]))
     assert network.zones.set_index("zone_id").loc["W", "node_id"] == "240_240"
     assert "centroid_W" not in set(network.nodes["node_id"])
     assert ends(network, "W") == {}

@@ -61,6 +61,20 @@ def test_the_gmns_columns_take_the_tables_names_and_the_others_are_carried(both)
         assert column not in links.columns
 
 
+def test_the_second_links_columns_are_its_line_in_the_file(both):
+    # Sioux Falls has every link in both directions with the same capacity and time, alpha 0.15 and beta 4 on every
+    # link, and the two publishers round the lengths differently, so the comparison with TNTP cannot see a link's
+    # direction, its length or which of alpha and beta is which. link.csv, its line for link 2: from node 1 to node
+    # 3, length 6436 (m), capacity 23403.47319, free_speed 96.54 (km/h), vdf_alpha 0.15, vdf_beta 4, vdf_fftt 4 (min).
+    link = both[0].network.links.set_index("link_id").loc["2"]
+    assert (link["upstream"], link["downstream"]) == ("1", "3")
+    assert link["length_m"] == 6436.0
+    assert link["capacity_veh_h"] == 23403.47319
+    assert link["car_speed_km_h"] == 96.54
+    assert (link["bpr_alpha"], link["bpr_beta"]) == (0.15, 4.0)
+    assert link["car_time_min"] == 4.0
+
+
 def test_a_linestrings_inner_points_become_the_shape(tmp_path):
     (tmp_path / "node.csv").write_text("node_id,zone_id,x_coord,y_coord\n1,1,4.0,52.0\n2,2,4.1,52.0\n")
     (tmp_path / "link.csv").write_text(

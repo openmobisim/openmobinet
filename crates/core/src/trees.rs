@@ -489,9 +489,11 @@ mod tests {
     #[test]
     fn a_route_is_its_arcs_from_the_origin_to_the_destination() {
         let (graph, cost) = diamond(vec![true; 4]);
-        let (lengths, arcs) = paths(&graph, &cost, &[0, 3, 0], &[3, 0, 0], 1).unwrap();
-        assert_eq!(lengths, [3, 0, 0]);
-        assert_eq!(arcs, [0, 2, 4]);
+        // The pair 0 to 2 (arcs 0 and 2, cost 3; arc 1 alone costs 4) comes after a row without an arc, so that a
+        // route put at the wrong row is seen.
+        let (lengths, arcs) = paths(&graph, &cost, &[0, 3, 0, 0], &[3, 0, 0, 2], 1).unwrap();
+        assert_eq!(lengths, [3, 0, 0, 2]);
+        assert_eq!(arcs, [0, 2, 4, 0, 2]);
     }
 
     #[test]

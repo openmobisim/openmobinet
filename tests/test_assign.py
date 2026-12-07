@@ -1,6 +1,7 @@
 """All-or-nothing assignment, skims and the shortest route, through the public interface.
 
 Sioux Falls: expected costs are networkx's on the links read from the same files; expected totals follow from them.
+DOTNET: each mode's skim times are networkx's on that mode's links.
 The hand network: every expected flow is worked out by hand below.
 """
 
@@ -73,6 +74,36 @@ def test_sioux_falls_all_or_nothing_runs_under_a_tenth_of_a_second(sioux_falls):
     started = time.perf_counter()
     all_or_nothing(sioux_falls)
     assert time.perf_counter() - started < 0.1
+
+
+def dotnet_times(network, mode):
+    """networkx's least time from every zone's node to every node of the built-in case DOTNET by `mode`, on the
+    links whose `modes` name it: a link's time is its length over the mode's speed (the link's car_speed_km_h for
+    cars, the network's bike_speed and walk_speed for bikes and walkers), the quicker of parallel links, and no route
+    leaving a node with `through = false` other than its origin."""
+    links = network.links[network.links["modes"].str.split(";").apply(lambda modes: mode in modes)]
+    speed = links["car_speed_km_h"] if mode == "car" else network.parameters[f"{mode}_speed"]
+    graph = nx.DiGraph()
+    for a, b, minutes in zip(links["upstream"], links["downstream"], links["length_m"] / 1000.0 / speed * 60.0):
+        if not graph.has_edge(a, b) or minutes < graph[a][b]["minutes"]:
+            graph.add_edge(a, b, minutes=minutes)
+    closed = set(network.nodes["node_id"][~network.nodes["through"]])
+    least = {}
+    for start in network.zones["node_id"]:
+        weight = lambda u, v, data, start=start: None if (u in closed and u != start) else data["minutes"]  # noqa: E731
+        least[start] = nx.single_source_dijkstra_path_length(graph, start, weight=weight)
+    return least
+
+
+@pytest.mark.parametrize("mode", ["car", "bike", "walk"])
+def test_dotnet_skims_equal_networkx_least_times_by_each_mode(mode):
+    network = omn.case("dotnet").network
+    least, node = dotnet_times(network, mode), dict(zip(network.zones["zone_id"], network.zones["node_id"]))
+    skims = omn.skim(network, mode=mode)
+    assert len(skims) == len(node) ** 2
+    # A pair without a route has no time (NaN), in the skim as here.
+    expected = [least[node[o]].get(node[d], np.nan) for o, d in zip(skims["origin"], skims["destination"])]
+    assert skims["time_min"].to_numpy() == pytest.approx(expected, rel=1e-9, nan_ok=True)
 
 
 # The hand network: zones A and B on centroids with three connectors each, zone C on a network node.
@@ -204,9 +235,9 @@ def test_the_trips_inside_one_zone_are_in_the_record():
     assert run_with_a_row_inside_one_zone().record["found"]["modes"]["car"]["trips_inside_one_zone_per_h"] == 7.0
 
 
-def test_a_row_from_a_zone_to_itself_is_not_loaded():
-    """Only the 100 trips of A to B are on links: on the three links of their route."""
-    assert run_with_a_row_inside_one_zone().links["flow"].sum() == 300.0
+def test_a_row_from_a_zone_to_itself_is_not_assigned():
+    """Of the 107 trips only the 100 from A to B are assigned."""
+    assert run_with_a_row_inside_one_zone().record["found"]["modes"]["car"]["trips_assigned_per_h"] == 100.0
 
 
 def test_a_row_naming_another_mode_only_is_not_assigned():

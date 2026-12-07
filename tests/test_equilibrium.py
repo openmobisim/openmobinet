@@ -16,6 +16,7 @@ import openmobinet as omn
 from openmobinet import costs
 from openmobinet.assign import conjugate_point, demand_rows, equilibrium, line_search, points_kept, relative_gap, settings_of
 from openmobinet.graph import mode_graph
+from test_assign import sixty_zones  # noqa: F401 (a fixture: 60 zones, trips that are not round numbers)
 
 SIOUX_FALLS = Path(__file__).parent / "fixtures" / "sioux_falls"
 TIME_BUDGETS = os.environ.get("OPENMOBINET_TIME_BUDGETS") == "1"
@@ -179,6 +180,14 @@ def test_the_record_of_an_equilibrium_holds_the_settings_of_the_congestion():
 # What stops the loop: the first of the gap reached, the iterations used up, the seconds used up.
 def test_a_run_that_reaches_its_gap_says_so():
     assert run(two_links(), gap=1e-2).record["found"]["stopped_by"] == "gap"
+
+
+def test_a_run_stops_when_its_gap_equals_the_gap_asked():
+    # One link from A to B: all trips are on the only route from the start, so the gap is exactly 0 at iteration 1.
+    # With 0 asked the run stops there, by its gap.
+    result = run(case_of([("only", "A", "B", 10.0, 1000.0, 0.15, 4.0)], [("A", "B", 500.0)]), gap=0.0, max_iterations=5)
+    assert result.iterations["gap"].tolist() == [0.0]
+    assert result.record["found"]["stopped_by"] == "gap"
 
 
 def test_a_run_that_uses_up_its_iterations_says_so():
@@ -425,11 +434,12 @@ def test_a_link_without_a_capacity_keeps_its_free_flow_time():
 
 
 def test_the_runs_parameters_serve_the_links_without_their_own():
-    # No bpr_alpha and bpr_beta on the links; the run gives alpha 1 and beta 1: t = t0 * (1 + x / c).
-    # 10 * (1 + x / 1 000) = 10 * (1 + (4 000 - x) / 3 000) gives x = 1 000.
-    links = [("one", "A", "B", 10.0, 1000.0, np.nan, np.nan), ("two", "A", "B", 10.0, 3000.0, np.nan, np.nan)]
-    result = run(case_of(links, [("A", "B", 4000.0)]), gap=1e-12, bpr_alpha=1.0, bpr_beta=1.0)
-    assert result.links["time_min"].tolist() == pytest.approx([20.0, 20.0], rel=1e-6)
+    # One link of 10 min and capacity 1 000 without bpr_alpha and bpr_beta, 2 000 veh/h; the run gives alpha 0.5 and
+    # beta 2: t = 10 * (1 + 0.5 * 2 ** 2) = 30 min. (Alpha and beta swapped: 38.28 min; the default beta 4: 90 min;
+    # the default alpha 0.15: 16 min.)
+    links = [("only", "A", "B", 10.0, 1000.0, np.nan, np.nan)]
+    result = run(case_of(links, [("A", "B", 2000.0)]), bpr_alpha=0.5, bpr_beta=2.0, max_iterations=1)
+    assert result.links["time_min"].tolist() == pytest.approx([30.0], rel=1e-12)
 
 
 # The line search.
@@ -475,7 +485,8 @@ def test_the_state_of_the_conjugate_tests_is_one_the_method_can_be_in():
 
 
 def test_the_first_move_is_plain_frank_and_wolfe():
-    assert conjugate_point(X, Y, None, None, 1.0, CURVATURE) == (1.0, 0.0, 0.0)
+    # No point before, and a last step of 0.4 (neither 1 nor 0): the move is plain for want of a point before alone.
+    assert conjugate_point(X, Y, None, None, STEP, CURVATURE) == (1.0, 0.0, 0.0)
 
 
 def test_the_move_after_a_full_step_is_plain_frank_and_wolfe():
@@ -608,7 +619,7 @@ def test_the_system_optimum_takes_less_total_time_than_the_equilibrium():
     assert total_minutes(run(two_links(10.0, 12.0), objective="system", gap=1e-12)) < equilibrium_total
 
 
-# Sioux Falls: the case of the determinism tests and of the validation tests (in test_equilibrium_validation.py).
+# Sioux Falls: the case of the next three tests and of the validation tests (in test_equilibrium_validation.py).
 
 @pytest.fixture(scope="module")
 def sioux_falls():
@@ -667,16 +678,19 @@ def numbers(table):
     return numeric.to_numpy(dtype=float).tobytes(), table.drop(columns=numeric.columns).to_numpy().tolist()
 
 
+# Determinism, on the 60 zones of test_assign.py: their trips are not round numbers, so that sums added in another
+# order would differ in their last bits (Sioux Falls's trips are whole hundreds, whose sums are the same in any order).
+
 @pytest.mark.parametrize("method", ["frank_wolfe", "biconjugate_frank_wolfe", "msa"])
 @pytest.mark.parametrize("threads", [2, 8])
-def test_an_equilibrium_is_identical_at_any_number_of_threads(sioux_falls, method, threads):
-    one = run(sioux_falls, method=method, max_iterations=50, threads=1)
-    other = run(sioux_falls, method=method, max_iterations=50, threads=threads)
+def test_an_equilibrium_is_identical_at_any_number_of_threads(sixty_zones, method, threads):
+    one = run(sixty_zones, method=method, max_iterations=50, threads=1)
+    other = run(sixty_zones, method=method, max_iterations=50, threads=threads)
     assert all(numbers(getattr(one, name)) == numbers(getattr(other, name)) for name in ("links", "link_classes", "skims", "iterations"))
 
 
-def test_an_equilibrium_is_identical_over_two_runs(sioux_falls):
-    one, other = run(sioux_falls, max_iterations=50), run(sioux_falls, max_iterations=50)
+def test_an_equilibrium_is_identical_over_two_runs(sixty_zones):
+    one, other = run(sixty_zones, max_iterations=50), run(sixty_zones, max_iterations=50)
     assert all(numbers(getattr(one, name)) == numbers(getattr(other, name)) for name in ("links", "link_classes", "skims", "iterations"))
 
 

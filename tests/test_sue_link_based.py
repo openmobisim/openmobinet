@@ -63,20 +63,20 @@ def bisect(rising, low, high):
     return 0.5 * (low + high)
 
 
-def logit_root(links, trips, mu):
-    """The SUE of parallel links (id, free-flow minutes, capacity) at the scale `mu`, time only: the flows x_i at
-    which t_i(x_i) + mu * ln x_i is one number L for every link (x_i is then proportional to exp(-t_i / mu), the
-    logit's share) and adds up to `trips`. For a given L each x_i is found by bisection on ln x_i, and L by
-    bisection on the sum."""
+def logit_root(links, trips, nest_scale):
+    """The SUE of parallel links (id, free-flow minutes, capacity) at the scale `nest_scale`, time only: the flows
+    x_i at which t_i(x_i) + nest_scale * ln x_i is one number L for every link (x_i is then proportional to
+    exp(-t_i / nest_scale), the logit's share) and adds up to `trips`. For a given L each x_i is found by bisection
+    on ln x_i, and L by bisection on the sum."""
 
     def flows(level):
-        return {name: math.exp(bisect(lambda u: bpr(t0, math.exp(u), c) + mu * u - level, -700.0, math.log(trips))) for name, t0, c in links}
+        return {name: math.exp(bisect(lambda u: bpr(t0, math.exp(u), c) + nest_scale * u - level, -700.0, math.log(trips))) for name, t0, c in links}
 
     return flows(bisect(lambda level: sum(flows(level).values()) - trips, -1e4, 1e4))
 
 
-# Two parallel links: free-flow 10 and 12 min, capacities 1 000 and 2 000, 2 000 veh/h, mu 1. The set starts with
-# link one alone; all 2 000 on it take 10 * (1 + 0.15 * 2 ** 4) = 34 min, so link two (12 min) joins at once.
+# Two parallel links: free-flow 10 and 12 min, capacities 1 000 and 2 000, 2 000 veh/h, nest_scale 1. The set starts
+# with link one alone; all 2 000 on it take 10 * (1 + 0.15 * 2 ** 4) = 34 min, so link two (12 min) joins at once.
 TWO_LINKS = [("one", 10.0, 1000.0), ("two", 12.0, 2000.0)]
 
 
@@ -170,9 +170,9 @@ def test_the_links_carry_the_sum_of_the_flows_of_the_routes_that_use_them(sioux_
     assert result.links.set_index("link_id")["flow"].to_dict() == pytest.approx(expected, rel=1e-12, abs=1e-9)
 
 
-# Three links: one (10 min, 1 000 veh/h), two (11 min, 800 veh/h) and three (12 min, 2 000 veh/h), 3 000 veh/h, mu
-# 1. The set takes them in that order: all 3 000 on link one take 10 * (1 + 0.15 * 3 ** 4) = 131 min, so link two
-# (11 min) comes next, and link three once both carry enough.
+# Three links: one (10 min, 1 000 veh/h), two (11 min, 800 veh/h) and three (12 min, 2 000 veh/h), 3 000 veh/h,
+# nest_scale 1. The set takes them in that order: all 3 000 on link one take 10 * (1 + 0.15 * 3 ** 4) = 131 min, so
+# link two (11 min) comes next, and link three once both carry enough.
 THREE_LINKS = [("one", 10.0, 1000.0), ("two", 11.0, 800.0), ("three", 12.0, 2000.0)]
 
 
@@ -227,7 +227,7 @@ def test_a_link_based_sue_is_identical_at_any_number_of_threads(sioux_falls, thr
 
 def test_a_set_seeded_with_two_routes_without_congestion_splits_by_the_binary_logit():
     # Links of 10 and 13 min, no congestion: the set is the route-based set's first two routes, both links, and
-    # P(link one) = 1 / (1 + exp(-3 / mu)), mu = 0.5.
+    # P(link one) = 1 / (1 + exp(-3 / nest_scale)), nest_scale = 0.5.
     result = run(parallel([("one", 10.0, np.nan), ("two", 13.0, np.nan)], 2000.0), congestion=False, seed_routes=2)
     assert by_links(result.routes, "probability")["one"] == pytest.approx(1 / (1 + math.exp(-3.0 / 0.5)), rel=1e-12)
 
@@ -245,9 +245,10 @@ def watched(case, **settings):
 def test_with_a_search_gap_a_route_is_looked_for_only_when_the_flows_are_settled():
     # At each iteration that adds a route (to the three links), the residual of the flows on the routes there
     # before, at the times of those flows, is at or under the search gap: by hand, the links' times, the logit's
-    # target over those routes (mu 1) and sum |f - target| / 3 000.
-    # (Without a growth after the first iteration there is no residual, and `max` refuses.)
-    seen, _ = watched(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, search_gap=1e-3)
+    # target over those routes (nest_scale 1) and sum |f - target| / 3 000.
+    # (Without a growth after the first iteration there is no residual, and `max` refuses.) By successive averages:
+    # the best step on the line settles two parallel routes in one step, so their residual would be zero either way.
+    seen, _ = watched(parallel(THREE_LINKS, 3000.0), method="msa", nest_scale=1.0, search_gap=1e-3)
     residuals = []
     for (_, before, _), (n, flows, _) in zip(seen, seen[1:]):
         if len(flows) > len(before):
@@ -294,7 +295,7 @@ def test_a_row_whose_pair_cars_cannot_join_costs_car_infinity_in_the_mode_loop()
 
 def test_the_mode_loop_costs_a_link_based_sue_by_the_logsum_of_its_cheapest_routes():
     # The three links, all used, at most 2 routes priced: the two of lowest cost at the final times in the routes
-    # table. The cost of car: -mu * ln of the sum over them of exp(-cost / mu), mu = 1.
+    # table. The cost of car: -nest_scale * ln of the sum over them of exp(-cost / nest_scale), nest_scale = 1.
     result = run_all(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2)
     logsum = -math.log(sum(math.exp(-cost) for cost in sorted(result.routes["cost"])[:2]))
     assert result.modes.set_index("mode").loc["car", "cost"] == pytest.approx(logsum, rel=1e-12)

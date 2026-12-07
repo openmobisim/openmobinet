@@ -90,12 +90,12 @@ def test_the_links_carry_the_flows_of_the_routes_that_use_them():
 
 
 def test_the_cost_of_a_pair_under_logit_routes_is_the_logsum():
-    # Three routes of 24 min (6 km at 15 km/h) at mu = 0.5: -0.5 * ln(3 * exp(-24 / 0.5)) = 24 - 0.5 * ln 3.
+    # Three routes of 24 min (6 km at 15 km/h) at nest_scale = 0.5: -0.5 * ln(3 * exp(-24 / 0.5)) = 24 - 0.5 * ln 3.
     assert run(three_routes(), "bike").skims["cost"].tolist() == pytest.approx([24 - 0.5 * math.log(3)], rel=1e-12)
 
 
 def test_the_logsum_holds_the_path_size_term():
-    # Path-size logit at mu = 0.5: -0.5 * ln((5/6 + 5/6 + 1) * exp(-48)) = 24 - 0.5 * ln(8 / 3).
+    # Path-size logit at nest_scale = 0.5: -0.5 * ln((5/6 + 5/6 + 1) * exp(-48)) = 24 - 0.5 * ln(8 / 3).
     assert run(three_routes(PATH_SIZE_LOGIT), "bike").skims["cost"].tolist() == pytest.approx([24 - 0.5 * math.log(8 / 3)], rel=1e-12)
 
 
@@ -160,14 +160,14 @@ def test_the_cost_of_a_pair_under_logit_routes_holds_the_modes_constant():
 
 
 def test_the_time_of_a_pair_under_logit_routes_is_the_expected_time_over_its_routes():
-    # Routes of 10 and 13 min at mu = 1: P = 1 / (1 + exp(-3)) on the first; 10 P + 13 (1 - P) min.
+    # Routes of 10 and 13 min at nest_scale = 1: P = 1 / (1 + exp(-3)) on the first; 10 P + 13 (1 - P) min.
     share = 1 / (1 + math.exp(-3.0))
     skims = run(two_routes(), "car", routes="logit", congestion=False, nest_scale=1.0).skims
     assert skims["time_min"].tolist() == pytest.approx([10 * share + 13 * (1 - share)], rel=1e-12)
 
 
 def test_a_skim_under_logit_routes_holds_the_expected_value_of_a_cost_attribute():
-    # Link two has 600 m of stress; the class pays 0.005 per metre of it: costs 10 and 13 + 3 = 16 at mu = 1,
+    # Link two has 600 m of stress; the class pays 0.005 per metre of it: costs 10 and 13 + 3 = 16 at nest_scale = 1,
     # P(two) = 1 / (1 + exp(6)); the expected stress is 600 m times that.
     case = two_routes()
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.stress_m": 0.005}}})
@@ -236,7 +236,7 @@ def two_routes(first=10.0, second=13.0, capacities=(np.nan, np.nan), trips=2000.
 
 @pytest.mark.parametrize("scale", [0.5, 1.0, 3.0])
 def test_two_routes_split_by_the_binary_logit_of_their_cost_difference(scale):
-    # P(the cheaper) = 1 / (1 + exp(-(13 - 10) / mu)).
+    # P(the cheaper) = 1 / (1 + exp(-(13 - 10) / nest_scale)).
     shares = by_links(run(two_routes(), "car", routes="logit", congestion=False, nest_scale=scale).routes, "probability")
     assert shares["one"] == pytest.approx(1 / (1 + math.exp(-3.0 / scale)), rel=1e-12)
 
@@ -248,7 +248,7 @@ def test_one_route_per_pair_is_all_or_nothing():
 
 
 # The stochastic user equilibrium of two parallel links: free-flow 10 and 12 min, capacities 1 000 and 2 000,
-# 2 000 veh/h, time-only, mu = 1. The flow x on link one solves x = 2 000 / (1 + exp(t1(x) - t2(2 000 - x))).
+# 2 000 veh/h, time-only, nest_scale = 1. The flow x on link one solves x = 2 000 / (1 + exp(t1(x) - t2(2 000 - x))).
 def bpr(free_flow, flow, capacity):
     return free_flow * (1 + 0.15 * (flow / capacity) ** 4)
 
@@ -509,14 +509,20 @@ def numbers(table):
     return numeric.to_numpy(dtype=float).tobytes(), table.drop(columns=numeric.columns).to_numpy().tolist()
 
 
-@pytest.fixture(scope="module")
-def sioux_falls():
+def read_sioux_falls():
     return omn.convert.from_tntp(SIOUX_FALLS / "SiouxFalls_net.tntp", SIOUX_FALLS / "SiouxFalls_trips.tntp", SIOUX_FALLS / "SiouxFalls_node.tntp")
 
 
+@pytest.fixture(scope="module")
+def sioux_falls():
+    return read_sioux_falls()
+
+
 @pytest.mark.parametrize("threads", [2, 8])
-def test_a_stochastic_equilibrium_is_identical_at_any_number_of_threads(sioux_falls, threads):
-    one, other = (run(sioux_falls, "car", routes="logit", max_iterations=20, threads=t) for t in (1, threads))
+def test_a_stochastic_equilibrium_is_identical_at_any_number_of_threads(threads):
+    # A network of its own for each run: a network keeps the route sets it made, so on one network the second run
+    # would take the first run's sets and never search its routes at its own number of threads.
+    one, other = (run(read_sioux_falls(), "car", routes="logit", max_iterations=20, threads=t) for t in (1, threads))
     assert all(numbers(getattr(one, name)) == numbers(getattr(other, name)) for name in ("links", "link_classes", "routes", "skims", "iterations"))
 
 

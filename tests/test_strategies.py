@@ -245,8 +245,9 @@ REFUSED = {
     "a negative wait": lambda n: _core.strategies(n.graph, floats(n.cost), floats(n.frequency), floats([-0.5, 0.0, 0.0, 0.0]), indices([0]), indices([1]), floats([1.0]), 1),
     "one wait too few": lambda n: _core.strategies(n.graph, floats(n.cost), floats(n.frequency), floats([0.5, 0.0, 0.0]), indices([0]), indices([1]), floats([1.0]), 1),
     "one cost too few": lambda n: _core.strategies(n.graph, floats(n.cost[:-1]), floats(n.frequency), floats(n.wait), indices([0]), indices([1]), floats([1.0]), 1),
-    "an origin that does not exist": lambda n: _core.strategies(n.graph, floats(n.cost), floats(n.frequency), floats(n.wait), indices([9]), indices([1]), floats([1.0]), 1),
-    "a destination that does not exist": lambda n: _core.strategies(n.graph, floats(n.cost), floats(n.frequency), floats(n.wait), indices([0]), indices([9]), floats([1.0]), 1),
+    # Node 4 is the first node that does not exist (the network has nodes 0 to 3).
+    "an origin that does not exist": lambda n: _core.strategies(n.graph, floats(n.cost), floats(n.frequency), floats(n.wait), indices([4]), indices([1]), floats([1.0]), 1),
+    "a destination that does not exist": lambda n: _core.strategies(n.graph, floats(n.cost), floats(n.frequency), floats(n.wait), indices([0]), indices([4]), floats([1.0]), 1),
     "a negative flow": lambda n: _core.strategies(n.graph, floats(n.cost), floats(n.frequency), floats(n.wait), indices([0]), indices([1]), floats([-1.0]), 1),
     "two flows for one pair": lambda n: _core.strategies(n.graph, floats(n.cost), floats(n.frequency), floats(n.wait), indices([0]), indices([1]), floats([1.0, 2.0]), 1),
 }

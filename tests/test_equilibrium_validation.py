@@ -236,7 +236,8 @@ def test_frank_wolfe_reaches_a_gap_of_one_in_ten_thousand_within_5000_iterations
 def test_the_gap_of_successive_averages_falls_over_5000_iterations(sioux_falls):
     gaps = run(sioux_falls, method="msa", gap=1e-4, max_iterations=5000).iterations["gap"]
     print(f"Sioux Falls, successive averages: gap {gaps.iloc[0]:.2e} at iteration 1, {gaps.iloc[-1]:.2e} at iteration {len(gaps)}")
-    assert gaps.iloc[-1] < gaps.iloc[0]
+    # Two tiers: smaller than at iteration 1, and under 1e-3 (measured 1.86e-4 at iteration 5 000).
+    assert gaps.iloc[-1] < gaps.iloc[0] and gaps.iloc[-1] < 1e-3
 
 
 # The stochastic user equilibrium (SUE) of Sioux Falls on its route-based sets: the route flows have one fixed point

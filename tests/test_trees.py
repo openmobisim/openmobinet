@@ -58,6 +58,8 @@ class Random:
         self.od_origin = np.array([o for o, _ in od])
         self.od_destination = np.array([d for _, d in od])
         self.od_flow = rng.uniform(1.0, 500.0, len(od))
+        shuffled = rng.permutation(len(od))  # rows in no order: a result per row is then not one per origin in turn
+        self.od_origin, self.od_destination, self.od_flow = self.od_origin[shuffled], self.od_destination[shuffled], self.od_flow[shuffled]
         self.graph = _core.Graph(self.n, indices(self.arc_from), indices(self.arc_to), self.through.astype("u1").tobytes())
         self.arc_of = {(int(a), int(b)): i for i, (a, b) in enumerate(zip(self.arc_from, self.arc_to))}
 

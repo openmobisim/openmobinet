@@ -89,10 +89,12 @@ def test_the_classes_paying_different_costs_take_different_routes():
 
 
 def test_without_congestion_a_pairs_route_is_its_shortest_route_by_networkx():
-    rng = np.random.default_rng(7)
+    # P to U: 5 routes; the quickest, by T, takes 3.03 min; the direct link takes 9.17 min.
+    rng = np.random.default_rng(35)
     links = [(f"{a}{b}", a, b, float(rng.uniform(1.0, 10.0)), np.nan, 0.15, 4.0) for a in "PQRSTU" for b in "PQRSTU" if a != b and rng.random() < 0.5]
     case = case_of(links, [("P", "U", 10.0)])
     graph = nx.DiGraph([(up, down, {"weight": minutes, "id": link}) for link, up, down, minutes, *_ in links])
+    assert len(list(nx.all_simple_paths(graph, "P", "U"))) >= 2  # the pair has a choice
     path = nx.shortest_path(graph, "P", "U", weight="weight")
     expected = ";".join(graph.edges[a, b]["id"] for a, b in zip(path, path[1:]))
     with warnings.catch_warnings():
