@@ -239,11 +239,11 @@ class TransitChoice:
         `destination`, `class_id`, `rides` (a tuple of (line, sequence boarded, sequence left) per ride),
         `time_min` (walks, waits of `wait_factor` times the headway, and rides), `cost`, `probability`, `flow`."""
         rows = wanted(self.rows, origins, destinations)
-        graph, _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, {**self.run, "routes": "logit"})
-        minutes = graph.minutes_of(self.run["wait_factor"])
+        _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, {**self.run, "routes": "logit"})
         parts = []
         for class_id, one in found.items():
-            routes, pairs = one["set"], one["pairs"]
+            graph, routes, pairs = one["graph"], one["set"], one["pairs"]  # its walks avoid the class's barred links
+            minutes = graph.minutes_of(self.run["wait_factor"])
             parts.append(pd.DataFrame({
                 "origin": pairs["origin"].to_numpy()[routes.pair], "destination": pairs["destination"].to_numpy()[routes.pair],
                 "class_id": class_id, "rides": self._rides(graph, routes), "time_min": routes.sum(minutes),

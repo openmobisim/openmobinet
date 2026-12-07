@@ -66,7 +66,7 @@ Each class also has:
 | Setting | Unit | Default | Built-in cases | Meaning | Test |
 |---|---|---|---|---|---|
 | car_equivalent | cars | 1 | 1 | how many cars a vehicle of the class counts as in the delay function | tests/test_classes_complete.py, tests/test_assign.py |
-| barred | a link column | none | none | the name of a true/false link column: the links where it is true cost infinity for the class | tests/test_classes.py, tests/test_costs.py |
+| barred | a link column | none | none | the name of a true/false link column: the links where it is true cost infinity for the class, by any mode, the walks of a transit journey among them | tests/test_classes.py, tests/test_costs.py |
 
 ## Centroids and connectors: `network.connect`
 

@@ -367,6 +367,96 @@ def test_the_record_counts_as_assigned_only_the_trips_with_a_journey():
     assert result.record["found"]["modes"]["transit"]["trips_assigned_per_h"] == 100.0
 
 
+# A class's barred links hold for its walks to, between and from the stops. Zone A's only walk to stop S, 1 min down
+# the `steps`, is barred for class c (the column `barred`); line L leaves S every 10 min and rides 2 min to stop B,
+# on zone B's node (a walk of 10 km joins S to B). Class c and class `free` (barred from nothing) have 100 trips per
+# hour each from A to B, time only. With `ramp`, a second walk from A to S of 3 min that no class is barred from.
+STEPS_CLASSES = omn.Classes({"c": {"barred": "barred"}, "free": {}})
+
+
+def steps_case(ramp=False):
+    nodes = pd.DataFrame({"node_id": ["A", "S", "B"], "x_m": [0.0, 80.0, 10_080.0], "y_m": 0.0})
+    links = [
+        {"link_id": "steps", "upstream": "A", "downstream": "S", "modes": "walk", "walk_time_min": 1.0, "barred": True},
+        {"link_id": "long", "upstream": "S", "downstream": "B", "modes": "walk", "barred": False},
+    ]
+    if ramp:
+        links.append({"link_id": "ramp", "upstream": "A", "downstream": "S", "modes": "walk", "walk_time_min": 3.0, "barred": False})
+    network = omn.Network.from_tables(nodes, pd.DataFrame(links), pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
+    transit = transit_of(network, {"S": 80.0, "B": 10_080.0}, {"L": (10.0, 0.0, ["S", "B"], [2.0])})
+    rows = [("A", "B", "c", "walk;transit", 100.0), ("A", "B", "free", "walk;transit", 100.0)]
+    return network, transit, omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
+
+
+def steps_assigned(method, ramp=False):
+    network, transit, demand = steps_case(ramp)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.assign_transit(network, transit, demand, STEPS_CLASSES, routes=method)
+
+
+@pytest.mark.parametrize("method", ["strategies", "logit"])
+def test_the_trips_of_a_class_barred_from_the_only_walk_to_the_stop_have_no_journey(method):
+    # Class c's 100 trips per hour.
+    assert steps_assigned(method).record["found"]["modes"]["transit"]["trips_without_route_per_h"] == 100.0
+
+
+@pytest.mark.parametrize("method", ["strategies", "logit"])
+def test_the_trips_of_a_class_barred_from_nothing_are_assigned_beside_them(method):
+    # Class free's 100 trips per hour, and none of class c's.
+    assert steps_assigned(method).record["found"]["modes"]["transit"]["trips_assigned_per_h"] == 100.0
+
+
+@pytest.mark.parametrize("method", ["strategies", "logit"])
+def test_a_class_barred_from_the_steps_walks_the_other_way_to_the_stop(method):
+    # Class c: the ramp, 3 min; a wait of 0.5 * 10 = 5 min; the ride, 2 min: 10 min.
+    skims = steps_assigned(method, ramp=True).skims.set_index("class_id")
+    assert skims.loc["c", "time_min"] == pytest.approx(10.0, rel=1e-12)
+
+
+# The same rule for the walk from the last stop (egress) and between two lines (transfer). Egress: line L rides from
+# stop A (zone A's node) to stop T in 2 min, and the only walk from T to zone B is the steps. Transfer: line L1 rides
+# from stop A to stop S2, line L2 from stop S3 to stop B (zone B's node), and the only walk from S2 to S3 is the
+# steps. Long walks (unbarred) join the other stops' nodes to the network.
+def steps_elsewhere(where):
+    points = {"egress": {"A": 0.0, "T": 10_000.0, "B": 10_080.0}, "transfer": {"A": 0.0, "S2": 5_000.0, "S3": 5_080.0, "B": 10_000.0}}[where]
+    nodes = pd.DataFrame({"node_id": list(points), "x_m": list(points.values()), "y_m": 0.0})
+    walks = {"egress": [("A", "T", False), ("T", "B", True)], "transfer": [("A", "S2", False), ("S2", "S3", True), ("S3", "B", False)]}[where]
+    links = pd.DataFrame([{"link_id": f"{a}-{b}", "upstream": a, "downstream": b, "modes": "walk", "barred": barred} for a, b, barred in walks])
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
+    lines = {"egress": {"L": (10.0, 0.0, ["A", "T"], [2.0])}, "transfer": {"L1": (10.0, 0.0, ["A", "S2"], [2.0]), "L2": (10.0, 0.0, ["S3", "B"], [2.0])}}[where]
+    transit = transit_of(network, points, lines)
+    rows = [("A", "B", "c", "transit", 100.0), ("A", "B", "free", "transit", 100.0)]
+    return network, transit, omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
+
+
+@pytest.mark.parametrize("method", ["strategies", "logit"])
+@pytest.mark.parametrize("where", ["egress", "transfer"])
+def test_the_trips_of_a_class_barred_from_the_only_walk_after_a_ride_have_no_journey(where, method):
+    # Class c's 100 trips per hour.
+    network, transit, demand = steps_elsewhere(where)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign_transit(network, transit, demand, STEPS_CLASSES, routes=method)
+    assert result.record["found"]["modes"]["transit"]["trips_without_route_per_h"] == 100.0
+
+
+def test_in_a_run_transit_costs_a_class_barred_from_the_only_walk_to_the_stop_infinity():
+    network, transit, demand = steps_case()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        modes = omn.run(network, demand, STEPS_CLASSES, transit).modes
+    assert modes[(modes["class_id"] == "c") & (modes["mode"] == "transit")]["cost"].tolist() == [np.inf]
+
+
+def test_a_class_barred_from_the_only_walk_has_no_walk_either():
+    network, _, demand = steps_case()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        skims = omn.assign(network, demand, STEPS_CLASSES, mode="walk").skims.set_index("class_id")
+    assert skims.loc["c", "cost"] == np.inf
+
+
 # Which node a stop is joined to.
 def test_a_stop_is_not_joined_to_a_centroid():
     # The stop is 10 m from the centroid c and 90 m from n1: it is joined to n1.

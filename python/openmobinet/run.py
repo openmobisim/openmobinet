@@ -159,7 +159,7 @@ def transit_costs(network, transit, classes, run, rows):
     """Each row's cost of transit: the logsum over its pair's `max_routes` cheapest transit routes, plus the mode's
     constant (infinite without a route), whichever way transit is assigned."""
     with_trips = rows.assign(trips_per_h=1.0)  # the costs do not depend on the trips
-    return transit_routes.load(network, transit, with_trips, classes, {**run, "routes": "logit"})[2]
+    return transit_routes.load(network, transit, with_trips, classes, {**run, "routes": "logit"})[1]
 
 
 def shares(cost):
