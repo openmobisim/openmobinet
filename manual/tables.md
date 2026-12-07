@@ -78,7 +78,7 @@ One row per origin, destination, class and set of modes.
 | `origin`, `destination` | text | yes | Zone identifiers; a row from or to a zone the network does not have is left out (warning `rows_of_unknown_zone`). A row from a zone to itself is kept but never assigned (warning `intrazonal_trips`). |
 | `class_id` | text | yes | The class of the travellers; a row of a class the classes do not have is left out of a run (warning `rows_of_unknown_class`). |
 | `modes` | text | yes | The modes these travellers may use, separated by `;`, from `car`, `bike`, `walk` and `transit`. `omn.assign` assigns every row naming its mode; `omn.run` shares the row's trips among its modes. |
-| `trips_per_h` | trips per hour | yes | The trips in the hour. |
+| `trips_per_h` | trips per hour | yes | The trips in the hour, zero or more; a row whose trips are negative, missing or not finite is left out (warning `invalid_trips`). |
 
 `demand.summary()` counts the rows and trips per class and set of modes, `demand.matrix()` gives the trips as a
 zones-by-zones table, `demand.scale(factor)` a demand with every row multiplied by `factor`.
