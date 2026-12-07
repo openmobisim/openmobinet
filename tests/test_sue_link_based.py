@@ -232,6 +232,13 @@ def test_a_set_seeded_with_two_routes_without_congestion_splits_by_the_binary_lo
     assert by_links(result.routes, "probability")["one"] == pytest.approx(1 / (1 + math.exp(-3.0 / 0.5)), rel=1e-12)
 
 
+def test_a_set_searched_for_two_routes_without_congestion_splits_by_the_binary_logit():
+    # Links of 10.0 and 10.1 min, no congestion: the set is the search's two cheapest routes, both links, and
+    # P(link one) = 1 / (1 + exp(-0.1 / nest_scale)), nest_scale = 0.5.
+    result = run(parallel([("one", 10.0, np.nan), ("two", 10.1, np.nan)], 100.0), congestion=False, search_routes=2)
+    assert by_links(result.routes, "probability")["one"] == pytest.approx(1 / (1 + math.exp(-0.1 / 0.5)), rel=1e-12)
+
+
 def watched(case, **settings):
     """A link-based SUE with what each iteration saw: its number, its route flows and its residual; and its rows."""
     graph = mode_graph(case.network, "car")

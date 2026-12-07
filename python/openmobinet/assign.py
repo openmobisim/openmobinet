@@ -87,9 +87,9 @@ def settings_of(mode, given, counts=None):
     `search_routes` cheapest routes at the costs of an iteration when they are new: whenever the residual on the present
     sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow)
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
-    SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and every pair
-    keeps its cheapest route (all-or-nothing). `threads` is 0 for one per core, and a run never uses more threads than
-    the machine has cores, whatever is asked."""
+    SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
+    keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). `threads` is
+    0 for one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -105,7 +105,7 @@ def settings_of(mode, given, counts=None):
     if run["route_set"] is None:  # a set grows only under congestion
         run["route_set"] = "grown" if run["congestion"] else "fixed"
     elif run["routes"] == "logit" and run["route_set"] == "grown" and not run["congestion"]:
-        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so every pair keeps its cheapest route (all-or-nothing)"
+        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so each pair keeps the routes its set starts with (its cheapest route at free-flow times, or its `search_routes` cheapest, or the `seed_routes` routes of the route-set search), loaded by the logit; at the defaults that is one route, all-or-nothing"
         tables.warn(counts, "grown_without_congestion", [mode], about)
     for name, words in CHOICES.items():
         if run[name] not in words:
