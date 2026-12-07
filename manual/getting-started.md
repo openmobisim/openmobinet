@@ -36,6 +36,12 @@ stochastic assignment (logit, without congestion), walkers on their shortest pat
 optimal strategies. The page [The choice of mode](mode-choice) explains the loop, and [Assignments](assignments)
 each way of assigning a mode.
 
+**The run times in this manual.** Every run time this manual gives was measured on one laptop: a MacBook Pro
+(16-inch, 2023) with an Apple M2 Pro processor of 12 cores (8 performance and 4 efficiency cores) and 32 GB of
+memory, under macOS 27, with Python 3.13 and the default `threads` setting (one thread per core). They are given
+for context and for comparisons between runs: on your machine the times will differ, and similar machines should
+give similar times.
+
 ### What it prints
 
 The run prints its summary (shortened here; the full table has 27 rows), then the address of each file it wrote:
@@ -71,8 +77,7 @@ route flows when the last car assignment stopped (0.000026, under the default 0.
 of the trips that the mode loop would still move to another mode (0.004089, under the default 0.005); the loop
 stopped after 5 iterations because it reached that gap. [Reading results](results) explains every row.
 
-As an example of the time it takes: on a laptop with an Apple M2 Pro processor (12 cores), the run itself took 1.1
-seconds and the whole script, with the import, the map and the figure, 2.5 seconds.
+As an example of the time it takes: on the laptop named above, the run itself took 1.1 seconds and the whole script, with the import, the map and the figure, 2.5 seconds.
 
 ### The figure
 

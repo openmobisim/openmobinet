@@ -196,7 +196,9 @@ and 37.8 % of the trips take a route more than 10 % slower than their pair's fas
 **How it works.** Each pair's set starts from its cheapest route at free-flow costs and grows during the
 assignment, by column generation: whenever the residual of the route flows on the present sets is at or under
 `search_gap` (0.001 by default, so when the flows have settled), each pair's cheapest route at the current times
-joins its set if it is new. Every route found keeps its flow, and the trips spread over the routes found by the
+joins its set if it is new. A search finds that one route per pair and no other (with `search_routes` above 1, that
+many of its cheapest): a route never the cheapest at a search is never found, so it never joins, even when it is
+quicker than routes already in the set. Every route found keeps its flow, and the trips spread over the routes found by the
 path-size logit. With the default method, the step is the biconjugate Frank-Wolfe step on Fisk's objective.
 
 **Settings.** `routes="logit"`, `route_set="grown"` (the cars' default under congestion; a set grows only under
@@ -224,7 +226,7 @@ routes more than 10 % slower) and takes longer (0.39 seconds against 0.23).
 Every car assignment of this page, run with `omn.assign` on the cars alone of each built-in case (every demand row
 naming the car travels by car: 23 960 trips per hour on DOTNET, 23 751 on Delft), at the default settings but
 those named, each on a freshly read network. The gap at the stop is the relative gap for the DUE and the system
-optimum, the residual of the route flows for the SUE. The run times are those of an Apple M2 Pro laptop (12 cores),
+optimum, the residual of the route flows for the SUE. The run times are those of the laptop of [Getting started](getting-started),
 each the median of three runs after a first one.
 
 **DOTNET, cars alone**

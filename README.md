@@ -52,8 +52,9 @@ Map written: file:///.../dotnet.html
 Figure saved: file:///.../dotnet_mode_shares.png
 ```
 
-As an example of the time it takes: on a laptop with an Apple M2 Pro processor (12 cores), the run itself took
-1.1 seconds and the whole script, with the import, the map and the figure, 2.5 seconds. The map is one HTML file
+As an example of the time it takes: on a MacBook Pro (16-inch, 2023) with an Apple M2 Pro processor of 12 cores
+and 32 GB of memory, the run itself took 1.1 seconds and the whole script, with the import, the map and the figure,
+2.5 seconds. On other machines the times differ somewhat; similar machines should give similar times. The map is one HTML file
 that opens from disk in any current browser, with no server and no network connection. In a Jupyter notebook the
 figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
 
