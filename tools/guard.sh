@@ -49,29 +49,41 @@ check() {
   fi
 }
 on_disk() { local p hit=1; for p in docs CLAUDE.md .claude; do [ -e "$p" ] && { echo "$p"; hit=0; }; done; return $hit; }
-tree_paths() { { git ls-files && git ls-files --others --exclude-standard; } | grep -E "$PATHS"; }
-# A notebook keeps each image as one line of base64 text ("image/png": "iVBOR..."), in which a short name turns up by
-# chance (a false alarm of 2026-12-07: four letters inside a figure). Those lines alone are not searched for names;
-# every other line is, and a search that errors still stops the guard.
-IMAGE='"image/(png|jpeg|gif)": "[A-Za-z0-9+/=]+(\\n)?",?$'
-without_images() {  # without_images SEARCH...: what SEARCH finds, less the image lines; check's exit codes
+# Each search reads git's output whole before it filters it, so that an error of git stops the guard (exit 2) instead
+# of reading as "nothing found".
+tree_paths() { local out; out=$({ git ls-files && git ls-files --others --exclude-standard; }) || return 2; printf '%s\n' "$out" | grep -E "$PATHS"; }
+# A notebook (.ipynb) keeps each image as one line of base64 text ("image/png": "iVBOR..."), in which a short name
+# turns up by chance (a false alarm of 2026-12-07: four letters inside a figure). Those lines of a notebook, and only
+# they, are not searched for names; every other line of every file is.
+IMAGE='[[:space:]]*"image/(png|jpeg|gif)": "[A-Za-z0-9+/=]+(\\n)?",?$'
+# The same line as `git grep -n` prints it: the file (after a commit, when one is searched), the line's number, the line.
+GREP_IMAGE="^([0-9a-f]{7,40}:)?[^:]*\.ipynb:[0-9]+:$IMAGE"
+without_images() {  # without_images SEARCH...: what SEARCH (a `git grep -n`) finds, less a notebook's image lines
   local out rc
   out=$("$@")
   rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  out=$(printf '%s\n' "$out" | grep -vE "$GREP_IMAGE")
+  rc=$?
   [ "$rc" -gt 1 ] && return "$rc"
-  out=$(printf '%s\n' "$out" | grep -vE "$IMAGE")
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
 tree_names() { without_images git grep -nIE --untracked "$NAMES" -- . ':!tools/guard.sh'; }
-staged_paths() { git diff --cached --name-only --diff-filter=ACMR | grep -E "$PATHS"; }
+staged_paths() { local out; out=$(git diff --cached --name-only --diff-filter=ACMR) || return 2; printf '%s\n' "$out" | grep -E "$PATHS"; }
 staged_names() { without_images git grep --cached -nIE "$NAMES" -- . ':!tools/guard.sh'; }
-message_names() { grep -v '^#' "$1" | grep -nE "$NAMES"; }
-commit_paths() { git ls-tree -r --name-only "$1" | grep -E "$PATHS"; }
+message_names() { [ -r "$1" ] || return 2; grep -v '^#' "$1" | grep -nE "$NAMES"; }
+commit_paths() { local out; out=$(git ls-tree -r --name-only "$1") || return 2; printf '%s\n' "$out" | grep -E "$PATHS"; }
 commit_names() { without_images git grep -nIE "$NAMES" "$1" -- . ':!tools/guard.sh'; }
-log_names() { git log --format='%h %B' "$@" | grep -E "$NAMES"; }
-added_lines() { git log -p --format='commit %h' "$@" -- . ':!tools/guard.sh' | grep -E '^\+' | grep -E "$NAMES"; }
-added_names() { without_images added_lines "$@"; }
+log_names() { local out; out=$(git log --format='%h %B' "$@") || return 2; printf '%s\n' "$out" | grep -E "$NAMES"; }
+added_names() {  # the lines the commits add (and the names of their files), less a notebook's image lines
+  local out
+  out=$(git log -p --format='commit %h' "$@" -- . ':!tools/guard.sh') || return 2
+  out=$(printf '%s\n' "$out" | IMAGE="$IMAGE" awk '
+    /^diff --git / { notebook = ($NF ~ /\.ipynb$/) }
+    /^\+/ { if (notebook && substr($0, 2) ~ ("^" ENVIRON["IMAGE"])) next; print }') || return 2
+  printf '%s\n' "$out" | grep -E "$NAMES"
+}
 
 install_hooks() {
   local names workspace hooks here

@@ -3,9 +3,11 @@
 A skim is a table of the level of service between zones: for each pair of zones (an origin and a destination),
 class of travellers and mode, what travelling costs, and how long it takes, how far it goes and what else it
 involves ([Ortúzar and Willumsen 2011](#ortuzar-willumsen-2011)). Laid out with the origins as rows and the
-destinations as columns, one value is one matrix. Skims are what the choice of mode compares, and what studies of
-accessibility (how many jobs lie within 30 minutes, a gravity or logsum measure), appraisal (the minutes a
-project saves between each pair) and reports of a network rest on.
+destinations as columns, one value is one matrix. Studies of accessibility (how many jobs lie within 30 minutes,
+a gravity or logsum measure), appraisal (the minutes a project saves between each pair) and reports of a network
+rest on skims. The choice of mode prices the modes in the same way, with one exception: it prices transit by the
+logsum of its cheapest routes, also when transit is assigned by optimal strategies, whose skim is the strategy's
+expected cost (see [The choice of mode](mode-choice.md#skims-and-the-cost-in-the-choice-of-mode)).
 
 openmobinet gives skims in two ways:
 
@@ -34,7 +36,7 @@ A skim keeps the meaning of the assignment it comes from:
 |---|---|---|
 | All-or-nothing, the DUE, the system optimum | The pair's least cost at the final times | Along that cheapest route |
 | A logit assignment (the stochastic assignment, the two SUEs) | The logsum over the pair's routes, $-\frac{1}{\mu}\ln\sum_r \exp(-\mu\, c_r - b\,\ln PS_r)$: the cost of the set of routes as travellers perceive it (see [The choice of mode](mode-choice)) | The mean over the pair's routes, each weighted by its probability |
-| Transit by optimal strategies | The expected cost of the optimal strategy | The expected minutes and parts of the strategy |
+| Transit by optimal strategies | The expected cost of the optimal strategy (the choice of mode prices transit by the logsum of its cheapest routes instead) | The expected minutes and parts of the strategy |
 | Transit by logit routes | The logsum over the pair's transit routes | The mean over the routes, by their probabilities |
 | `omn.skim` (car, bike, walk) | The pair's least cost, at the link times given | Along that cheapest route |
 
@@ -49,7 +51,8 @@ import openmobinet as omn
 dotnet = omn.case("dotnet")
 result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit)
 skims = result.skims
-print(skims[(skims["origin"] == "z037") & (skims["destination"] == "z026") & (skims["class_id"] == "car_and_bike")])
+pair = skims[(skims["origin"] == "z037") & (skims["destination"] == "z026") & (skims["class_id"] == "car_and_bike")]
+print(pair.round(3).to_string(index=False))
 ```
 
 ```
@@ -61,7 +64,8 @@ origin destination     class_id    mode   cost  time_min  length_m  in_vehicle_m
 ```
 
 The car's cost is the logsum over the pair's routes at the link-based SUE (the default for cars), and its time the
-mean over those routes. The cheapest car route of every pair of zones, at free-flow times and at the run's
+mean over those routes. Transit's cost, 7.912, is the optimal strategy's expected cost; the choice of mode priced
+transit for this pair at 7.480, the logsum of its cheapest routes. The cheapest car route of every pair of zones, at free-flow times and at the run's
 congested times:
 
 ```python

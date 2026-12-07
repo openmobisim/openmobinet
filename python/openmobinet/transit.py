@@ -374,10 +374,10 @@ def layers_of(network, transit):
 
 
 def settings_of(given):
-    """The settings of a transit assignment: `routes` (`"strategies"`: optimal strategies; `"logit"`: the logit
-    among each pair's `max_routes` cheapest routes, with the scale `nest_scale`), `wait_factor` (the wait for
-    vehicles that come every h minutes is this times h: 0.5 for regular intervals) and `threads` (0: one per core).
-    The record keeps the settings the run read."""
+    """The settings of a transit assignment: `routes` (`"strategies"`: optimal strategies; `"logit"`: the logit among
+    each pair's `max_routes` cheapest routes, with `nest_scale` the inverse of their scale), `wait_factor` (the wait for
+    vehicles that come every h minutes is this times h: 0.5 for regular intervals) and `threads` (0: one per core). The
+    record keeps the settings the run read."""
     unknown = set(given) - set(DEFAULTS)
     if unknown:
         raise ValueError(f"settings: {sorted(unknown)} are not settings of a transit assignment; they are {', '.join(DEFAULTS)}")

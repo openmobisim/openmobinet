@@ -85,8 +85,9 @@ pair's routes $R$ is then the logit
 
 $$P_r = \frac{\exp(-\mu\, c_r - b\,\ln PS_r)}{\sum_{s \in R} \exp(-\mu\, c_s - b\,\ln PS_s)}.$$
 
-The larger $\mu$, the more the cost decides: as $\mu$ grows, every traveller takes the cheapest route, and at
-$\mu = 0$ the routes are chosen at random. **In the code the scale is set by its inverse:** the setting
+The larger $\mu$, the more the cost decides: as $\mu$ grows, every traveller takes the cheapest route; as $\mu$
+falls to 0 the costs stop mattering, and the shares tend to be equal ($b = 0$) or in proportion to the path sizes
+($b = -1$). **In the code the scale is set by its inverse:** the setting
 `nest_scale` is $1/\mu$, in cost units (0.5 by default, so $\mu = 2$ per cost unit; for a class whose cost is
 minutes, 2 per minute). Textbooks often write $\theta$ for $\mu$. With $b = 0$ it is the plain logit; with $b = -1$
 the path-size logit, in which routes that overlap share the weight of their common part. On the built-in cases $b$ is -1 for cars and 0 for the

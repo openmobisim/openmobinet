@@ -42,7 +42,7 @@ capacity_veh_h=99_999, not_on=("motorway", "motorway_link", "trunk", "trunk_link
 | `max_length_m` | m | 250 | A node taken after the first is at most this far from the centroid. |
 | `car_speed_km_h` | km/h | 30 | The car speed of a connector. |
 | `capacity_veh_h` | vehicles per hour | 99 999 | The capacity of a connector, so high that it does not congest. |
-| `not_on` | road classes | motorway, motorway_link, trunk, trunk_link | For cars, a node of such a link is never taken. |
+| `not_on` | road classes | motorway, motorway_link, trunk, trunk_link | For cars, a node is taken only where a car link of another road class ends: a node reached only by such links is never taken. |
 
 For each zone and mode the nearest node of the mode's links is taken, however far (a connector longer than
 `max_length_m` is counted under the warning `long_connectors`); then, going outwards, each node at least

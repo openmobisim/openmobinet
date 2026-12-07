@@ -9,10 +9,10 @@ Every parameter of openmobinet, with its unit, its default value, where that val
 | routes | none | car and bike `logit`, walk `shortest`, transit `strategies` | car, bike, walk: all of a pair's trips on its shortest route (`shortest`), or spread over its routes by a logit model (`logit`; never for walkers, who always take their shortest path: asked, it is warned of and replaced). Transit: optimal strategies (`strategies`), or the logit among the pair's routes (`logit`) | tests/test_assign.py, tests/test_transit_routes.py |
 | congestion | true/false | true for cars | whether car link times rise with flow; bike and walk times never do | tests/test_assign.py |
 | threads | threads | 0 (one per core) | a run uses at most one thread per core, whatever is asked; results are identical at any number | tests/test_assign.py |
-| method | none | `biconjugate_frank_wolfe` | how the equilibrium of cars is found: `biconjugate_frank_wolfe`, the best step towards a conjugate point (Mitradjieva and Lindberg 2013), which reaches a gap of 0.0001 on both built-in cases where `frank_wolfe`, Frank and Wolfe's best step on the line, does not on one of them in 500 iterations; or `msa`, successive averages, which is always used when classes count as different numbers of cars. Under logit routes (SUE) the best steps are on Fisk's objective (1980), and `msa` moves the route flows by `step_exponent`; on the built-in cases, route-based at the default gap, the biconjugate method takes 21 and 3 iterations where `msa` takes 145 and 20 | tests/test_equilibrium.py |
+| method | none | `biconjugate_frank_wolfe` | how the equilibrium of cars is found: `biconjugate_frank_wolfe`, the best step towards a conjugate point ([Mitradjieva and Lindberg 2013](#mitradjieva-lindberg-2013)), which reaches a gap of 0.0001 on both built-in cases where `frank_wolfe`, Frank and Wolfe's best step on the line, does not on one of them in 500 iterations; or `msa`, successive averages, which is always used when classes count as different numbers of cars. Under logit routes (SUE) the best steps are on Fisk's objective ([Fisk 1980](#fisk-1980)), and `msa` moves the route flows by `step_exponent`; on the built-in cases, route-based at the default gap, the biconjugate method takes 21 and 3 iterations where `msa` takes 145 and 20 | tests/test_equilibrium.py |
 | objective | none | `user` | the user equilibrium, or `system`: the system optimum | tests/test_equilibrium.py |
-| bpr_alpha | none | 0.15 | Bureau of Public Roads (1964); a link's own `bpr_alpha` wins | tests/test_equilibrium.py |
-| bpr_beta | none | 4 | Bureau of Public Roads (1964); a link's own `bpr_beta` wins | tests/test_equilibrium.py |
+| bpr_alpha | none | 0.15 | [Bureau of Public Roads (1964)](#bpr-1964); a link's own `bpr_alpha` wins | tests/test_equilibrium.py |
+| bpr_beta | none | 4 | [Bureau of Public Roads (1964)](#bpr-1964); a link's own `bpr_beta` wins | tests/test_equilibrium.py |
 | max_iterations | iterations | 500 | the most iterations of an equilibrium | tests/test_equilibrium.py |
 | max_seconds | s | 3 600 | the most seconds of an equilibrium. Its loop stops at the first of three: the gap reached, `max_iterations`, `max_seconds`; the record says which (`stopped_by`). A run stopped by its time depends on the machine | tests/test_equilibrium.py |
 | gap | none | 0.0001 | the relative gap at which an equilibrium stops; under logit routes the residual of the route flows | tests/test_equilibrium.py |
@@ -25,15 +25,15 @@ Every parameter of openmobinet, with its unit, its default value, where that val
 | search_gap | none | 0.001 | under `route_set = "grown"`: new routes are looked for when the residual of the route flows on the present sets is at or under this number (or `gap`, when larger); infinity: at every iteration. With successive averages the steps are counted again from each growth. On DOTNET, by the biconjugate method, 0.001 takes 75 iterations and 0.23 s to the default gap, infinity 29 and 0.17 s | tests/test_sue_link_based.py |
 | search_routes | routes | 1 | under `route_set = "grown"`: the routes each pair gains at a search, its cheapest loopless routes at the costs of the iteration (1: its cheapest route; more: `logit.route_set` at those costs, without a penalty). On DOTNET 2 gives 3.0 routes a pair and class and takes 0.39 s, against 1.9 and 0.23 s | tests/test_sue_link_based.py |
 | seed_routes | routes | 0 | under `route_set = "grown"`: the sets start from each pair's cheapest route at free-flow cost (0), or from the `seed_routes` routes the route-set search finds for the pair at free-flow cost, as for a fixed set of that size (`link_penalty`, `path_size_penalty`) | tests/test_sue_link_based.py |
-| wait_factor | none | 0.5 | the wait at a stop is this times the combined headway of the lines waited for (optimal strategies), or times the headway of the line boarded (the logit among routes): 0.5 for vehicles at regular intervals (Spiess and Florian 1989) | tests/test_transit.py, tests/test_transit_routes.py |
+| wait_factor | none | 0.5 | the wait at a stop is this times the combined headway of the lines waited for (optimal strategies), or times the headway of the line boarded (the logit among routes): 0.5 for vehicles at regular intervals ([Spiess and Florian 1989](#spiess-florian-1989)) | tests/test_transit.py, tests/test_transit_routes.py |
 | mode_iterations | iterations | 50 | the most iterations of the mode loop of `run` | tests/test_run.py |
 | mode_gap | none | 0.005 | the mode gap at which the mode loop of `run` stops: the trips its shares leave in another mode than the shares at its costs would, over all trips (0.005: half a percent). Chosen where the gap stops falling fast on the two built-in cases, after 1 to 5 iterations, the mode shares then within 0.03 percentage points of those after 100 iterations (DOTNET 0.024, Delft 0.008); a smaller gap and more iterations go further, slowly (successive averages): DOTNET's mode gap is 0.00036 after 50 iterations and 0.00018 after 100 | tests/test_run.py |
-| stop_gap_max | m | 1 500 | a stop farther than this from every node of a walk link is not joined to the network: vehicles pass it, nobody boards or alights there. the value of openmobisim's limit on the walk to a stop (El-Geneidy and others 2014: 85 % of walks to commuter rail are under 1 259 m) | tests/test_transit.py |
+| stop_gap_max | m | 1 500 | a stop farther than this from every node of a walk link is not joined to the network: vehicles pass it, nobody boards or alights there. the value of openmobisim's limit on the walk to a stop ([El-Geneidy and others 2014](#el-geneidy-2014): 85 % of walks to commuter rail are under 1 259 m) | tests/test_transit.py |
 
 ## The coefficients of a class
 
 A class's cost of a route is the sum over its links of coefficient times attribute, plus the mode's constant (see
-[Classes and costs](classes-and-costs)); positive is worse. A class that gives no coefficient at all is time-only:
+the manual's page Classes and costs); positive is worse. A class that gives no coefficient at all is time-only:
 1 on each time coefficient below and 0 on every other, so its cost is minutes. A class that gives some coefficients
 has 0 on those it leaves out. The names and the time-only default are openmobisim's; the built-in cases give every
 class the values of the last column but one, openmobisim's values for its example cases.
@@ -59,7 +59,7 @@ class the values of the last column but one, openmobisim's values for its exampl
 | is_bike | cost | 0 | 0 | the bike's alternative-specific constant | tests/test_classes.py, tests/test_logit.py |
 | is_walk | cost | 0 | 0.5 | walking's alternative-specific constant | tests/test_classes.py, tests/test_run.py |
 | is_transit | cost | 0 | 0.25 | transit's alternative-specific constant | tests/test_classes.py, tests/test_run.py |
-| `<mode>.<column>` | cost per unit of the column | 0 | none | any numeric link column as an attribute of the mode's cost, for example `bike.stress_m` or `car.toll_eur` (a class's own `car.toll_eur` replaces `money_eur` on tolls) | tests/test_classes.py, tests/test_costs.py |
+| `<mode>.<column>` | cost per unit of the column | 0 | none | any numeric link column as an attribute of the cost of `<mode>` (car, bike or walk), for example `bike.stress_m` or `car.toll_eur` (a class's own `car.toll_eur` replaces `money_eur` on tolls) | tests/test_classes.py, tests/test_costs.py |
 
 Each class also has:
 
@@ -70,8 +70,8 @@ Each class also has:
 
 ## Centroids and connectors: `network.connect`
 
-The settings of `network.connect`, which gives a zone without a node a centroid and connectors (see [Zones,
-centroids and connectors](zones)).
+The settings of `network.connect`, which gives a zone without a node a centroid and connectors (see the manual's
+page Zones, centroids and connectors).
 
 | Setting | Unit | Default | Meaning | Test |
 |---|---|---|---|---|
@@ -81,4 +81,4 @@ centroids and connectors](zones)).
 | max_length_m | m | 250 | a node taken after the first is at most this far from the centroid | tests/test_connect.py |
 | car_speed_km_h | km/h | 30 | the car speed of a connector | tests/test_connect.py |
 | capacity_veh_h | vehicles per hour | 99 999 | the capacity of a connector, so high that it never congests | tests/test_connect.py |
-| not_on | road classes | motorway, motorway_link, trunk, trunk_link | for cars, a node of such a link is never taken | tests/test_connect.py |
+| not_on | road classes | motorway, motorway_link, trunk, trunk_link | for cars, a node is taken only where a car link of another road class ends: a node reached only by such links is never taken | tests/test_connect.py |

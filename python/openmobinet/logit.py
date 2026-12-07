@@ -273,11 +273,11 @@ def skims_table(network, classes, graph, found, times):
 
 
 def routes(network, origin, destination, mode="car", k=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None):
-    """The route set of `k` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the
-    cheapest loopless route, then routes that differ by the penalties; see `route_set`), as a routes table: per route its `links`, `length_m`, `time_min`, `cost`, `path_size` and the `probability` the
-    logit model gives it within this set at the scale `nest_scale`. The costs are those of `class_id` in `classes`
-    (default: the first class; without classes, time-only). No row when there is no route, or from a zone to
-    itself.
+    """The route set of `k` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the cheapest
+    loopless route, then routes that differ by the penalties; see `route_set`), as a routes table: per route its
+    `links`, `length_m`, `time_min`, `cost`, `path_size` and the `probability` the logit model gives it within this set
+    (`nest_scale` the inverse of its scale). The costs are those of `class_id` in `classes` (default: the first class;
+    without classes, time-only). No row when there is no route, or from a zone to itself.
 
     The routes come cheapest first, routes of equal cost in the order of their links in the links table. Without
     a penalty, when several routes of equal cost compete for the last place, which of them is taken is fixed (the same on every

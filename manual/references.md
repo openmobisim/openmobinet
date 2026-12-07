@@ -46,6 +46,12 @@ stochastic user equilibrium.
 **Dijkstra, E. W. (1959).** A note on two problems in connexion with graphs. *Numerische Mathematik*, 1, 269–271.
 [doi:10.1007/BF01386390](https://doi.org/10.1007/BF01386390). The tree of cheapest routes.
 
+(el-geneidy-2014)=
+**El-Geneidy, A., Grimsrud, M., Wasfi, R., Tétreault, P., and Surprenant-Legault, J. (2014).** New evidence on
+walking distances to transit stops: identifying redundancies and gaps using variable service areas.
+*Transportation*, 41(1), 193–210. [doi:10.1007/s11116-013-9508-z](https://doi.org/10.1007/s11116-013-9508-z). How
+far travellers walk to a stop.
+
 (fisk-1980)=
 **Fisk, C. (1980).** Some developments in equilibrium traffic assignment. *Transportation Research Part B*, 14(3),
 243–255. [doi:10.1016/0191-2615(80)90004-1](https://doi.org/10.1016/0191-2615(80)90004-1). The objective whose
