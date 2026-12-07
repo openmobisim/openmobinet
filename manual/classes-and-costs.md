@@ -63,19 +63,34 @@ paid at each boarding of the line, also at `money_eur`.
 
 Routes of one pair that share links are not independent options: two routes that differ only on a short street
 are nearly one route. The path size of a route $r$ among its pair's routes $R$ measures how much of it is its
-own (Ben-Akiva and Bierlaire 1999):
+own ([Ben-Akiva and Bierlaire 1999](#ben-akiva-bierlaire-1999)):
 
 $$PS_r = \sum_{a \in r} \frac{l_a}{L_r}\, \frac{1}{N_a},$$
 
 with $l_a$ the length of link $a$, $L_r$ the length of the route and $N_a$ the number of the pair's routes that use
-link $a$. A route that shares no link has a path size of 1; $n$ copies of one route have $1/n$ each. A mode's
-routes are chosen by the logit
+link $a$. A route that shares no link has a path size of 1; $n$ copies of one route have $1/n$ each.
 
-$$P_r = \frac{\exp(-c_r/\mu - b\,\ln PS_r)}{\sum_{s \in R} \exp(-c_s/\mu - b\,\ln PS_s)},$$
+## The choice of route
 
-with $c_r$ the route's cost, $\mu$ the setting `nest_scale` (in cost units; 0.5 by default) and $b$ the class's
-coefficient `<mode>_ln_path_size`. With $b = 0$ it is the plain logit; with $b = -1$ the path-size logit, in which
-routes that overlap share the weight of their common part. On the built-in cases $b$ is -1 for cars and 0 for the
+A mode's routes are chosen by a logit model ([Ben-Akiva and Lerman 1985](#ben-akiva-lerman-1985)). A traveller of the class perceives the utility of route $r$ of their
+pair as
+
+$$U_r = -\mu\, c_r - b\,\ln PS_r + \varepsilon_r,$$
+
+with $c_r$ the route's cost, $\mu$ the scale of the route choice (per cost unit), $b$ the class's coefficient
+`<mode>_ln_path_size`, and $\varepsilon_r$ a random term: independent across routes and travellers, and Gumbel
+distributed with location 0 and scale 1. It stands for what the model does not see: each traveller's own tastes and
+knowledge of the routes. Each traveller takes the route of highest utility, and the share of route $r$ among its
+pair's routes $R$ is then the logit
+
+$$P_r = \frac{\exp(-\mu\, c_r - b\,\ln PS_r)}{\sum_{s \in R} \exp(-\mu\, c_s - b\,\ln PS_s)}.$$
+
+The larger $\mu$, the more the cost decides: as $\mu$ grows, every traveller takes the cheapest route; as $\mu$
+falls to 0 the costs stop mattering, and the shares tend to be equal ($b = 0$) or in proportion to the path sizes
+($b = -1$). **In the code the scale is set by its inverse:** the setting
+`nest_scale` is $1/\mu$, in cost units (0.5 by default, so $\mu = 2$ per cost unit; for a class whose cost is
+minutes, 2 per minute). Textbooks often write $\theta$ for $\mu$. With $b = 0$ it is the plain logit; with $b = -1$
+the path-size logit, in which routes that overlap share the weight of their common part. On the built-in cases $b$ is -1 for cars and 0 for the
 other modes. For transit routes the path size is taken over riding minutes instead of metres. [The path-size
 logit](path-size-logit) shows its effect on one pair of DOTNET.
 

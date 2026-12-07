@@ -4,15 +4,16 @@ Each demand row names the modes its travellers may use. Within a mode a travelle
 among the modes they choose by the cost of each mode, the logsum of its routes (a nested logit: the modes are the
 nests, the routes the options inside a nest):
 
-    C_m = -mu * ln sum over the pair's routes r of exp(-c_r / mu - b * ln PS_r)  +  is_m
+    C_m = -nest_scale * ln sum over the pair's routes r of exp(-c_r / nest_scale - b * ln PS_r)  +  is_m
     P_m = exp(-C_m) / sum over the row's modes k of exp(-C_k)
 
-with mu the `nest_scale` and b the class's coefficient `<mode>_ln_path_size`. A road mode's routes are those its
+with b the class's coefficient `<mode>_ln_path_size` and is_m its constant `is_<mode>`, the mode's alternative-specific
+constant (the manual writes the scale mu = 1 / `nest_scale`, and is_m as ASC_m). A road mode's routes are those its
 assignment used (a DUE's: the routes of its loads; an SUE's: its route set, made at once or grown; walkers on their
 shortest path: that path alone), and of them the pair's `max_routes` routes of lowest cost at the final times
-(`loads.picked`), path sizes taken over those; before its first assignment a car is priced by the routes its
-assignment starts from at free-flow times (the assignment without congestion). Transit: its `max_routes` cheapest
-transit routes, whichever way assigned its travellers. With one route a mode's cost is the cost of that route.
+(`loads.picked`), path sizes taken over those; before its first assignment a car is priced by the routes its assignment
+starts from at free-flow times (the assignment without congestion). Transit: its `max_routes` cheapest transit routes,
+whichever way assigned its travellers. With one route a mode's cost is the cost of that route.
 
 Car times depend on the car flows, so the shares and the flows are found together, by successive averages on the
 trips of each row and mode (the mode demands D):

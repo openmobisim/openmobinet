@@ -10,6 +10,17 @@ kinds:
   artificial links from the centroid to a few street nodes and back. A centroid has `through = false`, so a route
   may start or end there but never passes through it: no trip takes a short cut through another zone's centroid.
 
+**Zones on network nodes: external and through traffic.** A study area is cut out of a larger region, and many of
+its trips start or end beyond its boundary. Such a trip enters the model at an *external zone* (also called a
+gateway or cordon zone; [Ortúzar and Willumsen 2011](#ortuzar-willumsen-2011)): a zone placed on the network node where a road or a line crosses the boundary, with no
+centroid and no connector, since its trips arrive on that road. The trips of an area are then of three kinds:
+*internal* trips have both ends inside the area; *external* trips have one end at an external zone (traffic into or
+out of the area); *through* trips have both ends at external zones, and cross the area without stopping in it while
+loading its roads all the same. An external zone's node keeps `through = true`, since it lies on a road that
+traffic continues along. Delft has 16 external zones (`kind` is `outside`): 22 958 of its 37 649 trips per hour
+have an end at one of them, and 10 179 have both ends at one, its through traffic. The zones of DOTNET and of the
+TNTP networks are network nodes for another reason: their data place each zone at a node.
+
 `network.centroids` gives the nodes that are a zone's node with `through = false`, and `network.connectors` the
 links whose `road_class` is `connector`. A connector is a link like any other: its time counts in a trip's time,
 and its flow is in the result's `links` table. The hours and kilometres travelled of a result's summary leave the
@@ -31,7 +42,7 @@ capacity_veh_h=99_999, not_on=("motorway", "motorway_link", "trunk", "trunk_link
 | `max_length_m` | m | 250 | A node taken after the first is at most this far from the centroid. |
 | `car_speed_km_h` | km/h | 30 | The car speed of a connector. |
 | `capacity_veh_h` | vehicles per hour | 99 999 | The capacity of a connector, so high that it does not congest. |
-| `not_on` | road classes | motorway, motorway_link, trunk, trunk_link | For cars, a node of such a link is never taken. |
+| `not_on` | road classes | motorway, motorway_link, trunk, trunk_link | For cars, a node is taken only where a car link of another road class ends: a node reached only by such links is never taken. |
 
 For each zone and mode the nearest node of the mode's links is taken, however far (a connector longer than
 `max_length_m` is counted under the warning `long_connectors`); then, going outwards, each node at least

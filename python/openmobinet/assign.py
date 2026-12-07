@@ -68,29 +68,28 @@ def settings_of(mode, given, counts=None):
     """The settings of a run for `mode`: those given, the others at their defaults. Its warnings are counted in
     `counts` (a dict).
 
-    `routes` is `shortest` or `logit` (default: car and bike logit, walk shortest). Walking never has an
-    alternative: `logit` for walkers is warned of once and replaced by their shortest path. `congestion` is true by
-    default for cars; bike and walk times never depend on flow. Under congestion: `method` is
-    `biconjugate_frank_wolfe` (the default: the best step towards a mix of the all-or-nothing flows, or under
-    the logit of its shares, and the two points before, which needs fewer iterations), `frank_wolfe` (the best
-    step on the line towards them) or `msa` (successive averages); `objective` is `user` (the user equilibrium)
-    or `system` (the system optimum); `bpr_alpha` and `bpr_beta` are the delay function's parameters on links
-    without their own; the run stops at the relative gap `gap` or after `max_iterations`. Under logit routes:
-    `max_routes` is the size of a pair's route set, `nest_scale` the logit's scale (mu; 1 / mu is often written
-    theta), `link_penalty` (0.2 by default) and `path_size_penalty` (0 by default) make the routes after a pair's
-    first differ (both 0: its `max_routes` cheapest routes; see `logit.route_set`); with congestion this is the
-    SUE, whose route flows move until their residual is `gap`: by the best step on Fisk's objective, or under
-    `msa` by 1 / (n + 1) ** `step_exponent` (0.75 by default; 1 is the method of successive averages; a smaller
-    exponent takes larger steps, and above 1 the steps die out before the equilibrium is reached). `route_set` is
-    `grown` (the default under congestion: the SUE is link-based: each pair's set starts from its
-    `search_routes` cheapest routes at free-flow cost, or from the `seed_routes` routes the route-set search finds
-    for it there, as for a fixed set of that size, and takes each pair's `search_routes` cheapest routes at the
-    costs of an iteration when they are new: whenever the residual on the present sets is at or under
-    `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow) or `fixed`
-    (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the SUE is
-    route-based). A set grows only under congestion: `grown` asked without it is warned of once, and every pair
-    keeps its cheapest route (all-or-nothing). `threads` is 0 for one per core, and a run never uses more threads
-    than the machine has cores, whatever is asked."""
+    `routes` is `shortest` or `logit` (default: car and bike logit, walk shortest). Walking never has an alternative:
+    `logit` for walkers is warned of once and replaced by their shortest path. `congestion` is true by default for cars;
+    bike and walk times never depend on flow. Under congestion: `method` is `biconjugate_frank_wolfe` (the default: the
+    best step towards a mix of the all-or-nothing flows, or under the logit of its shares, and the two points before,
+    which needs fewer iterations), `frank_wolfe` (the best step on the line towards them) or `msa` (successive
+    averages); `objective` is `user` (the user equilibrium) or `system` (the system optimum); `bpr_alpha` and `bpr_beta`
+    are the delay function's parameters on links without their own; the run stops at the relative gap `gap` or after
+    `max_iterations`. Under logit routes: `max_routes` is the size of a pair's route set, `nest_scale` the inverse of
+    the logit's scale mu (the shares are proportional to exp(-mu * cost); mu is often written theta), `link_penalty`
+    (0.2 by default) and `path_size_penalty` (0 by default) make the routes after a pair's first differ (both 0: its
+    `max_routes` cheapest routes; see `logit.route_set`); with congestion this is the SUE, whose route flows move until
+    their residual is `gap`: by the best step on Fisk's objective, or under `msa` by 1 / (n + 1) ** `step_exponent`
+    (0.75 by default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1 the
+    steps die out before the equilibrium is reached). `route_set` is `grown` (the default under congestion: the SUE is
+    link-based: each pair's set starts from its `search_routes` cheapest routes at free-flow cost, or from the
+    `seed_routes` routes the route-set search finds for it there, as for a fixed set of that size, and takes each pair's
+    `search_routes` cheapest routes at the costs of an iteration when they are new: whenever the residual on the present
+    sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow)
+    or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
+    SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and every pair
+    keeps its cheapest route (all-or-nothing). `threads` is 0 for one per core, and a run never uses more threads than
+    the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -496,8 +495,9 @@ def objective_slope(p, sets, flows, point, total):
 
 def entropy_slope(p, sets, flows, move):
     """SUE: the slope along `move`, as a function of the step s, of the logit's own term of Fisk's objective (in
-    minutes), sum over the classes c of (mu / k_c) * sum over the routes r of f_r * (ln f_r - 1 + b_c * ln PS_r):
-    sum over c of (mu / k_c) * sum over the routes that move of move_r * (ln(f_r + s * move_r) + b_c * ln PS_r)."""
+    minutes), sum over the classes c of (nest_scale / k_c) * sum over the routes r of
+    f_r * (ln f_r - 1 + b_c * ln PS_r): sum over c of (nest_scale / k_c) * sum over the routes that move of
+    move_r * (ln(f_r + s * move_r) + b_c * ln PS_r)."""
     parts = []
     for c in p.ids:
         moving = move[c] != 0.0
@@ -523,8 +523,8 @@ def whole(p, sets, flows):
 
 def curvature(p, sets, flows, total):
     """The objective's second derivatives along `whole`: the slope t'(X) of the links' times (DUE), and under
-    route sets (SUE, Fisk's objective) t'(X) over the classes' car equivalent and mu / (k_c * f_r) on each route r
-    of class c, infinite on a route without flow (a move from it is then plain)."""
+    route sets (SUE, Fisk's objective) t'(X) over the classes' car equivalent and nest_scale / (k_c * f_r) on each
+    route r of class c, infinite on a route without flow (a move from it is then plain)."""
     links = p.felt_time_slope(total)
     if sets is None:
         return links
@@ -611,13 +611,12 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     The biconjugate method of Frank and Wolfe is the same loop with y replaced, in the last two lines, by a mix
     of y and the points the two iterations before moved towards (`conjugate_point`).
 
-    Frank and Wolfe's step is the least, on the line from x to y, of the objective the equilibrium minimises when
-    the links' costs are symmetric. DUE: the sum over the links of the integral of t from 0 to X, plus the
-    classes' other costs (Beckmann, McGuire and Winsten 1956); sum m * (y - x) is its slope. SUE: Fisk's (1980),
-    which adds sum over the classes of (mu / k_c) * sum over the routes of f_r * (ln f_r - 1 + b_c * ln PS_r) and
-    is least at the logit's shares. When classes count as different numbers of cars the costs are not symmetric
-    and that slope is the slope of nothing: such a run is made by successive averages, whatever `method` asks
-    (see `method_used`).
+    Frank and Wolfe's step is the least, on the line from x to y, of the objective the equilibrium minimises when the
+    links' costs are symmetric. DUE: the sum over the links of the integral of t from 0 to X, plus the classes' other
+    costs (Beckmann, McGuire and Winsten 1956); sum m * (y - x) is its slope. SUE: Fisk's (1980), which adds sum over
+    the classes of (nest_scale / k_c) * sum over the routes of f_r * (ln f_r - 1 + b_c * ln PS_r) and is least at the
+    logit's shares. When classes count as different numbers of cars the costs are not symmetric and that slope is the
+    slope of nothing: such a run is made by successive averages, whatever `method` asks (see `method_used`).
 
     For the system optimum, t is replaced in the costs, in the gap and in the objective by the time a vehicle
     adds to all, t(X) + X * t'(X); the objective is then the total time sum X * t(X) plus the other costs, each

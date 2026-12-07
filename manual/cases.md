@@ -103,7 +103,7 @@ when the case has them. Other files of the folder, such as a licence, are not re
 `omn.convert` makes a case from the files of two public collections of networks. Both give car networks whose
 zones are network nodes, with no centroid and no connector, and one class, `everyone`, by car.
 
-- **TNTP**, the format of the Transportation Networks for Research
+- **TNTP**, the format of the [Transportation Networks for Research](#tntp)
   ([github.com/bstabler/TransportationNetworks](https://github.com/bstabler/TransportationNetworks)):
   `omn.convert.from_tntp(net, trips, node=None, flow=None, time_unit="min", length_unit="mi")` reads the network
   file, the trips file and, when given, the node file (positions) and the flow file (best-known flows, kept as the

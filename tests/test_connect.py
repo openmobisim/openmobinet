@@ -157,6 +157,24 @@ def test_a_motorway_node_is_never_taken_for_cars():
     assert "M" not in taken
 
 
+def test_with_no_road_class_refused_the_motorway_node_is_taken_for_cars():
+    # The network of the test above with not_on empty: M, 2 m from P, is the nearest node for cars and is taken.
+    nodes = pd.concat([grid_nodes(), pd.DataFrame({"node_id": ["M"], "x_m": [100.0], "y_m": [128.0]})])
+    motorway = pd.DataFrame(
+        {
+            "link_id": ["M-120_120", "120_120-M"],
+            "upstream": ["M", "120_120"],
+            "downstream": ["120_120", "M"],
+            "modes": ["car", "car"],
+            "car_speed_km_h": [100.0, 100.0],
+            "road_class": ["motorway", "motorway"],
+        }
+    )
+    network = connected(nodes, pd.concat([grid_links(), motorway]), zone_at(100, 130), not_on=())
+    taken = set(network.connectors["upstream"]) | set(network.connectors["downstream"])
+    assert "M" in taken
+
+
 def test_a_node_taken_for_several_modes_makes_one_connector_serving_them():
     # A footpath node W at (100, 135), 5 m from P = (100, 130), joined to 120_120 by walk links only.
     # Car and bike (no change from the first test): 120_120 (22.4 m), 0_120 (100.5 m), 120_240 (111.8 m).

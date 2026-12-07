@@ -1,0 +1,117 @@
+# References
+
+The works this manual cites, with a link to each where it has one (a DOI, or the data's own page). The pages cite
+them by author and year; each citation links here.
+
+(beckmann-1956)=
+**Beckmann, M. J., McGuire, C. B., and Winsten, C. B. (1956).** *Studies in the Economics of Transportation.* Yale
+University Press, New Haven. The objective whose minimum is the user equilibrium.
+
+(ben-akiva-bierlaire-1999)=
+**Ben-Akiva, M., and Bierlaire, M. (1999).** Discrete choice methods and their applications to short term travel
+decisions. In R. W. Hall (ed.), *Handbook of Transportation Science*, Springer, 5–33.
+[doi:10.1007/978-1-4615-5203-1_2](https://doi.org/10.1007/978-1-4615-5203-1_2). The path size.
+
+(ben-akiva-lerman-1985)=
+**Ben-Akiva, M., and Lerman, S. R. (1985).** *Discrete Choice Analysis: Theory and Application to Travel Demand.*
+MIT Press, Cambridge, Massachusetts. The logit model, its random terms and alternative-specific constants.
+
+(boyce-2004)=
+**Boyce, D., Ralevic-Dekic, B., and Bar-Gera, H. (2004).** Convergence of traffic assignments: how much is enough?
+*Journal of Transportation Engineering*, 130(1), 49–55.
+[doi:10.1061/(ASCE)0733-947X(2004)130:1(49)](https://doi.org/10.1061/(ASCE)0733-947X(2004)130:1(49)). The relative
+gap, and how small it should be.
+
+(braess-1968)=
+**Braess, D. (1968).** Über ein Paradoxon aus der Verkehrsplanung. *Unternehmensforschung*, 12, 258–268.
+[doi:10.1007/BF01918335](https://doi.org/10.1007/BF01918335). In English: Braess, D., Nagurney, A., and
+Wakolbinger, T. (2005). On a paradox of traffic planning. *Transportation Science*, 39(4), 446–450.
+[doi:10.1287/trsc.1050.0127](https://doi.org/10.1287/trsc.1050.0127).
+
+(bpr-1964)=
+**Bureau of Public Roads (1964).** *Traffic Assignment Manual.* U.S. Department of Commerce, Urban Planning
+Division, Washington, D.C. The delay function of a link.
+
+(daganzo-sheffi-1977)=
+**Daganzo, C. F., and Sheffi, Y. (1977).** On stochastic models of traffic assignment. *Transportation Science*,
+11(3), 253–274. [doi:10.1287/trsc.11.3.253](https://doi.org/10.1287/trsc.11.3.253). The stochastic user equilibrium.
+
+(damberg-1996)=
+**Damberg, O., Lundgren, J. T., and Patriksson, M. (1996).** An algorithm for the stochastic user equilibrium
+problem. *Transportation Research Part B*, 30(2), 115–131.
+[doi:10.1016/0191-2615(95)00026-7](https://doi.org/10.1016/0191-2615(95)00026-7). Route sets that grow during a
+stochastic user equilibrium.
+
+(dijkstra-1959)=
+**Dijkstra, E. W. (1959).** A note on two problems in connexion with graphs. *Numerische Mathematik*, 1, 269–271.
+[doi:10.1007/BF01386390](https://doi.org/10.1007/BF01386390). The tree of cheapest routes.
+
+(el-geneidy-2014)=
+**El-Geneidy, A., Grimsrud, M., Wasfi, R., Tétreault, P., and Surprenant-Legault, J. (2014).** New evidence on
+walking distances to transit stops: identifying redundancies and gaps using variable service areas.
+*Transportation*, 41(1), 193–210. [doi:10.1007/s11116-013-9508-z](https://doi.org/10.1007/s11116-013-9508-z). How
+far travellers walk to a stop.
+
+(fisk-1980)=
+**Fisk, C. (1980).** Some developments in equilibrium traffic assignment. *Transportation Research Part B*, 14(3),
+243–255. [doi:10.1016/0191-2615(80)90004-1](https://doi.org/10.1016/0191-2615(80)90004-1). The objective whose
+minimum is the logit stochastic user equilibrium.
+
+(frank-wolfe-1956)=
+**Frank, M., and Wolfe, P. (1956).** An algorithm for quadratic programming. *Naval Research Logistics Quarterly*,
+3(1–2), 95–110. [doi:10.1002/nav.3800030109](https://doi.org/10.1002/nav.3800030109).
+
+(leblanc-1975)=
+**LeBlanc, L. J., Morlok, E. K., and Pierskalla, W. P. (1975).** An efficient approach to solving the road network
+equilibrium traffic assignment problem. *Transportation Research*, 9(5), 309–318.
+[doi:10.1016/0041-1647(75)90030-1](https://doi.org/10.1016/0041-1647(75)90030-1). Frank and Wolfe's method for
+the user equilibrium.
+
+(mcfadden-1978)=
+**McFadden, D. (1978).** Modelling the choice of residential location. In A. Karlqvist, L. Lundqvist, F. Snickars
+and J. W. Weibull (eds.), *Spatial Interaction Theory and Planning Models*, North-Holland, Amsterdam, 75–96. The
+nested logit and its conditions.
+
+(mitradjieva-lindberg-2013)=
+**Mitradjieva, M., and Lindberg, P. O. (2013).** The stiff is moving: conjugate direction Frank-Wolfe methods with
+applications to traffic assignment. *Transportation Science*, 47(2), 280–293.
+[doi:10.1287/trsc.1120.0409](https://doi.org/10.1287/trsc.1120.0409). The biconjugate Frank-Wolfe method.
+
+(ortuzar-willumsen-2011)=
+**Ortúzar, J. de D., and Willumsen, L. G. (2011).** *Modelling Transport* (4th edition). Wiley, Chichester.
+[doi:10.1002/9781119993308](https://doi.org/10.1002/9781119993308). Zones, skims and the models of transport
+planning.
+
+(powell-sheffi-1982)=
+**Powell, W. B., and Sheffi, Y. (1982).** The convergence of equilibrium algorithms with predetermined step sizes.
+*Transportation Science*, 16(1), 45–55. [doi:10.1287/trsc.16.1.45](https://doi.org/10.1287/trsc.16.1.45). The
+method of successive averages.
+
+(sheffi-1985)=
+**Sheffi, Y. (1985).** *Urban Transportation Networks: Equilibrium Analysis with Mathematical Programming
+Methods.* Prentice-Hall, Englewood Cliffs, New Jersey. The user equilibria, deterministic and stochastic, and the
+methods that find them.
+
+(spiess-florian-1989)=
+**Spiess, H., and Florian, M. (1989).** Optimal strategies: a new assignment model for transit networks.
+*Transportation Research Part B*, 23(2), 83–102.
+[doi:10.1016/0191-2615(89)90034-9](https://doi.org/10.1016/0191-2615(89)90034-9).
+
+(tntp)=
+**Transportation Networks for Research Core Team.** *Transportation Networks for Research.*
+[github.com/bstabler/TransportationNetworks](https://github.com/bstabler/TransportationNetworks). The benchmark
+networks and their published equilibria.
+
+(wardrop-1952)=
+**Wardrop, J. G. (1952).** Some theoretical aspects of road traffic research. *Proceedings of the Institution of
+Civil Engineers*, 1(3), 325–362. [doi:10.1680/ipeds.1952.11259](https://doi.org/10.1680/ipeds.1952.11259). The two
+principles of route choice.
+
+(williams-1977)=
+**Williams, H. C. W. L. (1977).** On the formation of travel demand models and economic evaluation measures of user
+benefit. *Environment and Planning A*, 9(3), 285–344. [doi:10.1068/a090285](https://doi.org/10.1068/a090285). The
+logsum as the cost of a set of options.
+
+(yen-1971)=
+**Yen, J. Y. (1971).** Finding the K shortest loopless paths in a network. *Management Science*, 17(11), 712–716.
+[doi:10.1287/mnsc.17.11.712](https://doi.org/10.1287/mnsc.17.11.712). The cheapest loopless routes of a pair.

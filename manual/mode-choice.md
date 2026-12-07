@@ -6,23 +6,35 @@ and the car flows are found together, by a loop of successive averages.
 
 ## The nested logit
 
-The choice is a nested logit: the modes are the nests, and each mode's routes are the options inside its nest.
-The cost of a mode for a pair and class is the logsum of its routes' costs, plus the mode's constant:
+The choice is a nested logit ([McFadden 1978](#mcfadden-1978); [Ben-Akiva and Lerman 1985](#ben-akiva-lerman-1985)): the modes are the nests, and each mode's routes are the options
+inside its nest. A traveller of a demand row chooses one of the modes the row names, and within that mode one
+route. Within mode $m$, route $r$ has the utility of [the choice of route](classes-and-costs.md#the-choice-of-route),
 
-$$C_m = -\mu \ln \sum_{r} \exp\!\left(-\frac{c_r}{\mu} - b_m \ln PS_r\right) + \text{is}_m,$$
+$$U_{r \mid m} = -\mu\, c_r - b_m \ln PS_r + \varepsilon_r,$$
 
-with $c_r$ the cost of route $r$ by the mode (see [Classes and costs](classes-and-costs)), $\mu$ the `nest_scale`
-(0.5 cost units), $b_m$ the class's path-size coefficient for the mode and $\text{is}_m$ its constant
-(`is_car`, `is_bike`, `is_walk`, `is_transit`). The share of each mode the row names is the logit of those costs:
+and the mode itself has the utility
+
+$$U_m = -C_m + \varepsilon_m, \qquad C_m = \text{ASC}_m - \frac{1}{\mu} \ln \sum_{r} \exp\!\left(-\mu\, c_r - b_m \ln PS_r\right),$$
+
+with $c_r$ the cost of route $r$ by the mode (see [Classes and costs](classes-and-costs)), $\mu$ the scale of the
+route choice (the setting `nest_scale` is $1/\mu$: 0.5 cost units by default, so $\mu = 2$ per cost unit), $b_m$ the
+class's path-size coefficient for the mode, and $\varepsilon_r$ and $\varepsilon_m$ random terms, independent
+across routes, modes and travellers, Gumbel distributed with location 0 and scale 1. $\text{ASC}_m$ is the mode's
+**alternative-specific constant**, in the code the class's coefficient `is_<mode>` (`is_car`, `is_bike`,
+`is_walk`, `is_transit`). It holds what the route costs leave out of the mode (comfort, reliability, the need to
+own and park a vehicle, and so on); as a cost, a positive constant makes the mode less attractive, and only the
+differences between the modes' constants matter. $C_m$ is the mode's cost for the pair and class; its second term
+is the logsum ([Williams 1977](#williams-1977)), the cost of the whole set of routes as travellers perceive it, each choosing the route that is best
+for them. With $b_m = 0$ it is at most the cost of the cheapest route, and falls with every route added; with one
+route it is that route's cost. Each traveller takes the mode of highest utility, so the share of each mode the row
+names is the logit
 
 $$P_m = \frac{\exp(-C_m)}{\sum_{k} \exp(-C_k)},$$
 
-the sum over the row's modes. The logsum is the cost of the whole set of routes as travellers perceive it, each
-choosing the route that is best for them: with $b_m = 0$ it is at most the cost of the cheapest route, and falls
-with every route added; with one route it is that route's cost. The scale of the choice among modes is 1 cost unit
-and that of the routes within a mode is $\mu$; in the theory of the nested logit (McFadden 1978), a nest's scale
-at most that of the choice above it, as $\mu = 0.5$ is, keeps the model consistent with travellers who each choose
-the option of least cost.
+the sum over the row's modes. The scale of the choice among modes is 1 per cost unit and that of the routes within
+a mode is $\mu$. In the theory of the nested logit ([McFadden 1978](#mcfadden-1978)), the scale of the options inside a nest is at
+least that of the choice above it, $\mu \ge 1$ (here `nest_scale` $\le 1$), as $\mu = 2$ is. This keeps the model
+consistent with travellers who each choose the option of highest utility.
 
 ## Which routes a mode is priced by
 
