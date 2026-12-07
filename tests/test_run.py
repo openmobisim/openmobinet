@@ -97,9 +97,32 @@ def test_more_mode_iterations_come_closer_to_the_fixed_point():
 S0 = 1.0 / (1.0 + math.exp(-0.2))
 
 
-def test_the_mode_gap_is_the_sum_of_the_differences_from_the_target_over_all_trips():
+def test_the_mode_gap_is_the_sum_of_the_differences_from_the_target_over_the_trips_that_have_a_choice():
     first = car_or_bike(mode_iterations=1).iterations
     assert first[first["model"] == "modes"]["gap"].tolist() == pytest.approx([2.0 * abs(S0 - car_share_at(S0))], rel=1e-9)
+
+
+# A row without a choice of mode (fewer than two of its modes have a route) is not counted in the mode gap: the loop
+# of `car_or_bike` is the same with and without it. Zone C stands on a node no link reaches, and a bike link leads
+# back from B to A.
+WITHOUT_A_CHOICE = {
+    "one_mode": ("A", "B", "c", "bike", 500.0),
+    "no_route": ("C", "B", "c", "bike", 200_000.0),
+    "one_mode_with_a_route": ("B", "A", "c", "car;bike", 500.0),
+}
+
+
+def mode_gaps_with(added=()):
+    nodes = pd.DataFrame({"node_id": ["A", "B", "C"], "x_m": [0.0, 3000.0, 6000.0], "y_m": 0.0})
+    links = [car("car", 10.0, 1000.0), bike("bike", 3000.0), bike("back", 3000.0, up="B", down="A")]
+    network = omn.Network.from_tables(nodes, pd.DataFrame(links), pd.DataFrame({"zone_id": ["A", "B", "C"], "node_id": ["A", "B", "C"]}))
+    loop = run(network, [("A", "B", "c", "car;bike", 2000.0), *added]).iterations
+    return loop[loop["model"] == "modes"]["gap"].tolist()
+
+
+@pytest.mark.parametrize("added", WITHOUT_A_CHOICE.values(), ids=WITHOUT_A_CHOICE)
+def test_a_row_without_a_choice_of_mode_leaves_the_mode_iterations_and_gaps_as_they_are(added):
+    assert mode_gaps_with([added]) == pytest.approx(mode_gaps_with(), rel=1e-12)
 
 
 def test_the_first_step_moves_the_mode_demands_half_way_to_the_target():
