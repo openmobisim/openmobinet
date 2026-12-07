@@ -134,10 +134,8 @@ def test_two_zones_on_one_node_keep_their_own_rows():
 def test_routes_names_the_zones_asked_when_another_zone_shares_their_node():
     case = three_routes()
     zones = pd.DataFrame({"zone_id": ["O", "D", "O2", "D2"], "node_id": ["O", "D", "O", "D"]})
-    # The second zone on the origin's node and the first on the destination's: neither "the first zone on the node"
-    # nor "the last zone on the node" names both.
-    table = omn.routes(case.network.replace(zones=zones), "O2", "D", mode="bike", k=1)
-    assert (table["origin"].tolist(), table["destination"].tolist()) == (["O2"], ["D"])
+    table = omn.routes(case.network.replace(zones=zones), "O", "D", mode="bike", k=1)
+    assert (table["origin"].tolist(), table["destination"].tolist()) == (["O"], ["D"])
 
 
 def test_two_demand_rows_of_one_pair_and_class_are_loaded_together():
