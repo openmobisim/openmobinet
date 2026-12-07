@@ -196,7 +196,9 @@ and 37.8 % of the trips take a route more than 10 % slower than their pair's fas
 **How it works.** Each pair's set starts from its cheapest route at free-flow costs and grows during the
 assignment, by column generation: whenever the residual of the route flows on the present sets is at or under
 `search_gap` (0.001 by default, so when the flows have settled), each pair's cheapest route at the current times
-joins its set if it is new. Every route found keeps its flow, and the trips spread over the routes found by the
+joins its set if it is new. A search finds that one route per pair and no other (with `search_routes` above 1, that
+many of its cheapest): a route never the cheapest at a search is never found, so it never joins, even when it is
+quicker than routes already in the set. Every route found keeps its flow, and the trips spread over the routes found by the
 path-size logit. With the default method, the step is the biconjugate Frank-Wolfe step on Fisk's objective.
 
 **Settings.** `routes="logit"`, `route_set="grown"` (the cars' default under congestion; a set grows only under

@@ -38,8 +38,9 @@ each way of assigning a mode.
 
 **The run times in this manual.** Every run time this manual gives was measured on one laptop: a MacBook Pro
 (16-inch, 2023) with an Apple M2 Pro processor of 12 cores (8 performance and 4 efficiency cores) and 32 GB of
-memory, under macOS 27, with Python 3.13 and the default `threads` setting (one thread per core). On other machines
-the times differ somewhat; similar machines should give similar times.
+memory, under macOS 27, with Python 3.13 and the default `threads` setting (one thread per core). They are given
+for context and for comparisons between runs: on your machine the times will differ, and similar machines should
+give similar times.
 
 ### What it prints
 

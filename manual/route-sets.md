@@ -75,7 +75,8 @@ Under `route_set="grown"` (the link-based SUE, the cars' default under congestio
 grows, so asked then, it is warned of and every pair keeps its cheapest route), each pair's set starts from its cheapest route
 at free-flow cost (or from `seed_routes` routes made as for a fixed set). Whenever the residual of the route flows
 on the present sets is at or under `search_gap`, each pair's `search_routes` cheapest loopless routes at the
-current link times join its set if they are new. A new route starts without flow and takes its share from the next
+current link times join its set if they are new. A search finds no other route: one that is never among the
+pair's `search_routes` cheapest at a search never joins, even when it is quicker than routes already in the set. A new route starts without flow and takes its share from the next
 iterations; every route found keeps its flow to the end, even when it is no longer among the cheapest. A route is
 numbered in the order it was found. [Assignments](assignments) compares the two kinds of set on the built-in cases.
 

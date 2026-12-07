@@ -1,6 +1,6 @@
 # The methods and their tests
 
-openmobinet's test suite, in the folder `tests/` of the repository, holds 34 files of 836 test functions, run with
+openmobinet's test suite, in the folder `tests/` of the repository, holds 35 files of 844 test functions, run with
 `pytest`. Its rule is that no expected value is the package's own output: every value a test compares with comes
 from theory, from a derivation by hand, from a published result, from another tool (networkx, or a brute force
 written in the test), or from a property that must hold (conservation of flow, a bound, the same result at any
@@ -9,7 +9,8 @@ number of threads). There are two kinds:
 - **Tests** check one rule of the code, mostly on small networks whose answer is worked out by hand or found by
   another tool.
 - **Validation tests** check a method against a benchmark network with a published or known result: the Braess
-  example, Sioux Falls, and the example network of Spiess and Florian (1989). They carry the pytest marker
+  example, Sioux Falls, and the example network of Spiess and Florian (1989); and, for the routes of the car
+  equilibria, Sioux Falls and the two built-in cases against networkx's shortest routes. They carry the pytest marker
   `validation` (`pytest -m validation` runs them alone). The page [The user equilibrium of cars](benchmarks) adds
   five networks of the Transportation Networks for Research, run in full.
 
@@ -24,6 +25,7 @@ number of threads). There are two kinds:
 | DUE, `biconjugate_frank_wolfe` | Sioux Falls | Its largest link difference from the published flows is below Frank and Wolfe's after 1 000 and 10 000 iterations, and under 0.01 % after 10 000; it needs fewer iterations than Frank and Wolfe to a gap of 0.0001 | as stated |
 | DUE, `msa` | Sioux Falls | The gap falls | |
 | SUE, route-based, all three methods | Sioux Falls | The three methods' link flows agree more closely at a residual of $10^{-7}$ than at $10^{-3}$, within $10^{-6}$ of the largest flow | as stated |
+| Routes of the DUE (`biconjugate_frank_wolfe`) and of the link-based SUE | Sioux Falls, DOTNET and Delft | Every pair and class whose car trips all take one route takes a shortest route, by networkx's Dijkstra, at the link times its route was chosen at: for the DUE those of the iteration before the last (whose load was the last to get a weight), for the link-based SUE the final times (its last search); each run stopped by its gap | relative $10^{-12}$ |
 | Optimal strategies (the compiled search) | The example network of Spiess and Florian (1989), four lines | The expected time from O to D, 27.75 minutes, from Y to D, 11.5 minutes, and from line 2 at X, 17.5 minutes; the volume on each of the six line segments per traveller (0.5, 0.5, 0.5, 0, 1/12, 5/12), the paper's | relative $10^{-12}$ |
 | Optimal strategies (`omn.assign_transit`) | The same network, as tables | The skim's cost, 27.75 minutes, and the lines' flows | relative $10^{-12}$ |
 | Parts of a transit journey | The same network | 23.5 minutes in vehicles, 4.25 minutes waited, 0 walked, 0.5 transfers, 27.75 in all: the paper's time, split into parts by hand from the paper's strategy | relative $10^{-12}$ |
