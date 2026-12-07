@@ -132,13 +132,17 @@ class Result:
 
     def save(self, folder):
         """Write each table as `<name>.parquet` and the record as `run_record.toml` into `folder` (made when
-        missing)."""
+        missing). A table the result does not hold has no file: a `<name>.parquet` of such a table that the folder
+        holds from before (a result saved there earlier) is removed, so that the folder opens as this result. No
+        other file of the folder is touched."""
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         for name in TABLES:
-            table = getattr(self, name)
+            table, path = getattr(self, name), folder / f"{name}.parquet"
             if table is not None:
-                table.to_parquet(folder / f"{name}.parquet", index=False)
+                table.to_parquet(path, index=False)
+            else:
+                path.unlink(missing_ok=True)
         (folder / RECORD_FILE).write_text(to_toml(self.record), encoding="utf-8")
 
     @classmethod

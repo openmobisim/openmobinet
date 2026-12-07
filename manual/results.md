@@ -108,8 +108,9 @@ a trip (connectors included) and, for transit, the boardings.
 
 ## Saving and opening a result
 
-`result.save(folder)` writes each table as `<name>.parquet` and the record as `run_record.toml`;
-`omn.Result.open(folder)` reads them back:
+`result.save(folder)` writes each table as `<name>.parquet` and the record as `run_record.toml` (a result saved
+into a folder that holds another replaces it: the file of a table this result does not hold is removed, and no
+other file of the folder is touched); `omn.Result.open(folder)` reads them back:
 
 ```python
 import openmobinet as omn

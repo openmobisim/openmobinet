@@ -91,6 +91,32 @@ def test_case_toml_has_the_documented_layout(tmp_path):
     assert document["source"]["links"] == 'Typed by hand, "two" links'
 
 
+# A case written into a folder that holds another case: DOTNET has transit lines and zone points, the hand-made
+# case neither.
+def written_over(folder, first, then):
+    omn.write_case(first, folder)
+    omn.write_case(then, folder)
+    return omn.read_case(folder)
+
+
+@pytest.mark.parametrize("part", ["transit", "zone_points"])
+def test_a_case_without_a_part_written_over_one_with_it_reads_back_without_it(tmp_path, part):
+    assert getattr(written_over(tmp_path / "case", omn.case("dotnet"), connected_case()), part) is None
+
+
+@pytest.mark.parametrize("part", ["transit", "zone_points"])
+def test_a_case_with_a_part_written_over_one_without_it_reads_back_with_it(tmp_path, part):
+    assert getattr(written_over(tmp_path / "case", connected_case(), omn.case("dotnet")), part) is not None
+
+
+def test_a_case_written_into_a_folder_leaves_the_folders_other_files(tmp_path):
+    (tmp_path / "case").mkdir()
+    (tmp_path / "case" / "LICENCE.md").write_text("my licence", encoding="utf-8")
+    omn.write_case(omn.case("dotnet"), tmp_path / "case")
+    omn.write_case(connected_case(), tmp_path / "case")
+    assert (tmp_path / "case" / "LICENCE.md").read_text(encoding="utf-8") == "my licence"
+
+
 def test_the_credit_comes_back(tmp_path):
     case = connected_case()
     case.network = case.network.replace()

@@ -514,6 +514,26 @@ def test_a_saved_result_opens_with_equal_tables_and_record(sioux_falls, tmp_path
     assert opened.record == result.record
 
 
+def saved_twice(folder):
+    """Into one folder: a result by the logit, which holds a routes table, then one on shortest routes, which holds
+    none."""
+    network, demand = hand_case(HAND_DEMAND)
+    omn.assign(network, demand, mode="car", routes="logit", congestion=False, max_routes=2).save(folder)
+    omn.assign(network, demand, mode="car", routes="shortest", congestion=False).save(folder)
+
+
+def test_a_result_saved_over_one_with_routes_opens_without_routes(tmp_path):
+    saved_twice(tmp_path / "run")
+    assert omn.Result.open(tmp_path / "run").routes is None
+
+
+def test_a_result_saved_into_a_folder_leaves_the_folders_other_files(tmp_path):
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "notes.txt").write_text("my notes", encoding="utf-8")
+    saved_twice(tmp_path / "run")
+    assert (tmp_path / "run" / "notes.txt").read_text(encoding="utf-8") == "my notes"
+
+
 def hand_record(**settings):
     network, demand = hand_case(HAND_DEMAND)
     return omn.assign(network, demand, mode="car", routes="shortest", congestion=False, **settings).record
