@@ -1,0 +1,67 @@
+# The manual: built with Sphinx from `manual/` on every pull request that touches it, every warning an error; and
+# published to GitHub Pages only when a version tag v<version> is pushed (with the release) or when run by hand, so
+# that the public pages change only on purpose. The notebooks are shown from their saved outputs, so the build needs
+# neither the compiled core nor the cases. Pages must be set to deploy from GitHub Actions in the repository's
+# settings, and the environment `github-pages` must allow the tags v* as well as main.
+
+name: Manual
+
+on:
+  pull_request:
+    paths: ["manual/**", "PARAMETERS.md", ".github/workflows/manual.yml"]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's builds replace each other; publications (by tag or by hand) share one group and run one at a
+# time, never cancelled.
+concurrency:
+  group: manual-${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build the manual
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: The tools of the manual, at the versions it was last built and checked with
+        run: python -m pip install -r manual/requirements.txt
+      - name: Build the pages, every warning an error
+        shell: bash
+        run: |
+          # The version on the pages: a tag v<version>'s, otherwise the workspace's in Cargo.toml (0.1.0-dev before
+          # the first release).
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            export OPENMOBINET_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            export OPENMOBINET_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          fi
+          echo "version on the pages: $OPENMOBINET_VERSION"
+          sphinx-build -W --keep-going -b html manual _site
+      - name: Keep the pages for the publication
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  publish:
+    name: Publish to GitHub Pages
+    if: github.event_name != 'pull_request' && github.repository == 'openmobisim/openmobinet'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
