@@ -63,7 +63,7 @@ network by connectors (see [Zones, centroids and connectors](zones)).
 | Column | Unit | Required | Meaning |
 |---|---|---|---|
 | `zone_id` | text | yes | The zone's identifier. |
-| `node_id` | text | no | The node where the zone's trips start and end. Where it is missing or names no node, the zone has no node yet (warning `zones_without_node`); `network.connect()` gives it a centroid. |
+| `node_id` | text | no | The node where the zone's trips start and end. Two zones never share a node: a zones table in which two zones name the same node of the network is refused. Where it is missing or names no node, the zone has no node yet (warning `zones_without_node`); `network.connect()` gives it a centroid. |
 | `lon_deg`, `lat_deg` or `x_m`, `y_m` | as the nodes | no | The zone's point, for its centroid and for drawing. |
 | `shape` | as the nodes | no | The zone's outline, `x y;x y;...` (at least three points), for the maps. |
 | `kind` | text | no | `inside`, or `outside` for a zone at the edge of the study area (a road or a station through which trips enter or leave); the interactive map draws an outside zone on a node apart. |

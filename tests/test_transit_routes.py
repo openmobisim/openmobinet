@@ -583,13 +583,6 @@ def test_each_class_pays_its_own_coefficients_on_its_routes():
     assert [skims["a"], skims["b"]] == pytest.approx([15.0, 25.0], rel=1e-12)
 
 
-def test_two_zones_on_one_node_keep_their_own_rows():
-    network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "P": "n1", "D": "n2"})
-    transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
-    result = run(network, transit, [("O", "D", "everyone", "transit", 100.0), ("P", "D", "everyone", "transit", 40.0)], routes="logit")
-    assert result.routes[["origin", "flow"]].to_numpy().tolist() == [["O", 100.0], ["P", 40.0]]
-
-
 def test_a_changed_walking_speed_is_followed_by_the_next_run_by_routes():
     # 400 m on foot, a wait of 5 min, a ride of 4 min: 14 min at 4.8 km/h, then 19 min at 2.4 km/h.
     network = network_of({"n1": 0, "n2": 400, "n3": 9000}, [("n1", "n2", True), ("n2", "n3", True)], {"O": "n1", "D": "n3"})

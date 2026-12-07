@@ -118,26 +118,6 @@ def test_the_path_size_counts_a_links_routes_within_the_pair_only():
     assert sizes == pytest.approx({"oa;ad1": 5 / 6, "oa;ad2": 5 / 6, "od": 1.0, "pa;ad1": 5 / 6, "pa;ad2": 5 / 6, "pd": 1.0}, rel=1e-12)
 
 
-def test_two_zones_on_one_node_keep_their_own_rows():
-    # Zones O2 and D2 share the nodes of O and D. 96 trips from O to D and 48 from O2 to D2: a third each way.
-    case = three_routes()
-    zones = pd.DataFrame({"zone_id": ["O", "D", "O2", "D2"], "node_id": ["O", "D", "O", "D"]})
-    network = case.network.replace(zones=zones)
-    rows = [("O", "D", "everyone", "bike", 96.0), ("O2", "D2", "everyone", "bike", 48.0)]
-    demand = omn.Demand.from_table(pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"]), network)
-    routes = omn.assign(network, demand, mode="bike").routes
-    flows = {pair: sorted(group["flow"]) for pair, group in routes.groupby(["origin", "destination"])}
-    assert sorted(flows) == [("O", "D"), ("O2", "D2")]
-    assert flows[("O", "D")] + flows[("O2", "D2")] == pytest.approx([32.0] * 3 + [16.0] * 3, rel=1e-12)
-
-
-def test_routes_names_the_zones_asked_when_another_zone_shares_their_node():
-    case = three_routes()
-    zones = pd.DataFrame({"zone_id": ["O", "D", "O2", "D2"], "node_id": ["O", "D", "O", "D"]})
-    table = omn.routes(case.network.replace(zones=zones), "O", "D", mode="bike", k=1)
-    assert (table["origin"].tolist(), table["destination"].tolist()) == (["O"], ["D"])
-
-
 def test_two_demand_rows_of_one_pair_and_class_are_loaded_together():
     # 60 trips that may only cycle and 36 that may cycle or walk: 96 cyclists on the pair, 32 per route.
     case = three_routes()
