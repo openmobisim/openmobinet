@@ -374,6 +374,29 @@ def test_the_summary_shows_the_cars_gap_and_the_mode_gap():
     assert (shown["gap of cars"], shown["mode gap"]) == (0.0, pytest.approx(2.0 * abs(S0 - car_share_at(S0)), rel=1e-9))
 
 
+def car_method_recorded(equivalents):
+    """The method that `run`'s record names for cars on shortest routes under congestion, `method` asked
+    `frank_wolfe`, with one class of 100 car trips per hour for each car equivalent of `equivalents`."""
+    network = network_of([car("car", 10.0, 1000.0)])
+    classes = omn.Classes({f"c{n}": {"car_equivalent": one, "coefficients": TENTH} for n, one in enumerate(equivalents)})
+    rows = [("A", "B", f"c{n}", "car", 100.0) for n in range(len(equivalents))]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        demand = omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
+        result = omn.run(network, demand, classes, routes={"car": "shortest"}, method="frank_wolfe")
+    return result.record["settings"]["car"]["method"]
+
+
+def test_the_runs_record_names_successive_averages_for_classes_of_different_car_equivalents():
+    # Classes that count as 1 and as 2 cars: the car equilibrium is made by successive averages, whatever `method`
+    # asks (the specification's rule).
+    assert car_method_recorded([1.0, 2.0]) == "msa"
+
+
+def test_the_runs_record_names_the_method_asked_for_one_class():
+    assert car_method_recorded([1.0]) == "frank_wolfe"
+
+
 def test_the_modes_table_has_its_columns():
     assert list(car_or_bike().modes.columns) == MODES_COLUMNS
 

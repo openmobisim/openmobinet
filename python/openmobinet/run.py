@@ -92,10 +92,13 @@ def settings_of(given, counts=None):
     return loop, by_mode
 
 
-def road_record(run):
+def road_record(run, result=None):
     """The settings a road mode used in a run, for its record: those of its assignment, and those of its cost in
-    the choice of mode (`ROUTE_SET`), whatever way it is assigned."""
-    used = road_settings_used(run)
+    the choice of mode (`ROUTE_SET`), whatever way it is assigned. With the `result` of the mode's last
+    assignment, those that assignment ran with, as its own record holds them: under congestion its `method` is
+    the one it used, successive averages when the classes with car trips count as different numbers of cars
+    (`assign.method_used`), whatever `method` asks."""
+    used = dict(result.record["settings"]) if result is not None else road_settings_used(run)
     threads = used.pop("threads")
     return used | {name: run[name] for name in ROUTE_SET} | {"threads": threads}
 
@@ -338,7 +341,7 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         "model": "run",
         "settings": {
             **{name: loop[name] for name in ("mode_iterations", "mode_gap", "max_seconds", "threads")},
-            **{mode: road_record(by_mode[mode]) for mode in ("car", "bike", "walk")},
+            **{mode: road_record(by_mode[mode], results.get(mode)) for mode in ("car", "bike", "walk")},
             "transit": transit_settings_used(by_mode["transit"]),
         },
         "parameters": network.parameters,
