@@ -375,13 +375,9 @@ def test_routes_for_a_run_is_a_dict_per_mode():
         car_or_bike(routes="logit")
 
 
-@pytest.fixture(scope="module")
-def dotnet():
-    return omn.case("dotnet")
-
-
-def test_a_run_is_the_same_at_one_and_at_eight_threads(dotnet):
+def test_a_run_is_the_same_at_one_and_at_eight_threads():
     def tables(threads):
+        dotnet = omn.case("dotnet")  # a case of its own for each run: a network keeps the route sets it made
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", omn.TableWarning)
             result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, mode_iterations=3, threads=threads)

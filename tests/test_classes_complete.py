@@ -396,17 +396,29 @@ def test_constant_the_logsum_skim_holds_it():
     assert skims["cost"].tolist() == pytest.approx([expected], rel=1e-12)
 
 
+def by_m(capacity=None):
+    """Car links from A to B: `direct` (13 min, or 12 min with a capacity) and by M, `am` then `mb` (5 min each:
+    10 min), so that one route has two links and the other one: a constant counted per link would not cancel."""
+    links = {"link_id": ["am", "mb", "direct"], "upstream": ["A", "M", "A"], "downstream": ["M", "B", "B"], "modes": "car"}
+    links["car_time_min"] = [5.0, 5.0, 13.0 if capacity is None else 12.0]
+    if capacity is not None:
+        links["capacity_veh_h"] = capacity
+    return network_of(links, nodes=("A", "M", "B"), zones=("A", "B"))
+
+
 def test_constant_does_not_change_the_logit_shares():
-    # P(one) = 1 / (1 + exp(-(13 - 10) / 0.5)): the constant is in both routes' costs and cancels.
-    routes = run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, routes="logit", congestion=False).routes
-    assert routes.set_index("links")["probability"]["one"] == pytest.approx(1 / (1 + math.exp(-6.0)), rel=1e-12)
+    # 10 min by M (two links) against 13 min direct, nest_scale = 0.5: P(by M) = 1 / (1 + exp(-(13 - 10) / 0.5)); the
+    # constant is in both routes' costs once, however many links a route has, and cancels.
+    routes = run(by_m(), ONE_CLASS, CONSTANT, routes="logit", congestion=False).routes
+    assert routes.set_index("links")["probability"]["am;mb"] == pytest.approx(1 / (1 + math.exp(-6.0)), rel=1e-12)
 
 
 def test_constant_does_not_change_the_equilibrium():
-    # 2 000 veh/h on two links of 10 and 12 min, capacity 1 000: link one carries the root of t1(x) = t2(2 000 - x).
+    # 2 000 veh/h; by M two links of 5 min in a row (as one of 10 min at the same flow), direct 12 min, capacity
+    # 1 000 each: the route by M carries the root of t1(x) = t2(2 000 - x), with t1 a link of 10 min.
     x1 = bisect(lambda x: bpr(10.0, x) - bpr(12.0, 2000.0 - x), 0.0, 2000.0)
-    flows = run(parallel([10.0, 12.0]), [("A", "B", "c", "car", 2000.0)], CONSTANT, gap=1e-12).links["flow"]
-    assert flows.tolist() == pytest.approx([x1, 2000.0 - x1], rel=1e-6)
+    flows = run(by_m(1000.0), [("A", "B", "c", "car", 2000.0)], CONSTANT, gap=1e-12).links.set_index("link_id")["flow"]
+    assert [flows["am"], flows["mb"], flows["direct"]] == pytest.approx([x1, x1, 2000.0 - x1], rel=1e-6)
 
 
 def test_a_negative_cost_at_equilibrium_is_refused_by_the_name_of_its_link():

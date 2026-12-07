@@ -134,8 +134,10 @@ def test_two_zones_on_one_node_keep_their_own_rows():
 def test_routes_names_the_zones_asked_when_another_zone_shares_their_node():
     case = three_routes()
     zones = pd.DataFrame({"zone_id": ["O", "D", "O2", "D2"], "node_id": ["O", "D", "O", "D"]})
-    table = omn.routes(case.network.replace(zones=zones), "O", "D", mode="bike", k=1)
-    assert (table["origin"].tolist(), table["destination"].tolist()) == (["O"], ["D"])
+    # The second zone on the origin's node and the first on the destination's: neither "the first zone on the node"
+    # nor "the last zone on the node" names both.
+    table = omn.routes(case.network.replace(zones=zones), "O2", "D", mode="bike", k=1)
+    assert (table["origin"].tolist(), table["destination"].tolist()) == (["O2"], ["D"])
 
 
 def test_two_demand_rows_of_one_pair_and_class_are_loaded_together():
@@ -509,14 +511,20 @@ def numbers(table):
     return numeric.to_numpy(dtype=float).tobytes(), table.drop(columns=numeric.columns).to_numpy().tolist()
 
 
-@pytest.fixture(scope="module")
-def sioux_falls():
+def read_sioux_falls():
     return omn.convert.from_tntp(SIOUX_FALLS / "SiouxFalls_net.tntp", SIOUX_FALLS / "SiouxFalls_trips.tntp", SIOUX_FALLS / "SiouxFalls_node.tntp")
 
 
+@pytest.fixture(scope="module")
+def sioux_falls():
+    return read_sioux_falls()
+
+
 @pytest.mark.parametrize("threads", [2, 8])
-def test_a_stochastic_equilibrium_is_identical_at_any_number_of_threads(sioux_falls, threads):
-    one, other = (run(sioux_falls, "car", routes="logit", max_iterations=20, threads=t) for t in (1, threads))
+def test_a_stochastic_equilibrium_is_identical_at_any_number_of_threads(threads):
+    # A network of its own for each run: a network keeps the route sets it made, so on one network the second run
+    # would take the first run's sets and never search its routes at its own number of threads.
+    one, other = (run(read_sioux_falls(), "car", routes="logit", max_iterations=20, threads=t) for t in (1, threads))
     assert all(numbers(getattr(one, name)) == numbers(getattr(other, name)) for name in ("links", "link_classes", "routes", "skims", "iterations"))
 
 

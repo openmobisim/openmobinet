@@ -420,7 +420,8 @@ def test_a_lines_calls_are_taken_by_their_sequence_not_by_the_rows_order():
 
 def test_the_sequence_of_a_call_is_a_whole_number_in_the_lines_table():
     network, transit = one_transfer()
-    assert run(network, transit, JOURNEY, PRICED).lines["sequence"].tolist() == [0, 1, 0, 1]
+    sequence = run(network, transit, JOURNEY, PRICED).lines["sequence"]
+    assert sequence.dtype.kind == "i" and sequence.tolist() == [0, 1, 0, 1]  # [0.0, 1.0, ...] == [0, 1, ...] in Python
 
 
 # A line that calls twice at one stop. Stops A, B, C at nodes 50 km apart; zones on all three. Line L, every 20 min,
@@ -452,9 +453,10 @@ def test_the_earlier_call_is_boarded_for_a_stop_before_the_vehicle_is_back():
 
 
 def test_the_ride_from_the_earlier_call_takes_its_own_segments_time():
-    # Rides of 2, 3 and 10 min: A to B from A's first call is a wait of 10 min and the first segment's 2 min.
-    network, transit = back_at_a_stop(times=(2.0, 3.0, 10.0))
-    assert cost(run(network, transit, [("ZA", "ZB", "everyone", "transit", 100.0)])) == pytest.approx([12.0], rel=1e-12)
+    # Line L calls A, B, C, A, B with rides of 2, 3, 4 and 5 min. A to C from A's first call rides the first two
+    # segments: a wait of 0.5 x 20 = 10 min and 2 + 3 min, 15 min. (A's later call leads only to B.)
+    network, transit = back_at_a_stop(("A", "B", "C", "A", "B"), (2.0, 3.0, 4.0, 5.0))
+    assert cost(run(network, transit, [("ZA", "ZC", "everyone", "transit", 100.0)])) == pytest.approx([15.0], rel=1e-12)
 
 
 def test_who_boards_at_the_earlier_call_stays_on_board_through_the_calls_between():
@@ -620,9 +622,14 @@ def test_the_limit_may_be_any_kind_of_number(limit):
 
 @pytest.mark.parametrize("threads", [2, 8])
 def test_a_transit_assignment_is_identical_at_any_number_of_threads(threads):
-    network, transit = one_transfer()
-    rows = [("O", "D", "everyone", "transit", 100.0), ("D", "O", "everyone", "transit", 30.0)]
-    one, other = run(network, transit, rows, PRICED, threads=1), run(network, transit, rows, PRICED, threads=threads)
+    case = omn.case("dotnet")  # 41 zones: more destinations than one block of the kernel, which runs without threads
+
+    def assigned(count):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", omn.TableWarning)
+            return omn.assign_transit(case.network, case.transit, case.demand, case.classes, threads=count)
+
+    one, other = assigned(1), assigned(threads)
     assert one.lines.equals(other.lines) and one.skims.equals(other.skims)
 
 

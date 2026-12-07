@@ -246,8 +246,9 @@ def test_with_a_search_gap_a_route_is_looked_for_only_when_the_flows_are_settled
     # At each iteration that adds a route (to the three links), the residual of the flows on the routes there
     # before, at the times of those flows, is at or under the search gap: by hand, the links' times, the logit's
     # target over those routes (nest_scale 1) and sum |f - target| / 3 000.
-    # (Without a growth after the first iteration there is no residual, and `max` refuses.)
-    seen, _ = watched(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, search_gap=1e-3)
+    # (Without a growth after the first iteration there is no residual, and `max` refuses.) By successive averages:
+    # the best step on the line settles two parallel routes in one step, so their residual would be zero either way.
+    seen, _ = watched(parallel(THREE_LINKS, 3000.0), method="msa", nest_scale=1.0, search_gap=1e-3)
     residuals = []
     for (_, before, _), (n, flows, _) in zip(seen, seen[1:]):
         if len(flows) > len(before):

@@ -1,8 +1,6 @@
 """The figures of a run: each draws the table it is given, so each expected value is read from that table or set by
 hand; and every figure can be saved where it is asked to be."""
 
-import inspect
-
 import matplotlib
 
 matplotlib.use("Agg")
@@ -13,6 +11,7 @@ import pandas as pd
 import pytest
 
 import openmobinet as omn
+from test_plot import case as plot_case  # the figures' network with a zone's outline, and its demand
 
 NODES = pd.DataFrame({"node_id": ["n1", "n2", "n3", "n4"], "x_m": [0.0, 1000.0, 1000.0, 0.0], "y_m": [0.0, 0.0, 1000.0, 1000.0]})
 RING = [("n1", "n2"), ("n2", "n3"), ("n3", "n4"), ("n4", "n1")]
@@ -36,9 +35,10 @@ def network():
 
 
 def links_result():
-    """Car flows by hand on two links of the same length: 400 and 100 veh/h (volume over capacity 0.8 and 0.2)."""
+    """Car flows by hand on two links of the same length: 400 and 100 veh/h; volume over capacity 0.8 and 0.5 (by
+    hand, as with capacities of 500 and 200 veh/h), so that the flows' ratio, 4, is not the ratios' own, 1.6."""
     links = pd.DataFrame({"link_id": ["n1-n2", "n3-n4"], "mode": ["car", "car"], "road_class": [None, None], "flow": [400.0, 100.0],
-                          "free_flow_min": [2.0, 2.0], "time_min": [2.1, 2.0], "volume_capacity": [0.8, 0.2]})  # fmt: skip
+                          "free_flow_min": [2.0, 2.0], "time_min": [2.1, 2.0], "volume_capacity": [0.8, 0.5]})  # fmt: skip
     return omn.Result({}, links=links)
 
 
@@ -94,9 +94,12 @@ def test_a_transit_segment_is_as_wide_as_its_riders():
 
 
 def test_before_a_run_a_transit_segment_is_as_wide_as_its_vehicles_per_hour():
-    """Line A runs 6 vehicles per hour, line B 3: widths 8 and 0.6 + 7.4 / 2 = 4.3 points, two segments each."""
+    """Line A (tram) runs 6 vehicles per hour, line B (bus) 3: widths 8 and 0.6 + 7.4 / 2 = 4.3 points, two segments
+    each."""
     _, transit = transit_case()
-    assert segment_widths(omn.plot.transit_lines(transit)) == pytest.approx([4.3, 4.3, 8.0, 8.0])
+    ax = omn.plot.transit_lines(transit)
+    widths = {c.get_label(): list(c.get_linewidths()) for c in ax.collections if isinstance(c, matplotlib.collections.LineCollection)}
+    assert widths == {"tram": pytest.approx([8.0, 8.0]), "bus": pytest.approx([4.3, 4.3])}
 
 
 def test_each_kind_of_service_takes_openmobisims_colour_of_its_kind():
@@ -145,7 +148,7 @@ def modes_result():
         {
             "origin": ["A"] * 4, "destination": ["B"] * 4, "class_id": ["x", "x", "y", "y"], "mode": ["bike"] * 4, "route": [0, 1, 0, 1],
             "links": ["n1-n2", "n1-n4;n4-n3;n3-n2"] * 2, "length_m": [1000.0, 3000.0] * 2, "time_min": [4.0, 12.0] * 2, "cost": [0.4, 1.2] * 2,
-            "path_size": [1.0] * 4, "probability": [0.75, 0.25] * 2, "flow": [15.0, 5.0, 7.5, 2.5],
+            "path_size": [1.0] * 4, "probability": [0.75, 0.25, 0.9, 0.1], "flow": [15.0, 5.0, 9.0, 1.0],
         }
     )  # fmt: skip
     return omn.Result({}, modes=modes, routes=routes)
@@ -166,10 +169,11 @@ def test_the_mode_shares_per_class_are_each_classes_own():
 
 
 def test_the_choice_tree_shows_each_modes_share_and_each_routes_probability():
-    """Bike: 30 of 100 trips; its routes carry 22.5 and 7.5 of them, 75 % and 25 % of the bike's."""
+    """Bike: 30 of 100 trips; its routes carry 15 + 9 = 24 and 5 + 1 = 6 of them, 80 % and 20 % of the bike's (class x
+    splits 75 to 25, class y 90 to 10)."""
     texts = [t.get_text() for t in omn.plot.choice_tree(modes_result(), "A", "B").texts]
     assert "bike: 30.0% · cost 2.00" in texts
-    assert [t.split(" · ")[0] for t in texts if t.startswith("route")] == ["route 1: 75.0%", "route 2: 25.0%"]
+    assert [t.split(" · ")[0] for t in texts if t.startswith("route")] == ["route 1: 80.0%", "route 2: 20.0%"]
 
 
 def test_a_pair_without_trips_has_no_choice_tree():
@@ -197,9 +201,32 @@ def test_the_convergence_of_a_run_without_congestion_names_the_cars_logit_a_stoc
     assert right.get_title(loc="left") == "the cars: stochastic assignment (logit)"
 
 
+def figure_calls():
+    """Each figure, called with a path, on the smallest inputs of this file and of test_plot.py."""
+    zoned, trips = plot_case()  # zones with an outline and a value, and their demand
+    assigned = omn.assign(zoned, trips, mode="car", routes="shortest", congestion=False)
+    _, transit = transit_case()
+    iterations = pd.DataFrame({"model": ["modes", "car"], "iteration": [1, 1], "gap": [0.1, 0.5], "step": [np.nan, 1.0], "objective": np.nan, "seconds": [1.0, 0.1], "car_gap": [0.0002, np.nan]})  # fmt: skip
+    return {
+        "network": lambda path: omn.plot.network(zoned, path=path),
+        "zones": lambda path: omn.plot.zones(zoned, "jobs", path=path),
+        "desire_lines": lambda path: omn.plot.desire_lines(trips, zoned, path=path),
+        "routes": lambda path: omn.plot.routes(zoned, omn.shortest_route(zoned, "S", "T", mode="car"), path=path),
+        "convergence": lambda path: omn.plot.convergence(assigned, path=path),
+        "volume_capacity": lambda path: omn.plot.volume_capacity(assigned, path=path),
+        "flows": lambda path: omn.plot.flows(links_result(), network(), path=path),
+        "transit_lines": lambda path: omn.plot.transit_lines(transit, path=path),
+        "od_matrix": lambda path: omn.plot.od_matrix(demand(), path=path),
+        "mode_shares": lambda path: omn.plot.mode_shares(modes_result(), path=path),
+        "choice_tree": lambda path: omn.plot.choice_tree(modes_result(), "A", "B", path=path),
+        "run_convergence": lambda path: omn.plot.run_convergence(omn.Result({"settings": {}}, iterations=iterations), path=path),
+    }
+
+
 @pytest.mark.parametrize("name", FIGURES)
-def test_every_figure_can_be_saved_where_it_is_asked(name):
-    assert "path" in inspect.signature(getattr(omn.plot, name)).parameters
+def test_every_figure_is_saved_where_it_is_asked(name, tmp_path):
+    figure_calls()[name](tmp_path / f"{name}.png")
+    assert (tmp_path / f"{name}.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
 
 def test_a_figure_saved_is_written_and_its_address_printed(tmp_path, capsys):

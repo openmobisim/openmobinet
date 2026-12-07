@@ -97,6 +97,7 @@ def test_at_the_due_a_pair_with_one_route_takes_a_shortest_route_at_the_times_of
     loads = result.loads["car"]
     ends = loads.pairs.drop_duplicates(["origin", "destination"])
     pairs = one_route_pairs(loads.routes(ends["origin"].tolist(), ends["destination"].tolist()))
+    assert pairs  # at least one pair with one route: on none the comparison below would hold of anything
     minutes = car_minutes(before)
     print(f"DUE: {len(pairs)} pairs and classes with one route, {result.record['found']['iterations']} iterations")
     assert route_minutes(pairs, minutes) == pytest.approx(shortest_minutes(case, minutes, pairs), rel=1e-12)
@@ -106,6 +107,7 @@ def test_at_the_link_based_sue_a_pair_with_one_route_takes_a_shortest_route_at_t
     result = assign(case, routes="logit", route_set="grown")
     assert result.record["found"]["stopped_by"] == "gap"
     pairs = one_route_pairs(result.routes[result.routes["mode"] == "car"])
+    assert pairs  # at least one pair with one route: on none the comparison below would hold of anything
     minutes = car_minutes(result)
     print(f"SUE link-based: {len(pairs)} pairs and classes with one route, {result.record['found']['iterations']} iterations")
     assert route_minutes(pairs, minutes) == pytest.approx(shortest_minutes(case, minutes, pairs), rel=1e-12)

@@ -204,9 +204,9 @@ def test_the_trips_inside_one_zone_are_in_the_record():
     assert run_with_a_row_inside_one_zone().record["found"]["modes"]["car"]["trips_inside_one_zone_per_h"] == 7.0
 
 
-def test_a_row_from_a_zone_to_itself_is_not_loaded():
-    """Only the 100 trips of A to B are on links: on the three links of their route."""
-    assert run_with_a_row_inside_one_zone().links["flow"].sum() == 300.0
+def test_a_row_from_a_zone_to_itself_is_not_assigned():
+    """Of the 107 trips only the 100 from A to B are assigned."""
+    assert run_with_a_row_inside_one_zone().record["found"]["modes"]["car"]["trips_assigned_per_h"] == 100.0
 
 
 def test_a_row_naming_another_mode_only_is_not_assigned():

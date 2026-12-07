@@ -422,8 +422,10 @@ mod tests {
     fn a_corridor_without_a_route_is_searched_to_its_end() {
         // Nodes 0 to 16 in a row, four arcs from each to the next, each reaching the next node's
         // group; the last arcs, into node 16, reach group 1 again. No way arrives without
-        // reaching group 1 twice. There are 4^15 ways to node 15: only because at most k of the
-        // ways at one node with the same groups grow on does the search come to its end.
+        // reaching group 1 twice: the pair has no route. There are 4^15 ways to node 15, and the
+        // search comes to its end: the plain search grows at most k of the ways at one node with
+        // the same groups, and one that made more than k ways for every arc would be given up for
+        // the search with bounds by group, which makes no way that cannot arrive.
         let (mut from, mut to, mut group) = (Vec::new(), Vec::new(), Vec::new());
         for node in 0..16_u32 {
             for _ in 0..4 {
@@ -472,12 +474,25 @@ mod tests {
 
     #[test]
     fn the_distinct_routes_are_the_same_at_1_2_and_8_threads() {
-        let (graph, cost) = diamond(vec![true; 4]);
-        let pairs: Vec<u32> = (0..4).collect();
-        let (origins, destinations): (Vec<u32>, Vec<u32>) =
-            pairs.iter().flat_map(|&o| pairs.iter().map(move |&d| (o, d))).unzip();
-        let group = [7, NO_GROUP, NO_GROUP, NO_GROUP, 7];
+        // More destinations than one block of 8, so that the call does run on several threads: a
+        // ring of 40 nodes with chords (the graph of the routes' own thread test), each arc
+        // reaching the group of the node it leads to, every node a destination (five blocks).
+        let n = 40u32;
+        let (mut from, mut to, mut cost, mut group) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for i in 0..n {
+            for (step, c) in [(1, 1.0), (3, 2.5), (7, 6.25)] {
+                from.push(i);
+                to.push((i + step) % n);
+                cost.push(c + f64::from(i) / 64.0);
+                group.push((i + step) % n);
+            }
+        }
+        let graph = Graph::new(n as usize, from, to, vec![true; n as usize]).unwrap();
+        let origins: Vec<u32> = (0..n).map(|i| (i * 7 + 3) % n).collect();
+        let destinations: Vec<u32> = (0..n).collect();
         let one = distinct_routes(&graph, &cost, &group, &origins, &destinations, 3, 1).unwrap();
+        assert!(one.routes_per_pair.iter().all(|&count| count == 3));
         for threads in [2, 8] {
             let other = distinct_routes(&graph, &cost, &group, &origins, &destinations, 3, threads)
                 .unwrap();
