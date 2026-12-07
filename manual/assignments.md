@@ -224,7 +224,7 @@ routes more than 10 % slower) and takes longer (0.39 seconds against 0.23).
 Every car assignment of this page, run with `omn.assign` on the cars alone of each built-in case (every demand row
 naming the car travels by car: 23 960 trips per hour on DOTNET, 23 751 on Delft), at the default settings but
 those named, each on a freshly read network. The gap at the stop is the relative gap for the DUE and the system
-optimum, the residual of the route flows for the SUE. The run times are those of an Apple M2 Pro laptop (12 cores),
+optimum, the residual of the route flows for the SUE. The run times are those of the laptop of [Getting started](getting-started),
 each the median of three runs after a first one.
 
 **DOTNET, cars alone**
