@@ -729,21 +729,22 @@ def assign(network, demand, classes=None, mode="car", **settings):
         routes=routes,
     )
     result.network = network
-    result.loads = loads_of(network, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
+    result.loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
     result.record["seconds"] = time.perf_counter() - started
     return result
 
 
-def loads_of(network, mode, graph, rows, run, mix, class_costs, time_min, chosen):
+def loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, chosen):
     """What the routes behind an assignment are found again from (`openmobinet.loads`; for `Result.routes_between`,
     the choice of mode and the map): under the logit its route sets (`chosen`); else the loads of its equilibrium
-    (`mix`), or its one loading at the classes' final costs."""
+    (`mix`), or its one loading at the classes' final costs, with each class's constant of the mode."""
     if run["routes"] == "logit":
         return {mode: SetRoutes(network, graph, chosen, class_costs, time_min, run["max_routes"], run["gap"])}
+    constants = {c: costs.mode_constant(classes, c, mode) for c in classes.ids}
     if not run["congestion"]:
-        return {mode: Loads.one(network, graph, rows, class_costs, time_min, run["max_routes"], run["gap"])}
+        return {mode: Loads.one(network, graph, rows, class_costs, time_min, run["max_routes"], run["gap"], constants)}
     kind = "system optimum" if run["objective"] == "system" else "user equilibrium"
-    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind, run["max_routes"], run["gap"])}
+    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind, run["max_routes"], run["gap"], constants)}
 
 
 def link_costs(network, classes, mode, time_min, with_trips):

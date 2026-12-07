@@ -139,7 +139,8 @@ and each loading sends a pair's trips on its shortest route at that loading's co
 destination, class_id=None, mode="car")` finds each pair's routes again, one shortest-route tree per loading, and
 returns the distinct routes with the summed weights of the loadings that took them: the columns `origin`,
 `destination`, `class_id`, `mode`, `route` (0 the route of most weight), `links`, `length_m`, `time_min` and `cost`
-(at the final times), `weight` (a pair's weights add up to 1) and `flow` (the pair's trips times the weight).
+(at the final times, the mode's constant included, as the skims and `omn.shortest_route` give it), `weight` (a pair's
+weights add up to 1) and `flow` (the pair's trips times the weight).
 Without congestion there is one loading, at the final costs. A mode assigned by the logit has its routes in the
 `routes` table instead, and asking `routes_between` for it raises an error that says so. [Assignments](assignments)
 shows it on one pair of DOTNET.
