@@ -254,6 +254,7 @@ def test_the_record_counts_a_class_left_out_of_the_skims_of_every_pair():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         result = omn.assign(TWO, demand, UNMADE, mode="car", routes="shortest", congestion=False, skim_pairs="all")
+        result.skims  # the skims, and their warnings, are made when read
     assert result.record["warnings"]["classes_without_cost"] == 1
 
 
@@ -267,5 +268,5 @@ def test_a_run_shows_a_class_left_out_of_the_skims_once():
     demand = demand_of(TWO, [("O", "D", "everyone", "car", 100.0)])
     with warnings.catch_warnings(record=True) as shown:
         warnings.simplefilter("always", omn.TableWarning)
-        omn.run(TWO, demand, UNMADE, routes={"car": "shortest"}, congestion=False, skim_pairs="all")
+        omn.run(TWO, demand, UNMADE, routes={"car": "shortest"}, congestion=False, skim_pairs="all").skims
     assert sum("classes_without_cost" in str(w.message) for w in shown) == 1

@@ -35,6 +35,26 @@ SUMMARY = {
 }
 
 
+class _Table:
+    """A table of a result: a DataFrame, None, or how to make it (a function of no argument, such as the skims),
+    which is then made on its first reading and kept."""
+
+    def __init__(self, name):
+        self.name = f"_{name}"
+
+    def __get__(self, result, owner=None):
+        if result is None:
+            return self
+        value = getattr(result, self.name)
+        if callable(value):
+            value = value()
+            setattr(result, self.name, value)
+        return value
+
+    def __set__(self, result, value):
+        setattr(result, self.name, value)
+
+
 class Result:
     """The tables of a run (`links`, `link_classes`, `iterations`, `routes`, `skims`, `modes`, `lines`; None for
     a table the model does not make) and its `record`: the version, the settings the run used, the classes, the
@@ -60,7 +80,13 @@ class Result:
             setattr(self, name, tables.get(name))
 
     def __repr__(self):
-        held = [f"{name} ({len(getattr(self, name))} rows)" for name in TABLES if getattr(self, name) is not None]
+        held = []
+        for name in TABLES:
+            value = getattr(self, f"_{name}")
+            if callable(value):
+                held.append(f"{name} (made when read)")
+            elif value is not None:
+                held.append(f"{name} ({len(value)} rows)")
         return f"Result({', '.join(held)})"
 
     def summary(self):
@@ -164,6 +190,10 @@ class Result:
             about = "result folder(s) saved by openmobinet 0.1.0, whose costs held the mode's ASC: it is taken out on reading"
             checks.warn({}, "result_of_version_0_1", [str(folder)], about)
         return cls(record, **tables)
+
+
+for _name in TABLES:
+    setattr(Result, _name, _Table(_name))
 
 
 def without_asc(record, tables):

@@ -672,9 +672,9 @@ def assign(network, demand, classes=None, mode="car", **settings):
     stochastic user equilibrium (SUE) with it, route-based or link-based (`route_set`; the record of a
     link-based SUE says, under `route_sets`, how its sets grew). Returns a `Result` with the tables
     `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
-    demand and class, or every pair with `skim_pairs = "all"`: the cost, time and length of its least-cost path at
-    the final times, and its `logsum` over the routes the assignment used, or for a pair without demand over the
-    routes of the search of `route_set = "fixed"` at the final costs), `routes` (under logit routes: every route with
+    demand and class, or every pair with `skim_pairs = "all"`, made when first read: the cost, time and length of its
+    cheapest route at the final times, and its `logsum` over the routes the assignment used, or for a pair without
+    demand over the routes of the search of `route_set = "fixed"` at the final costs), `routes` (under logit routes: every route with
     its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
     of the route flows; the step; the objective), and the record.
 
@@ -728,18 +728,17 @@ def assign(network, demand, classes=None, mode="car", **settings):
         found["stopped_by"] = stop
     if grown is not None:
         found["route_sets"] = grown
-    loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
-    skims = skims_of_assignment(network, classes, mode, time_min, rows, run, loads[mode], counts)  # its warnings in the record
     result = Result(
         record_of(network, demand, classes, mode, run, counts, found),
         links=links,
         link_classes=link_classes_table(network, mode, graph, flows, class_costs),
-        skims=skims,
         iterations=iterations,
         routes=routes,
     )
     result.network = network
-    result.loads = loads
+    result.loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
+    # The skims are made when read (`skim.of_assignment`), their warnings counted in the record then.
+    result.skims = lambda: skims_of_assignment(network, classes, mode, time_min, rows, run, result.loads[mode], result.record["warnings"])
     result.record["seconds"] = time.perf_counter() - started
     return result
 

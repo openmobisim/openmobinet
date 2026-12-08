@@ -27,7 +27,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from openmobinet import logit, transit_routes
+from openmobinet import costs, logit, transit_routes
+from openmobinet.graph import mode_graph
 from openmobinet.logit import link_marks, summed
 
 #: The columns of the routes `Loads.routes` returns.
@@ -204,27 +205,51 @@ class SetRoutes:
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
 
 
-def logsums(network, classes, mode, run, rows, loads):
-    """The logsum of each pair and class of `rows` (`origin`, `destination`, `class_id`) over the routes its
-    assignment used that `picked` takes (its `max_routes` routes of lowest cost at the final times), with path sizes
-    over those routes and the class's coefficients (`<mode>_ln_path_size`, `nest_scale`): the logsum the choice of
-    mode takes and the skims give. Without the ASC. A dict by (origin, destination, class_id); a pair and class
-    without a route are not in it. `loads` are the mode's loads (`Loads` or `SetRoutes`)."""
-    graph = loads.graph
-    lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
-    found = picked(loads.found(rows["origin"], rows["destination"]), run["max_routes"], run["gap"])
-    found = found.sort_values(["origin", "destination", "class_id", "number"], kind="stable")  # each set in its own order
-    out = {}
-    for class_id, mine in found.groupby("class_id", sort=False):
-        pairs = list(dict.fromkeys(zip(mine["origin"], mine["destination"])))
-        routes_of = {pair: [] for pair in pairs}
+def used_routes(loads, mode, origins, destinations, run):
+    """The routes the assignment `loads` of `mode` used for the pairs (origins[i], destinations[i]), every class with
+    trips between them at once, that `picked` takes: each pair's `max_routes` of lowest cost at the final times
+    (walkers: their one shortest path). Found once per call, for `route_sets` to share among the classes."""
+    if loads is None or len(origins) == 0:
+        return None
+    found = picked(loads.found([str(z) for z in origins], [str(z) for z in destinations]), 1 if mode == "walk" else run["max_routes"], run["gap"])
+    return found.sort_values(["origin", "destination", "class_id", "number"], kind="stable")  # each set in its own order
+
+
+def route_sets(network, classes, class_id, mode, time_min, origins, destinations, run, used=None, store=None):
+    """The route set of each pair (origins[i], destinations[i]) of one class: the one place every logsum and skim of
+    a road mode takes its routes from. Where the mode's assignment used routes of the pair and class (`used`, from
+    `used_routes`), those; else the routes of the
+    search of `route_set = "fixed"` at the class's costs at those times (`logit.searched_routes`: `max_routes` routes
+    that differ by `link_penalty` and `path_size_penalty`); a zone to itself has none. Walkers take their shortest
+    path alone: one route. Returns a `RouteSet` over the pairs and each route's cost at those times (without the
+    ASC). Routes searched at times other than the free-flow times are kept in `store` (a dict classes share)."""
+    graph = mode_graph(network, mode)
+    k = 1 if mode == "walk" else run["max_routes"]
+    cost = costs.class_cost(network, classes, class_id, mode, time_min)[graph.link_rows]
+    origins, destinations = [str(zone) for zone in origins], [str(zone) for zone in destinations]
+    of_pair = {}
+    if used is not None:
+        mine = used[used["class_id"] == class_id]
         for origin, destination, arcs in zip(mine["origin"], mine["destination"], mine["arcs"]):
-            routes_of[(origin, destination)].append(arcs)
-        routes = logit.RouteSet(len(graph.link_rows), list(routes_of.values()), lengths)
-        coefficient = classes[class_id]["coefficients"][f"{mode}_ln_path_size"]
-        _, logsum = routes.probabilities(mine["cost"].to_numpy(dtype=float), run["nest_scale"], coefficient)
-        out.update({(*pair, class_id): value for pair, value in zip(pairs, logsum)})
-    return out
+            of_pair.setdefault((origin, destination), []).append(arcs)
+    missing = list(dict.fromkeys(pair for pair in zip(origins, destinations) if pair not in of_pair and pair[0] != pair[1]))
+    if missing:
+        at_free_flow = np.array_equal(time_min, costs.free_flow_min(network, mode), equal_nan=True)
+        searched = logit.searched_routes(
+            network, graph, cost, [graph.zone_node[o] for o, _ in missing], [graph.zone_node[d] for _, d in missing], k, run["threads"],
+            store=None if at_free_flow else ({} if store is None else store), penalty=(run["link_penalty"], run["path_size_penalty"]),
+        )  # fmt: skip
+        of_pair.update(zip(missing, searched))
+    lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
+    routes = logit.RouteSet(len(graph.link_rows), [of_pair.get(pair, []) for pair in zip(origins, destinations)], lengths)
+    return routes, routes.sum(np.where(np.isfinite(cost), cost, 0.0))
+
+
+def logsums(classes, class_id, mode, routes, route_cost, run):
+    """Each pair's logsum over its routes (`route_sets`), -nest_scale ln sum exp(-c_r / nest_scale - b ln PS_r), b the
+    class's `<mode>_ln_path_size` (`RouteSet.probabilities`); infinite for a pair without a route. The logsum the
+    choice of mode takes and the skims give, without the ASC."""
+    return routes.probabilities(route_cost, run["nest_scale"], classes[class_id]["coefficients"][f"{mode}_ln_path_size"])[1]
 
 
 def picked(found, max_routes, gap=0.0):

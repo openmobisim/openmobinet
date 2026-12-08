@@ -43,14 +43,14 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from openmobinet import _core, costs, logit, tables, transit_routes
+from openmobinet import _core, costs, tables, transit_routes
 from openmobinet.assign import DEFAULTS as ROAD_DEFAULTS, assign, settings_of as road_settings, settings_used as road_settings_used
 from openmobinet.classes import Classes
 from openmobinet.demand import Demand
 from openmobinet.graph import mode_graph, thread_count
-from openmobinet.loads import TransitChoice
+from openmobinet.loads import TransitChoice, logsums, route_sets, used_routes
 from openmobinet.result import Result
-from openmobinet.skim import WITHOUT_COST, of_result as skims_of_every_pair
+from openmobinet.skim import WITHOUT_COST, final_times
 from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, settings_of as transit_settings, settings_used as transit_settings_used
 
 #: The modes, in the order of every table.
@@ -140,13 +140,19 @@ def demand_of_run(demand, network, classes, transit, counts):
 
 
 def mode_costs(network, classes, mode, run, rows, result):
-    """Each row's logsum of a road mode in the choice of mode, from the mode's assignment `result`: its skims'
-    `logsum` of the row's pair and class, over the routes the assignment used that `loads.picked` takes (its
-    `max_routes` routes of lowest cost at the final times; `skim.of_assignment`); without the ASC; infinite for a
-    row without a route."""
-    of_pair = result.skims.set_index(["origin", "destination", "class_id"])["logsum"]
-    at = pd.MultiIndex.from_frame(rows[["origin", "destination", "class_id"]])
-    return of_pair.reindex(at).fillna(np.inf).to_numpy(dtype=float)
+    """Each row's logsum of a road mode in the choice of mode, from the mode's assignment `result`: over the route
+    set of the row's pair and class (`loads.route_sets`: the routes the assignment used, its `max_routes` of lowest
+    cost at the final times) by `loads.logsums`, as the skims give it; without the ASC; infinite for a row without
+    a route."""
+    time_min, out = final_times(network, mode, result), np.full(len(rows), np.inf)
+    used = used_routes(result.loads[mode], mode, rows["origin"], rows["destination"], run)
+    for class_id in pd.unique(rows["class_id"]):
+        mine = (rows["class_id"] == class_id).to_numpy()
+        pairs = list(dict.fromkeys(zip(rows["origin"][mine], rows["destination"][mine])))
+        routes, route_cost = route_sets(network, classes, class_id, mode, time_min, [o for o, _ in pairs], [d for _, d in pairs], run, used)
+        of_pair = dict(zip(pairs, logsums(classes, class_id, mode, routes, route_cost, run)))
+        out[mine] = [of_pair[pair] for pair in zip(rows["origin"][mine], rows["destination"][mine])]
+    return out
 
 
 def transit_costs(network, transit, classes, run, rows):
@@ -221,7 +227,7 @@ def run(network, demand, classes=None, transit=None, **settings):
         if mode == "transit":
             cost[mine, m] = transit_costs(network, transit, classes, by_mode[mode], rows[mine])
         else:  # by the routes its assignment starts from: the assignment without congestion, at free-flow times
-            first = assign_mode(network, transit, classes, rows[mine], np.ones(int(mine.sum())), mode, {**by_mode[mode], "congestion": False, "skim_pairs": "demand"})
+            first = assign_mode(network, transit, classes, rows[mine], np.ones(int(mine.sum())), mode, {**by_mode[mode], "congestion": False})
             cost[mine, m] = mode_costs(network, classes, mode, by_mode[mode], rows[mine], first)
     for m, mode in enumerate(MODES):
         cut = named[:, m] & ~np.isfinite(cost[:, m])
@@ -231,10 +237,9 @@ def run(network, demand, classes=None, transit=None, **settings):
     choosing = float(trips[(named & np.isfinite(cost)).sum(axis=1) >= 2].sum())  # Q: the trips that have a choice
     car, by_car = MODES.index("car"), named[:, MODES.index("car")]
     iterations, car_result, stop, short = [], None, None, []
-    car_loop = {**by_mode["car"], "skim_pairs": "demand"}  # the skims of every pair are made once, after the loop
     for n in range(1, loop["mode_iterations"] + 1):
         if by_car.any():
-            car_result = assign_mode(network, transit, classes, rows[by_car], flows[by_car, car], "car", car_loop)
+            car_result = assign_mode(network, transit, classes, rows[by_car], flows[by_car, car], "car", by_mode["car"])
             # A row the assignment had no car trips of keeps its cost from before.
             assigned = flows[by_car, car] > 0
             cost[by_car, car] = np.where(assigned, mode_costs(network, classes, "car", by_mode["car"], rows[by_car], car_result), cost[by_car, car])
@@ -255,14 +260,9 @@ def run(network, demand, classes=None, transit=None, **settings):
         limit = f"{loop['mode_iterations']} iterations" if stop == "mode_iterations" else f"{loop['max_seconds']:g} s"
         tables.warn(counts, "gap_not_reached", [f"modes, at a mode gap of {iterations[-1]['gap']:.3g}"], f"mode loop stopped at {limit} above the mode gap {loop['mode_gap']:g}")
     results = {"car": car_result} if car_result is not None else {}
-    if car_result is not None and by_mode["car"]["skim_pairs"] == "all":
-        quietly(skims_of_every_pair, network, classes, "car", car_result, by_mode["car"])
     for m, mode in enumerate(MODES[1:], start=1):
         if named[:, m].any():
             results[mode] = assign_mode(network, transit, classes, rows[named[:, m]], flows[named[:, m], m], mode, by_mode[mode])
-    # The skims' warnings were counted in each mode's record, out of sight: shown once here.
-    unmade = [f"a class by {mode}" for mode, one in results.items() for _ in range(one.record["warnings"].get("classes_without_cost", 0))]
-    tables.warn(counts, "classes_without_cost", unmade, WITHOUT_COST)
     return result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, asc, flows, iterations, results, stop, intrazonal_trips, lost, started)
 
 
@@ -300,6 +300,17 @@ def modes_table(rows, named, cost, asc, flows):
             "trips_per_h": flows[row, m],
         }
     )
+
+
+def skims_of_run(results, record):
+    """The skims of every mode of a run, made when read: each mode's own (their warnings shown once here and counted
+    in the run's `record`)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", tables.TableWarning)
+        table = joined(results, "skims")
+    unmade = [f"a class by {mode}" for mode, one in results.items() for _ in range(one.record["warnings"].get("classes_without_cost", 0))]
+    tables.warn(record["warnings"], "classes_without_cost", unmade, WITHOUT_COST)
+    return table
 
 
 def joined(results, name):
@@ -366,7 +377,7 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         record,
         links=joined(results, "links"),
         link_classes=joined(results, "link_classes"),
-        skims=joined(results, "skims"),
+        skims=lambda: skims_of_run(results, record),
         routes=joined(results, "routes"),
         lines=results["transit"].lines if "transit" in results else None,
         modes=modes_table(rows, named, cost, asc, flows),
