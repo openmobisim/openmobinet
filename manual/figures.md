@@ -25,6 +25,7 @@ red, bike teal, walk gold, transit blue).
 | `mode_shares(result, by=None, ...)` | The share of the trips of each mode: one bar, or one bar per value of `by` (a column of the `modes` table, such as `class_id` or `origin`). |
 | `choice_tree(result, origin, destination, class_id=None, max_routes=6, ...)` | The choice of one pair of zones as a tree: its trips, split by mode (each with its share, its logsum and its ASC when not 0), then by route (each with its probability and time), every branch as thick as its trips. |
 | `convergence(result, ...)` | The gap of a run against its iterations, on a logarithmic axis, one line per model. |
+| `theme()` | Gives every matplotlib figure drawn after it the look of these figures (the paper theme), for figures drawn beside them. |
 | `run_convergence(result, ...)` | The convergence of `omn.run`: the mode loop (the mode gap and the car's gap at each mode iteration) beside the car's gap over the iterations of its last assignment, each stopping gap as a dashed line. |
 
 ## Examples from a run of DOTNET

@@ -45,6 +45,23 @@ CONNECTOR_COLOR = MUTED
 DESIRE_COLOR = RAMP_VOLUME[2]
 
 
+
+def theme():
+    """Give every matplotlib figure drawn after this call the look of openmobinet's own (openmobisim's light theme,
+    "paper"): its surface behind the figure and the axes, its ink for text, softer labels, muted ticks, the
+    network's grey for the axis lines and the grid, the top and right axis lines hidden, no frame round a legend,
+    and the colours of `CATEGORIES` in turn for lines and bars. For figures drawn with matplotlib beside those of
+    `omn.plot`; `matplotlib.rcdefaults()` undoes it."""
+    import matplotlib as mpl
+    from cycler import cycler
+
+    mpl.rcParams.update({
+        "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE, "text.color": INK,
+        "axes.labelcolor": INK2, "axes.titlecolor": INK, "axes.edgecolor": BASE, "xtick.color": MUTED, "ytick.color": MUTED,
+        "grid.color": BASE, "axes.spines.top": False, "axes.spines.right": False, "legend.frameon": False,
+        "axes.prop_cycle": cycler(color=list(CATEGORIES)),
+    })  # fmt: skip
+
 def _axes(ax, figsize=(9, 9)):
     if ax is not None:
         return ax

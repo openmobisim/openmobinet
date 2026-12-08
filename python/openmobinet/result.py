@@ -10,7 +10,7 @@ from openmobinet import tables as checks
 from openmobinet.cases import to_toml
 
 #: The tables a result can hold; a model fills those it makes.
-TABLES = ("links", "link_classes", "iterations", "routes", "skims", "modes", "lines")
+TABLES = ("links", "link_classes", "iterations", "routes", "skims", "modes", "lines", "mode_logsums")
 RECORD_FILE = "run_record.toml"
 #: The form of a saved result, written into its record: 2 since no cost holds the mode's alternative-specific
 #: constant (ASC). A folder whose record has none was saved by openmobinet 0.1.0, whose costs held it.

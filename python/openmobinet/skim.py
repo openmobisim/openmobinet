@@ -6,7 +6,7 @@ route of one pair.
 import numpy as np
 import pandas as pd
 
-from openmobinet import costs, tables
+from openmobinet import costs, tables, transit_routes
 from openmobinet.classes import Classes
 from openmobinet.graph import mode_graph
 from openmobinet.loads import logsums, route_sets, used_routes
@@ -105,6 +105,24 @@ def road_skims(network, classes, mode, time_min, pairs_by_class, run, loads=None
 
 #: What the warning `classes_without_cost` says.
 WITHOUT_COST = "class(es) without trips whose cost cannot be made (a coefficient or its barred links name a column the links lack): left out of the skims of every pair"
+
+
+def pair_logsums(network, classes, class_id, mode, time_min, origins, destinations, run, transit=None):
+    """Each pair's logsum by `mode` for one class, over the routes of the search (road: `loads.route_sets` at the
+    times `time_min`, with no assignment's routes; transit: `transit_routes.route_sets`), by `loads.logsums`: for a
+    pair whose skims do not hold the mode. Infinite for a pair without a route or a zone to itself."""
+    if mode == "transit":
+        zone_node = mode_graph(network, "walk").zone_node
+        logsum = np.full(len(origins), np.inf)
+        between = [i for i, (o, d) in enumerate(zip(origins, destinations)) if o != d]
+        if between and transit is not None:
+            _, routes, route_cost = transit_routes.route_sets(
+                network, transit, classes, class_id, [zone_node[origins[i]] for i in between], [zone_node[destinations[i]] for i in between], run
+            )
+            logsum[between] = logsums(classes, class_id, mode, routes, route_cost, run)
+        return logsum
+    routes, route_cost = route_sets(network, classes, class_id, mode, time_min, origins, destinations, run)
+    return logsums(classes, class_id, mode, routes, route_cost, run)
 
 
 def costed_classes(network, classes, mode, with_trips, counts):

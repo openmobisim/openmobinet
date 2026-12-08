@@ -270,3 +270,46 @@ def test_a_run_shows_a_class_left_out_of_the_skims_once():
         warnings.simplefilter("always", omn.TableWarning)
         omn.run(TWO, demand, UNMADE, routes={"car": "shortest"}, congestion=False, skim_pairs="all").skims
     assert sum("classes_without_cost" in str(w.message) for w in shown) == 1
+
+
+def car_and_bike(rows, coefficients=None, **settings):
+    """Zones A and B 3 km apart: a car link of 10 min (cost 1.0 at 0.1 per minute) and a bike link of 3 km (12 min:
+    1.2) each way, no congestion."""
+    nodes = pd.DataFrame({"node_id": ["A", "B"], "x_m": [0.0, 3000.0], "y_m": 0.0})
+    links = pd.DataFrame({
+        "link_id": ["ca", "cb", "ba", "bb"], "upstream": ["A", "B", "A", "B"], "downstream": ["B", "A", "B", "A"],
+        "modes": ["car", "car", "bike", "bike"], "length_m": 3000.0, "car_time_min": [10.0, 10.0, np.nan, np.nan],
+    })  # fmt: skip
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
+    classes = omn.Classes({"c": {"coefficients": coefficients or {"car_drive_min": 0.1, "bike_ride_min": 0.1}}})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.run(network, demand_of(network, rows), classes, congestion=False, **settings)
+
+
+def test_the_logsum_over_the_modes_is_over_the_modes_logsums():
+    # -ln(exp(-1.0) + exp(-1.2)).
+    table = car_and_bike([("A", "B", "c", "car;bike", 100.0)]).mode_logsums
+    assert table["logsum"].tolist() == pytest.approx([-math.log(math.exp(-1.0) + math.exp(-1.2))], rel=1e-12)
+
+
+def test_the_logsum_over_the_modes_leaves_out_the_ascs():
+    # An ASC of 0.5 on the car: the same -ln(exp(-1.0) + exp(-1.2)).
+    table = car_and_bike([("A", "B", "c", "car;bike", 100.0)], {"car_drive_min": 0.1, "bike_ride_min": 0.1, "is_car": 0.5}).mode_logsums
+    assert table["logsum"].tolist() == pytest.approx([-math.log(math.exp(-1.0) + math.exp(-1.2))], rel=1e-12)
+
+
+def test_the_logsum_over_the_modes_is_over_the_classs_modes_only():
+    # The class names the car alone: its logsum is the car's, 1.0.
+    assert car_and_bike([("A", "B", "c", "car", 100.0)]).mode_logsums["logsum"].tolist() == pytest.approx([1.0], rel=1e-12)
+
+
+def test_the_logsum_over_the_modes_takes_every_mode_the_class_names_at_every_pair():
+    # Class c rides from A to B by car only and from B to A by car or bike: its modes are car and bike, so from A to B
+    # the bike, without demand there, counts too: -ln(exp(-1.0) + exp(-1.2)).
+    table = car_and_bike([("A", "B", "c", "car", 100.0), ("B", "A", "c", "car;bike", 100.0)]).mode_logsums.set_index(["origin", "destination"])
+    assert table.loc[("A", "B"), "logsum"] == pytest.approx(-math.log(math.exp(-1.0) + math.exp(-1.2)), rel=1e-12)
+
+
+def test_the_logsums_over_the_modes_of_every_pair_hold_every_pair():
+    assert len(car_and_bike([("A", "B", "c", "car;bike", 100.0)], skim_pairs="all").mode_logsums) == 2 * 2

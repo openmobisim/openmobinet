@@ -134,11 +134,11 @@ trips and the bike for 29.4 %; those of `bike_only` ride for 99.7 %.
 
 ## Skims and the logsum in the choice of mode
 
-For car, bike and walk, a skim holds both: its `cost`, the least-cost path at the final times, and its `logsum`,
+Every mode's skim holds both: its `cost`, the least-cost path at the final times, and its `logsum`,
 which for a pair with demand is the logsum the choice of mode takes (see [Skims](skims)). The two differ wherever
 the assignment used several routes for a pair. In a run of DOTNET with its cars at the DUE
 (`routes={"car": "shortest"}`, 1.28 seconds), 987 of the 3 196 pairs and classes used several routes, and their
 logsum lies below their cost by up to 0.58 cost units (5.8 minutes of driving).
 
-**Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's expected cost is 7.662
+**Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's `strategy_cost` is 7.662
 and transit's logsum in the choice of mode 7.230.
