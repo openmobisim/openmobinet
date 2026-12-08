@@ -287,9 +287,10 @@ class Mix:
 
 def method_used(classes, rows, run):
     """The method an equilibrium of cars runs by: the one asked, but successive averages when the classes that
-    have car trips count as different numbers of cars. Then a link's cost for one class depends on the other
-    classes' flows otherwise than theirs on its own, and Frank and Wolfe's line search has no objective to
-    search; successive averages are the usual method for such asymmetric costs. Under logit routes (SUE) also when
+    have car trips count as different numbers of cars. Then a link's cost for one class depends on another class's
+    flow through that class's car equivalent (the costs are not symmetric between classes), but weighting each class's
+    costs by its car equivalent gives an objective the equilibrium minimises; successive averages need no line search,
+    and their loadings are that objective's (the manual's page Assignments). Under logit routes (SUE) also when
     such a class has no coefficient on time above zero: Fisk's objective, which the line search follows there, is
     divided by it."""
     with_trips = set(rows["class_id"]) & set(classes.ids)
@@ -615,12 +616,14 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     links' costs are symmetric. DUE: the sum over the links of the integral of t from 0 to X, plus the classes' other
     costs (Beckmann, McGuire and Winsten 1956); sum m * (y - x) is its slope. SUE: Fisk's (1980), which adds sum over
     the classes of (nest_scale / k_c) * sum over the routes of f_r * (ln f_r - 1 + b_c * ln PS_r) and is least at the
-    logit's shares. When classes count as different numbers of cars the costs are not symmetric and that slope is the
-    slope of nothing: such a run is made by successive averages, whatever `method` asks (see `method_used`).
+    logit's shares. When classes count as different numbers of cars the costs are not symmetric and sum m * (y - x) is the
+    slope of nothing; the objective with each class weighted by its car equivalent, whose slope is the sum over the
+    classes of e_c * m_c * (y_c - x_c), is the one the equilibrium minimises. Such a run is made by successive
+    averages, whatever `method` asks (see `method_used`).
 
     For the system optimum, t is replaced in the costs, in the gap and in the objective by the time a vehicle
-    adds to all, t(X) + X * t'(X); the objective is then the total time sum X * t(X) plus the other costs, each
-    class weighted by its car equivalent. The times returned are the real ones.
+    adds to all, t(X) + X * t'(X); the objective is then the total time sum X * t(X) in car-equivalent minutes plus the
+    other costs, each class weighted by its car equivalent. The times returned are the real ones.
 
     The SUE's route sets (`route_set`): route-based, each pair's `max_routes` routes made once at free-flow cost;
     link-based, sets that grow by each pair's cheapest routes (`grown_routes`), every route found keeping its

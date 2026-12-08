@@ -149,5 +149,11 @@ Case('SiouxFalls': Network(24 nodes, 76 links, 24 zones), Demand(576 rows, 36060
 largest difference from the published flows: 0.053 %
 ```
 
+Sioux Falls' times are read as minutes and its trips as trips per hour, as is usual; the repository's notes on the
+network say that its free-flow times are in units of 0.01 hour, that its lengths are set equal to its free-flow
+times (they are not distances), and that its trips are 0.1 of the original daily trips. Scaling every time by one
+factor leaves the equilibrium flows and the relative gap as they are, but scales every time and the objective: Sioux
+Falls' times are minutes by convention only, and a length on it is not a distance.
+
 [The user equilibrium of cars](benchmarks) runs the three methods of the DUE on five networks of that repository
 in the same way.

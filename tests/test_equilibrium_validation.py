@@ -136,7 +136,9 @@ def test_the_equilibrium_of_braess_costs_1_0989_times_its_system_optimum(system_
 # Sioux Falls against its published objective and flows.
 
 def test_the_objective_at_the_published_flows_is_the_published_objective(sioux_falls):
-    """This fixes the units: times in minutes, flows in vehicles per hour, the objective in 100 000 vehicle minutes."""
+    """The published objective is in the file's units, read here as minutes and vehicles per hour (the times are in
+    0.01 h in the original network, but are usually read as minutes; fixtures/sioux_falls/README.md): it is in
+    100 000 of those vehicle minutes."""
     links = sioux_falls.network.links
     integral = costs.time_integral(links["car_time_min"], links["reference_flow"], links["capacity_veh_h"], links["bpr_alpha"], links["bpr_beta"])
     assert integral.sum() / 1e5 == pytest.approx(PUBLISHED_OBJECTIVE, rel=1e-9)

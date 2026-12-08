@@ -40,8 +40,8 @@ A car link's time rises with its flow by the function of the [Bureau of Public R
 
 $$t_a(X_a) = t_{0,a} \left(1 + \alpha \left(\frac{X_a}{C_a}\right)^{\beta}\right),$$
 
-with $t_{0,a}$ the free-flow time (minutes), $X_a$ the flow in car equivalents per hour, $C_a$ the capacity in
-vehicles per hour, and $\alpha$ and $\beta$ the settings `bpr_alpha` (0.15) and `bpr_beta` (4), or the link's own
+with $t_{0,a}$ the free-flow time (minutes), $X_a$ the flow in car equivalents per hour, $C_a$ the capacity
+(`capacity_veh_h`, in cars per hour, met by the flow in car equivalents), and $\alpha$ and $\beta$ the settings `bpr_alpha` (0.15) and `bpr_beta` (4), or the link's own
 columns of those names. A link without a capacity keeps its free-flow time. The flow may exceed the capacity: the
 time then rises steeply, but the link still carries the flow.
 
@@ -109,8 +109,9 @@ The `method` sets the step $s$ and the point moved towards:
   the points of the two iterations before, chosen so that each move is conjugate to the two moves before it; near
   the equilibrium it does not zigzag as Frank and Wolfe does, and needs far fewer iterations.
 
-When the classes with car trips count as different numbers of cars, the line search has no objective to follow,
-and successive averages are used whatever `method` asks.
+When the classes with car trips count as different numbers of cars, successive averages are used whatever `method`
+asks (the record says which method ran); [Classes that count as different numbers of
+cars](#classes-that-count-as-different-numbers-of-cars) explains why, and what is unique then.
 
 **Settings.** `routes="shortest"` (with congestion), `method`, `gap` (0.0001), `max_iterations` (500),
 `max_seconds` (3 600 s), `bpr_alpha`, `bpr_beta`. The record of the result says what stopped the loop
@@ -119,9 +120,8 @@ and successive averages are used whatever `method` asks.
 
 **Routes.** Because every used route has the least cost, a pair often uses one route: in a whole run of DOTNET with
 its cars at the DUE (`omn.run(..., routes={"car": "shortest"})`, 1.28 seconds), 1 142 of its 1 640 pairs of zones
-have one car route. The link flows of the equilibrium are unique when every link's cost rises with its flow (as on the built-in
-cases), but
-how a pair's trips split among its routes of equal cost is not: it is what the iterations leave, each all-or-nothing
+have one car route. The link flows of the equilibrium, all classes together in car equivalents, are unique when every link's time
+rises with its flow (as on the built-in cases); how they divide among the classes need not be, and how a pair's trips split among its routes of equal cost is not: it is what the iterations leave, each all-or-nothing
 loading carrying the weight the steps gave it. `result.routes_between(origin, destination)` finds those routes
 again, each with its weight and flow:
 
@@ -144,7 +144,8 @@ minutes (the routes through node `n35`; route numbers as the biconjugate method 
 
 (The runs asked a gap of 0.00001 within 5 000 iterations; only the biconjugate method reached it.)
 
-**Advantages.** It is the classical equilibrium, and its link flows are unique; the biconjugate method finds them
+**Advantages.** It is the classical equilibrium, and its link flows (all classes together, in car equivalents) are unique when every
+link's time rises with its flow; the biconjugate method finds them
 fast (0.17 seconds to a gap of 0.0001 for the cars of DOTNET, 0.43 seconds for Delft's).
 
 **Disadvantages.** No trips spread over routes that are nearly as cheap as the cheapest: a route 1 % dearer
@@ -152,9 +153,14 @@ carries nothing. The shares of a pair's routes of equal cost depend on the metho
 
 ## System optimum
 
-**How it works.** The flows that minimise the total time of all travellers, $\sum_a X_a\, t_a(X_a)$ (plus the
-classes' other costs). It is the same loop as the DUE, with each traveller choosing routes on the time they add to
-all, the marginal time $t_a(X_a) + X_a\, t_a'(X_a)$, instead of their own; the times reported are the real ones.
+**How it works.** The flows that minimise the total time on the links in car-equivalent minutes,
+$\sum_a X_a\, t_a(X_a)$, with $X_a$ the link's flow in car equivalents (plus the classes' other costs, each class's
+weighted by its car equivalent). When every class counts as one car, this is the total time of all vehicles; a
+class that counts as two cars weighs its minutes twice, so with different car equivalents the system optimum is
+not the least total time of the vehicles, nor of their travellers ([Classes that count as different numbers of
+cars](#classes-that-count-as-different-numbers-of-cars)). It is the same loop as the DUE, with each
+traveller choosing routes on the time they add to all, the marginal time $t_a(X_a) + X_a\, t_a'(X_a)$, instead of
+their own; the times reported are the real ones.
 
 **Settings.** `routes="shortest"`, `objective="system"`, and the settings of the DUE.
 
@@ -205,7 +211,8 @@ quicker than routes already in the set. Every route found keeps its flow, and th
 path-size logit. With the default method, the step is the biconjugate Frank-Wolfe step on Fisk's objective.
 
 **Settings.** `routes="logit"`, `route_set="grown"` (the cars' default under congestion; a set grows only under
-congestion, so asked without it, it is warned of and every pair keeps its cheapest route: all-or-nothing),
+congestion, so asked without it, it is warned of and each pair keeps the routes its set starts with: at the defaults
+its cheapest route alone, all-or-nothing),
 `search_gap`, `search_routes` (the routes
 each pair gains at a search: 1, its cheapest; more, its cheapest loopless routes at those costs), `seed_routes`
 (0: the sets start from the cheapest route; more: from that many routes found as for a fixed set), and those of
@@ -227,6 +234,40 @@ routes at each search: its steps are smaller where the default's are large (Delf
 2 %), but on DOTNET it moves more at small increases (0.31 % at 0.5 % and 0.40 % at 1 %, against 0.038 % and
 0.077 %), and it puts more trips on slower routes (19.1 % on routes more than 10 % slower on DOTNET) and takes longer
 (0.39 seconds against 0.23).
+
+## Classes that count as different numbers of cars
+
+When the classes with car trips have different car equivalents $e_c$ (a lorry that counts as two cars, say), a
+link's time is one function of its flow in car equivalents, $t_a(X_a)$ with $X_a = \sum_c e_c\, x_{a,c}$, and every
+class meets that time. The link costs are then asymmetric: one more vehicle of class $k$ changes the time of every
+class by $e_k\, t_a'$, so class $k$'s effect on class $c$ ($e_k\, t_a'$) differs from class $c$'s effect on class
+$k$ ($e_c\, t_a'$). For asymmetric costs in general no objective of Beckmann's kind, whose slope is the link costs, has the
+equilibrium as its minimum: the equilibrium is the solution of a variational inequality, unique when the costs are
+strictly monotone and not necessarily otherwise ([Dafermos 1972](#dafermos-1972); [Dafermos 1980](#dafermos-1980)).
+These costs are not even monotone: on one link with two classes, the symmetric part of their derivatives has the
+determinant $-(e_1 - e_2)^2\, t_a'^2 / 4 < 0$, so that general result does not apply. This case is a special one, because every
+class meets the same time: weighting each class's costs by its car equivalent makes the effects symmetric
+($e_c\, e_k\, t_a'$), which gives the following.
+
+- **DUE.** The equilibrium minimises Beckmann's objective with each class's other costs weighted by its car
+  equivalent, $\sum_a \int_0^{X_a} t_a(u)\,du + \sum_c e_c \sum_a o_{a,c}\, x_{a,c}$ ($o_{a,c}$ the class's other costs of the
+  link, in minutes), which is convex. The link
+  flows in car equivalents, all classes together, are unique when every link's time rises with its flow; each
+  class's link flows in general are not, as many divisions of the same total among the classes are equilibria
+  ([Boyce and Xie 2013](#boyce-xie-2013); [Florian and Morosan 2014](#florian-morosan-2014)). openmobinet finds it by successive averages, whatever
+  `method` asks: its steps need no objective, and its loadings (each class on its cheapest routes at its own
+  costs) are those of the weighted objective, so it converges to that equilibrium as it does for one class. A line
+  search on the weighted objective would serve too; openmobinet does not use one for this case.
+- **SUE.** Likewise, Fisk's objective with each class's terms weighted by its car equivalent has the equilibrium as
+  its minimum, and it is strictly convex in the route flows: on given route sets the route flows are unique.
+  openmobinet finds it by successive averages too.
+- **System optimum.** openmobinet minimises the total time in car-equivalent minutes, $\sum_a X_a\, t_a(X_a)$, plus
+  the other costs weighted by the car equivalents: an objective that is convex, so its link flows in car
+  equivalents are unique when every link's time rises with its flow, and found. The total time of the vehicles, $\sum_a N_a\, t_a(X_a)$ with
+  $N_a = \sum_c x_{a,c}$ the link's vehicles, is a different objective, and it is not convex when the car
+  equivalents differ: with two classes, its second derivatives on one link have the determinant
+  $-(e_1 - e_2)^2\, t_a'^2 < 0$. It may have several local minima, a method that follows its slope stops at one of
+  them with no guarantee that it is the least, and openmobinet does not compute it.
 
 ## The assignments compared on the built-in cases
 

@@ -1,7 +1,7 @@
 """Figures of the manual made by a script: the congested car minutes of DOTNET as a matrix (page Skims) and the
-optimal strategy of the example network of Spiess and Florian (1989) (page Transit).
+optimal strategy of the example network of Spiess and Florian (1989), its graph and its two steps (page Transit).
 
-Usage: python figures.py      writes both into `manual/_static/figures/`
+Usage: python figures.py      writes them into `manual/_static/figures/`
 """
 
 import warnings
@@ -31,77 +31,196 @@ def skims_figure():
     plt.close(ax.figure)
 
 
-# The example network of Spiess and Florian (1989): stops O, X, Y, D in a row (the paper's A and B are O and D here); per line its headway (min), its
-# stops and the minutes between them. The volumes per traveller of the optimal strategy are the paper's.
+# The example network of Spiess and Florian (1989): stops O, X, Y, D in a row (the paper's A and B are O and D
+# here); per line its headway (min), its stops and the minutes ridden between them. Every number the four figures
+# write is worked out by hand below; `check_strategy` checks the volumes and the expected times from O, X and Y
+# against `omn.assign_transit` (a validation test checks the 17.5 minutes on line 2 at X).
 LINES = {
     "1": (12.0, ["O", "D"], [25.0]),
     "2": (12.0, ["O", "X", "Y"], [7.0, 6.0]),
     "3": (30.0, ["X", "Y", "D"], [4.0, 4.0]),
     "4": (6.0, ["Y", "D"], [10.0]),
 }
-VOLUMES = {("1", "O"): 0.5, ("2", "O"): 0.5, ("2", "X"): 0.5, ("3", "X"): 0.0, ("3", "Y"): 1 / 12, ("4", "Y"): 5 / 12}
-PLACE = {"O": 0.0, "X": 1.0, "Y": 2.0, "D": 3.0}
-#: Each line's height above (or below) the row of stops, and its colour.
-HEIGHT = {"1": 1.25, "2": 0.55, "3": -0.55, "4": -1.15}
+WAIT_FACTOR = 0.5
 COLOR = {"1": "#e5484d", "2": "#0e9f8e", "3": "#d1a10f", "4": "#1f8ad8"}
+INK = "#33415c"
+#: Each line segment's volume per traveller from O to D in the optimal strategy (step 2): half on each of lines 1
+#: and 2 at O; all of line 2's stay on board at X; at Y, lines 3 and 4 by their frequencies, 1/30 and 1/6 a minute.
+VOLUMES = {("1", "O"): 0.5, ("2", "O"): 0.5, ("2", "X"): 0.5, ("3", "X"): 0.0, ("3", "Y"): 1 / 12, ("4", "Y"): 5 / 12}
+FRACTIONS = {0.5: "1/2", 1 / 12: "1/12", 5 / 12: "5/12", 0.0: "none"}
+
+# The graph of the strategies: the four stops, where a traveller waits, and two nodes on board (line 2 at X, line 3
+# at Y), from which a traveller stays on, without a wait, or alights.
+NODES = {"O": (0.0, 0.0), "X": (2.2, 0.0), "Y": (4.4, 0.0), "D": (6.6, 0.0), "X2": (2.2, 1.2), "Y3": (4.4, -1.2)}
+#: Where a text under a stop goes (its expected time in step 1), clear of the arcs.
+BESIDE = {"O": (0.0, -0.32), "X": (0.0, -0.32), "Y": (0.35, 0.3), "D": (0.0, -0.32)}
+ON_BOARD = {"X2": ("2", "on line 2 at X"), "Y3": ("3", "on line 3 at Y")}
+#: Its arcs: from, to, the line, the minutes ridden, whether the arc boards the line (its headway is waited for),
+#: and the arc's bend.
+ARCS = [
+    ("O", "D", "1", 25.0, True, -0.55),
+    ("O", "X2", "2", 7.0, True, 0.0),
+    ("X2", "Y", "2", 6.0, False, 0.0),
+    ("X", "X2", "2", 0.0, True, 0.45),
+    ("X2", "X", "2", 0.0, False, 0.45),
+    ("X", "Y3", "3", 4.0, True, 0.0),
+    ("Y", "Y3", "3", 0.0, True, 0.45),
+    ("Y3", "Y", "3", 0.0, False, 0.45),
+    ("Y3", "D", "3", 4.0, False, 0.0),
+    ("Y", "D", "4", 10.0, True, 0.0),
+]
+#: Step 1 by hand, from D back: each node's expected minutes to D. On line 3 at Y: ride on, 4. At Y, lines 3 and 4
+#: together (1/30 + 1/6 = 1/5 a minute): wait 0.5 x 5 = 2.5, rides of 4 and 10 by 1/6 and 5/6: 11.5. On line 2 at X:
+#: ride on, 6 + 11.5 = 17.5 (alighting to wait at X costs more). At X, lines 3 (4 + 4 = 8) and 2 (0 + 17.5)
+#: together (1/30 + 1/12 = 7/60 a minute): (0.5 + 8/30 + 17.5/12) / (7/60) = 133.5/7. At O, lines 1 (25) and 2
+#: (7 + 17.5) together (1/6 a minute): 3 + 25/2 + 24.5/2 = 27.75.
+EXPECTED = {"D": 0.0, "Y3": 4.0, "Y": 11.5, "X2": 17.5, "X": 133.5 / 7, "O": 27.75}
+#: Where each arc's label goes: the point of its curve at t (0 its tail, 1 its head), moved by dx and dy, and aligned
+#: there (clear of the other arcs and labels).
+LABEL_AT = {
+    ("O", "X2"): (0.5, -0.1, -0.25, "center"), ("X2", "X"): (0.5, -0.08, 0.0, "right"),
+    ("X", "X2"): (0.5, 0.08, -0.25, "left"), ("Y", "Y3"): (0.5, -0.08, 0.27, "right"),
+    ("Y3", "Y"): (0.5, 0.08, 0.0, "left"), ("Y3", "D"): (0.6, 0.0, 0.0, "center"),
+}
+#: The arcs of the optimal strategy (attractive): all but alighting from a line whose ride on costs less.
+ATTRACTIVE = [(a, b) not in (("X2", "X"), ("Y3", "Y")) for a, b, *_ in ARCS]
+#: Step 2: each arc's share of the trips from O to D (each stop splits its trips among its attractive lines by their
+#: frequencies).
+SHARES = [0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 1 / 12, 0.0, 1 / 12, 5 / 12]
 
 
-def strategies_figure():
-    """The four lines of the example as arcs between the stops, each segment as wide as its volume per traveller
-    in the optimal strategy (a segment without volume dashed), with what the strategy does at each stop."""
-    fig, ax = plt.subplots(figsize=(9.5, 4.6))
+def draw_lines(ax, volumes=None):
+    """The lines as rows over the stops, each ride with its minutes (and, given `volumes`, as wide as its volume
+    per traveller, a segment without volume dashed), each line with its headway."""
+    place, row = {"O": 0.0, "X": 1.0, "Y": 2.0, "D": 3.0}, {"1": 3.0, "2": 2.0, "3": 1.0, "4": 0.0}
+    for stop, x in place.items():
+        ax.plot([x, x], [-0.45, 3.45], color="0.82", linewidth=0.9, zorder=0)
+        ax.text(x, -0.75, stop, ha="center", va="center", fontsize=11, fontweight="bold", color=INK)
     for line, (headway, stops, minutes) in LINES.items():
-        h = HEIGHT[line]
-        for (a, b), t in zip(zip(stops, stops[1:]), minutes):
-            volume = VOLUMES[(line, a)]
-            x0, x1 = PLACE[a], PLACE[b]
-            xs = [x0, x0 + 0.08, x1 - 0.08, x1]
-            ys = [0.0, h, h, 0.0]
-            style = "-" if volume > 0 else (0, (4, 3))
-            ax.plot(xs, ys, color=COLOR[line], linewidth=1.2 + 14 * volume, linestyle=style, solid_capstyle="round", alpha=0.9 if volume > 0 else 0.6)
-            share = "none" if volume == 0 else ("1/2" if volume == 0.5 else ("1/12" if abs(volume - 1 / 12) < 1e-12 else "5/12"))
-            ax.text((x0 + x1) / 2, h + (0.09 if h > 0 else -0.09), f"{t:g} min; {share}", ha="center", va="bottom" if h > 0 else "top", fontsize=8.5, color="#33415c")
-        ax.text(PLACE[stops[0]] - 0.06, h, f"line {line}, every {headway:g} min", fontsize=8.5, color=COLOR[line], ha="right", va="center", fontweight="bold")
-    for stop, x in PLACE.items():
-        ax.plot([x], [0.0], marker="o", markersize=13, color="white", markeredgecolor="#33415c", markeredgewidth=1.6, zorder=5)
-        ax.text(x, 0.0, stop, ha="center", va="center", fontsize=10, fontweight="bold", color="#33415c", zorder=6)
-    notes = {
-        "O": "board the first of\nlines 1 and 2:\nwait 0.5 x 6 = 3 min",
-        "X": "stay on line 2\n(line 3 not attractive)",
-        "Y": "leave line 2; board the\nfirst of lines 3 and 4:\nwait 0.5 x 5 = 2.5 min",
-        "D": "expected time\nfrom O: 27.75 min",
-    }
-    for stop, text in notes.items():
-        ax.text(PLACE[stop], -1.75, text, ha="center", va="top", fontsize=8.5, color="#33415c")
-    ax.set_xlim(-1.05, 3.45)
-    ax.set_ylim(-2.55, 1.65)
+        y = row[line]
+        for (a, b), ride in zip(zip(stops, stops[1:]), minutes):
+            volume = None if volumes is None else volumes[(line, a)]
+            width = 2.4 if volume is None else 1.2 + 14.0 * volume
+            style = "-" if volume is None or volume > 0 else (0, (4, 3))
+            ax.plot([place[a], place[b]], [y, y], color=COLOR[line], linewidth=width, linestyle=style, solid_capstyle="butt")
+            text = f"{ride:g} min" if volume is None else f"{ride:g} min; {FRACTIONS[volume]}"
+            ax.text((place[a] + place[b]) / 2, y + 0.2, text, ha="center", va="bottom", fontsize=9, color=INK)
+        ax.plot([place[s] for s in stops], [y] * len(stops), linestyle="", marker="o", markersize=8, color="white", markeredgecolor=COLOR[line], markeredgewidth=2.0, zorder=3)
+        ax.text(-0.2, y, f"line {line}", ha="right", va="center", fontsize=10, fontweight="bold", color=COLOR[line])
+        ax.text(3.2, y, f"every {headway:g} min", ha="left", va="center", fontsize=9, color=INK)
+    ax.set_xlim(-0.85, 4.05)
+    ax.set_ylim(-1.0, 3.75)
     ax.axis("off")
-    ax.set_title("The optimal strategy from O to D (Spiess and Florian 1989): line widths are the volumes per traveller", fontsize=10)
-    fig.savefig(FIGURES / "transit_strategy.png", dpi=150, bbox_inches="tight")
+
+
+def draw_graph(ax, labels, nodes=None, widths=None, attractive=None):
+    """The graph of the strategies: each arc in its line's colour with its label of `labels` (as wide as its share
+    of `widths`, an arc of no share dashed; an arc not in `attractive` grey and dashed), each stop as a circle with
+    its name, each node on board as a small circle named beside it; `nodes` a text under each node."""
+    from matplotlib.patches import FancyArrowPatch
+
+    radius = {node: (13 if node not in ON_BOARD else 6) for node in NODES}  # points
+    for k, ((a, b, line, _, _, bend), label) in enumerate(zip(ARCS, labels)):
+        kept = attractive is None or attractive[k]
+        share = None if widths is None else widths[k]
+        color = COLOR[line] if kept else "0.6"
+        width = (1.6 if share is None else 1.0 + 10.0 * share) if kept else 1.0
+        style = "-" if kept and (share is None or share > 0) else (0, (4, 3))
+        ax.add_patch(
+            FancyArrowPatch(
+                NODES[a], NODES[b], connectionstyle=f"arc3,rad={bend}", arrowstyle="-|>", mutation_scale=11,
+                color=color, linewidth=width, linestyle=style, shrinkA=radius[a] + 2, shrinkB=radius[b] + 2, zorder=2,
+            )
+        )  # fmt: skip
+        (x0, y0), (x1, y1) = NODES[a], NODES[b]
+        cx, cy = (x0 + x1) / 2 + bend * (y1 - y0), (y0 + y1) / 2 - bend * (x1 - x0)  # the curve's control point
+        at, dx, dy, align = LABEL_AT.get((a, b), (0.5, 0.0, 0.0, "center"))
+        x = (1 - at) ** 2 * x0 + 2 * at * (1 - at) * cx + at**2 * x1 + dx
+        y = (1 - at) ** 2 * y0 + 2 * at * (1 - at) * cy + at**2 * y1 + dy
+        ax.text(x, y, label, ha=align, va="center", fontsize=8.5, color=INK if kept else "0.45", zorder=4, bbox={"boxstyle": "round,pad=0.15", "facecolor": "white", "edgecolor": "none"})
+    for node, (x, y) in NODES.items():
+        said = "" if nodes is None else nodes[node]
+        if node in ON_BOARD:
+            line, name = ON_BOARD[node]
+            ax.plot([x], [y], marker="o", markersize=12, color="white", markeredgecolor=COLOR[line], markeredgewidth=2.2, zorder=5)
+            name = f"{name}: {said}" if said else name
+            ax.text(x + (0.14 if y > 0 else -0.14), y + (0.1 if y > 0 else -0.1), name, ha="left" if y > 0 else "right", va="center", fontsize=8.5, color=COLOR[line], fontweight="bold")
+        else:
+            ax.plot([x], [y], marker="o", markersize=26, color="#dbe7f5", markeredgecolor=INK, markeredgewidth=1.6, zorder=5)
+            ax.text(x, y, node, ha="center", va="center", fontsize=11, fontweight="bold", color=INK, zorder=6)
+            if said:
+                dx, dy = BESIDE[node]
+                ax.text(x + dx, y + dy, said, ha="center", va="center", fontsize=8.5, color=INK, fontweight="bold", zorder=6)
+    ax.set_xlim(-0.5, 7.1)
+    ax.set_ylim(-1.55, 2.1)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+
+def _save(fig, name):
+    fig.savefig(FIGURES / name, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
+def strategies_figures():
+    """The example of Spiess and Florian (1989) in four figures: the lines; the graph of the strategies (step 0);
+    the expected times found backward from D (step 1); the trips loaded forward from O (step 2)."""
+    fig, ax = plt.subplots(figsize=(8.0, 3.6))
+    draw_lines(ax)
+    ax.set_title("Four lines between the stops O, X, Y and D, all running from left to right", fontsize=10)
+    _save(fig, "transit_strategy_network.png")
+
+    def step_0(minutes, boards, headway):
+        if boards:
+            return f"{minutes:g} min\nevery {headway:g}" if minutes > 0 else f"board\nevery {headway:g}"
+        return f"{minutes:g} min\non board" if minutes > 0 else "alight"
+
+    headway = {line: LINES[line][0] for line in LINES}
+    fig, ax = plt.subplots(figsize=(10.5, 4.8))
+    draw_graph(ax, [step_0(m, boards, headway[line]) for _, _, line, m, boards, _ in ARCS])
+    ax.set_title("Step 0: the graph of the strategies; an arc that boards a line carries its headway (min)", fontsize=10)
+    _save(fig, "transit_strategy_graph.png")
+
+    def minutes(value):
+        return f"{value:.2f}".rstrip("0").rstrip(".")
+
+    # Each arc: its minutes ridden + the expected minutes from where it leads, the sum a stop compares.
+    onward = [f"{m:g} + {minutes(EXPECTED[b])}" for _, b, _, m, _, _ in ARCS]
+    fig, ax = plt.subplots(figsize=(10.5, 4.8))
+    draw_graph(ax, onward, nodes={node: minutes(value) + " min" for node, value in EXPECTED.items()}, attractive=ATTRACTIVE)
+    ax.set_title("Step 1, backward from D: each arc's ride + the expected minutes from its end; each node's expected minutes to D", fontsize=10)
+    _save(fig, "transit_strategy_backward.png")
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(16.0, 4.8), gridspec_kw={"width_ratios": [1.3, 1.0]})
+    draw_graph(left, [FRACTIONS[share] if share > 0 else "0" for share in SHARES], widths=SHARES, attractive=ATTRACTIVE)
+    left.set_title("Step 2, forward from O: each arc's share of the trips", fontsize=10)
+    draw_lines(right, VOLUMES)
+    right.set_title("The volume of each line segment per traveller", fontsize=10)
+    _save(fig, "transit_strategy_forward.png")
+
+
 def check_strategy():
-    """The expected time and the volumes of the example by `omn.assign_transit`, against the paper's (the figure
-    draws the paper's numbers; this says they are the package's too)."""
+    """The volumes and the expected times from O, X and Y of the example by `omn.assign_transit`, against the numbers
+    worked out by hand above, which the figures draw (a validation test checks the 17.5 minutes on line 2 at X)."""
     import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
     from test_transit import network_of, run, transit_of  # the tables of the validation test
 
     points = {"O": 0, "X": 100_000, "Y": 200_000, "D": 300_000}
-    network = network_of(points, [("O", "X", True), ("X", "Y", True), ("Y", "D", True)], {"O": "O", "D": "D"})
-    lines = {line: (headway, 0.0, stops, minutes) for line, (headway, stops, minutes) in LINES.items()}
-    result = run(network, transit_of(network, points, lines), [("O", "D", "everyone", "transit", 1.0)])
+    network = network_of(points, [("O", "X", True), ("X", "Y", True), ("Y", "D", True)], {stop: stop for stop in points})
+    transit = transit_of(network, points, {line: (headway, 0.0, stops, minutes) for line, (headway, stops, minutes) in LINES.items()})
+    result = run(network, transit, [("O", "D", "everyone", "transit", 1.0)])
     flow = result.lines.set_index(["line_id", "stop_id"])["flow"]
     found = {key: float(flow[key]) for key in VOLUMES}
-    assert abs(float(result.skims["cost"].iloc[0]) - 27.75) < 1e-9, result.skims["cost"]
     assert all(abs(found[key] - VOLUMES[key]) < 1e-12 for key in VOLUMES), found
-    return pd.Series(found)
+    skims = run(network, transit, [(stop, "D", "everyone", "transit", 1.0) for stop in ("O", "X", "Y")]).skims.set_index("origin")["cost"]
+    assert all(abs(float(skims[stop]) - EXPECTED[stop]) < 1e-9 for stop in ("O", "X", "Y")), skims
+    return pd.concat([pd.Series(found), skims])
 
 
 if __name__ == "__main__":
     print(check_strategy())
-    strategies_figure()
+    strategies_figures()
     skims_figure()
     print(f"written into {FIGURES}")
