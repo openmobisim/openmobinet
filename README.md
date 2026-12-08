@@ -36,7 +36,7 @@ It prints what the run found (shortened here), then the address of each file it 
 ```
                        quantity     mode          value         unit
 0                         trips      car   17626.557749      trips/h
-1                         share      car      44.155810            %
+1                         share      car       44.15581            %
 2               hours travelled      car    2857.303372          h/h
 3          kilometres travelled      car  115629.353295         km/h
 4           mean time of a trip      car       9.726131          min
