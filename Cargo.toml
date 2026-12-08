@@ -9,7 +9,7 @@ resolver = "3"
 members = ["crates/core", "crates/binding"]
 
 [workspace.package]
-version = "0.1.0-dev"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -18,7 +18,7 @@ authors = ["The openmobinet authors"]
 
 [workspace.dependencies]
 # Internal
-openmobinet-core = { path = "crates/core", version = "0.1.0-dev" }
+openmobinet-core = { path = "crates/core", version = "0.1.0" }
 
 # External: kept short. Every addition is a decision, made when a module needs it.
 rayon = "1.11"
