@@ -50,7 +50,7 @@ from openmobinet.demand import Demand
 from openmobinet.graph import mode_graph, thread_count
 from openmobinet.loads import TransitChoice
 from openmobinet.result import Result
-from openmobinet.skim import of_result as skims_of_every_pair
+from openmobinet.skim import WITHOUT_COST, of_result as skims_of_every_pair
 from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, settings_of as transit_settings, settings_used as transit_settings_used
 
 #: The modes, in the order of every table.
@@ -256,10 +256,13 @@ def run(network, demand, classes=None, transit=None, **settings):
         tables.warn(counts, "gap_not_reached", [f"modes, at a mode gap of {iterations[-1]['gap']:.3g}"], f"mode loop stopped at {limit} above the mode gap {loop['mode_gap']:g}")
     results = {"car": car_result} if car_result is not None else {}
     if car_result is not None and by_mode["car"]["skim_pairs"] == "all":
-        skims_of_every_pair(network, classes, "car", car_result, by_mode["car"])
+        quietly(skims_of_every_pair, network, classes, "car", car_result, by_mode["car"])
     for m, mode in enumerate(MODES[1:], start=1):
         if named[:, m].any():
             results[mode] = assign_mode(network, transit, classes, rows[named[:, m]], flows[named[:, m], m], mode, by_mode[mode])
+    # The skims' warnings were counted in each mode's record, out of sight: shown once here.
+    unmade = [f"a class by {mode}" for mode, one in results.items() for _ in range(one.record["warnings"].get("classes_without_cost", 0))]
+    tables.warn(counts, "classes_without_cost", unmade, WITHOUT_COST)
     return result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, asc, flows, iterations, results, stop, intrazonal_trips, lost, started)
 
 

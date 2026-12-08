@@ -153,4 +153,5 @@ secondary roads avoided: 41.1 % of the bike kilometres on secondary roads
 ```
 
 `omn.assign(..., mode="bike")` assigns every demand row that names the bike, as if all those travellers rode; the
-skims of the second result give, per pair, the expected metres on secondary roads under the column `secondary_m`.
+skims of the second result give, per pair, the metres on secondary roads along its least-cost path under the column
+`secondary_m`.

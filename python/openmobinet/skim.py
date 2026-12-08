@@ -132,24 +132,36 @@ def pair_skims(network, classes, mode, time_min, pairs_by_class, run, known=None
     return pd.concat(parts, ignore_index=True)
 
 
-def of_assignment(network, classes, mode, time_min, rows, run, loads):
+#: What the warning `classes_without_cost` says.
+WITHOUT_COST = "class(es) without trips whose cost cannot be made (a coefficient or its barred links name a column the links lack): left out of the skims of every pair"
+
+
+def costed_classes(network, classes, mode, with_trips, counts):
+    """The classes whose cost of `mode` can be made, in order. A class without trips (not in `with_trips`) whose cost
+    names a column the links lack is left out, warned of and counted in `counts`; one with trips is refused."""
+    kept, unmade = [], []
+    for class_id in classes.ids:
+        try:
+            costs.fixed_cost(network, classes, class_id, mode)
+        except ValueError:  # its cost names a column the links lack (`assign.link_costs`)
+            if class_id in with_trips:
+                raise
+            unmade.append(f"{class_id} by {mode}")
+            continue
+        kept.append(class_id)
+    tables.warn(counts, "classes_without_cost", unmade, WITHOUT_COST)
+    return kept
+
+
+def of_assignment(network, classes, mode, time_min, rows, run, loads, counts=None):
     """The `skims` of an assignment of the road mode `mode` that ended at the times `time_min`: the pairs with demand
     of each class (`rows`), or with `skim_pairs = "all"` every pair of zones for every class; where a pair has
-    demand its logsum is over the routes the assignment used (`loads.logsums`, as the choice of mode takes it)."""
+    demand its logsum is over the routes the assignment used (`loads.logsums`, as the choice of mode takes it).
+    Warnings are counted in `counts`."""
     known = logsums(network, classes, mode, run, rows, loads) if mode != "walk" and len(rows) else {}
     if run["skim_pairs"] == "all":
-        pairs, with_trips, unmade, by_class = every_pair(mode_graph(network, mode).zone_node), set(rows["class_id"]), [], {}
-        for class_id in classes.ids:
-            try:
-                costs.fixed_cost(network, classes, class_id, mode)
-            except ValueError:  # a class without trips whose cost names a column the links lack (`assign.link_costs`)
-                if class_id in with_trips:
-                    raise
-                unmade.append(f"{class_id} by {mode}")
-                continue
-            by_class[class_id] = pairs
-        about = "class(es) without trips whose cost cannot be made (a coefficient or its barred links name a column the links lack): left out of the skims of every pair"
-        tables.warn({}, "classes_without_cost", unmade, about)
+        pairs = every_pair(mode_graph(network, mode).zone_node)
+        by_class = {class_id: pairs for class_id in costed_classes(network, classes, mode, set(rows["class_id"]), {} if counts is None else counts)}
     else:
         by_class = {class_id: rows[rows["class_id"] == class_id][["origin", "destination"]].drop_duplicates() for class_id in classes.ids}
     return pair_skims(network, classes, mode, time_min, by_class, run, known)
@@ -161,7 +173,7 @@ def of_result(network, classes, mode, result, run):
     times = result.links[result.links["mode"] == mode].set_index("link_id")["time_min"]
     rows = result.skims[["origin", "destination", "class_id"]]  # the pairs with demand of each class
     every = {**run, "skim_pairs": "all"}
-    result.skims = of_assignment(network, classes, mode, mode_times(network, mode, times), rows, every, result.loads[mode])
+    result.skims = of_assignment(network, classes, mode, mode_times(network, mode, times), rows, every, result.loads[mode], result.record["warnings"])
     result.record["settings"].update(skim_pairs="all", intrazonal_share=run["intrazonal_share"])
 
 
@@ -184,7 +196,7 @@ def skim(network, classes=None, mode="car", link_times=None, threads=0, **settin
     run = settings_of(mode, {**settings, "threads": threads})
     time_min = mode_times(network, mode, link_times)
     pairs = every_pair(mode_graph(network, mode).zone_node)
-    return pair_skims(network, classes, mode, time_min, {class_id: pairs for class_id in classes.ids}, run)
+    return pair_skims(network, classes, mode, time_min, {class_id: pairs for class_id in costed_classes(network, classes, mode, set(), {})}, run)
 
 def shortest_route(network, origin, destination, mode="car", classes=None, class_id=None, link_times=None):
     """The shortest (cheapest) route from zone `origin` to zone `destination` by `mode`, as a routes table of one row

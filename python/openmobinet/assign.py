@@ -728,16 +728,18 @@ def assign(network, demand, classes=None, mode="car", **settings):
         found["stopped_by"] = stop
     if grown is not None:
         found["route_sets"] = grown
+    loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
+    skims = skims_of_assignment(network, classes, mode, time_min, rows, run, loads[mode], counts)  # its warnings in the record
     result = Result(
         record_of(network, demand, classes, mode, run, counts, found),
         links=links,
         link_classes=link_classes_table(network, mode, graph, flows, class_costs),
+        skims=skims,
         iterations=iterations,
         routes=routes,
     )
     result.network = network
-    result.loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
-    result.skims = skims_of_assignment(network, classes, mode, time_min, rows, run, result.loads[mode])
+    result.loads = loads
     result.record["seconds"] = time.perf_counter() - started
     return result
 

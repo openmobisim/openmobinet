@@ -223,10 +223,11 @@ def test_a_pair_with_demand_takes_the_routes_its_assignment_used_not_the_search(
 
 
 def test_a_runs_shares_do_not_depend_on_the_pairs_skimmed():
+    # Two car links (10 and 10.5 min, so that a logsum over other routes would move the shares) and one bike link.
     nodes = pd.DataFrame({"node_id": ["O", "D"], "x_m": [0.0, 3000.0], "y_m": 0.0})
     links = pd.DataFrame({
-        "link_id": ["car", "bike"], "upstream": "O", "downstream": "D", "modes": ["car", "bike"], "length_m": 3000.0,
-        "car_time_min": [10.0, np.nan], "capacity_veh_h": [1000.0, np.nan],
+        "link_id": ["car1", "car2", "bike"], "upstream": "O", "downstream": "D", "modes": ["car", "car", "bike"], "length_m": 3000.0,
+        "car_time_min": [10.0, 10.5, np.nan], "capacity_veh_h": [1000.0, 1000.0, np.nan],
     })  # fmt: skip
     network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
     demand = demand_of(network, [("O", "D", "everyone", "car;bike", 1500.0)])
@@ -243,3 +244,28 @@ def test_every_pair_skims_leave_out_a_class_whose_cost_cannot_be_made():
     with pytest.warns(omn.TableWarning, match="classes_without_cost"):
         skims = omn.assign(TWO, demand, classes, mode="car", routes="shortest", congestion=False, skim_pairs="all").skims
     assert set(skims["class_id"]) == {"everyone"}
+
+
+UNMADE = omn.Classes({"everyone": {}, "b": {"coefficients": {"car_drive_min": 1.0, "car.nowhere_m": 0.1}}})
+
+
+def test_the_record_counts_a_class_left_out_of_the_skims_of_every_pair():
+    demand = demand_of(TWO, [("O", "D", "everyone", "car", 100.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(TWO, demand, UNMADE, mode="car", routes="shortest", congestion=False, skim_pairs="all")
+    assert result.record["warnings"]["classes_without_cost"] == 1
+
+
+def test_skim_leaves_out_a_class_whose_cost_cannot_be_made():
+    with pytest.warns(omn.TableWarning, match="classes_without_cost"):
+        skims = omn.skim(TWO, UNMADE, mode="car")
+    assert set(skims["class_id"]) == {"everyone"}
+
+
+def test_a_run_shows_a_class_left_out_of_the_skims_once():
+    demand = demand_of(TWO, [("O", "D", "everyone", "car", 100.0)])
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("always", omn.TableWarning)
+        omn.run(TWO, demand, UNMADE, routes={"car": "shortest"}, congestion=False, skim_pairs="all")
+    assert sum("classes_without_cost" in str(w.message) for w in shown) == 1
