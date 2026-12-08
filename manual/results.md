@@ -38,7 +38,7 @@ of the link at the final times, in its cost units).
 | Column | Unit | Meaning |
 |---|---|---|
 | `origin`, `destination`, `class_id`, `mode` | text | The pair, the class and the mode. |
-| `cost` | cost units | Car, bike, walk: the cost of the least-cost path at the final times, whatever the assignment. Transit: the strategy's expected cost, or the logsum of its routes. |
+| `cost` | cost units | Car, bike, walk: the cost of the least-cost path at the final times, whatever the assignment. Transit: the cost of its cheapest transit route, each line with its own wait, whichever way transit is assigned (the optimal strategy's expected cost is `strategy_cost`). |
 | `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs; walking: its cost; transit: over its cheapest transit routes (see [Skims](skims)). |
 | `time_min` | min | Along the least-cost path; transit: the minutes ridden, waited and walked. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |

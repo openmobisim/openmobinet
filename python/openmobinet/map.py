@@ -48,7 +48,7 @@ from openmobinet import _core, tables
 from openmobinet.assign import DEFAULTS
 from openmobinet.loads import picked
 from openmobinet.network import DEGREES, EARTH_RADIUS_M
-from openmobinet.skim import shown_minutes
+from openmobinet.skim import shown_minutes, transit_method
 
 NONE = 4_294_967_295
 MODES = ("car", "bike", "walk", "transit")
@@ -365,7 +365,7 @@ def _pair_tables(result):
     weighted = modes.assign(weight=modes["trips_per_h"].clip(lower=0.0) + 1e-12)
     skims = getattr(result, "skims", None)
     if skims is not None and "time_min" in skims.columns:
-        shown = skims[["origin", "destination", "class_id", "mode"]].assign(time_min=shown_minutes(skims))
+        shown = skims[["origin", "destination", "class_id", "mode"]].assign(time_min=shown_minutes(skims, transit_method(result.record)))
         weighted = weighted.merge(shown, on=["origin", "destination", "class_id", "mode"], how="left")
     else:
         weighted["time_min"] = np.nan
@@ -375,16 +375,16 @@ def _pair_tables(result):
     return pairs, by_mode[["trips", "logsum", "time"]]
 
 
-def _road_journeys(found, max_routes, gap, mode):
+def _road_journeys(found, drawn, mode):
     """Per pair, of the routes `found` a road mode's assignment used (with each route's links' rows, `rows`), those
-    the map draws (`loads.picked`), the classes added: [links' rows, trips per hour, time at the final times,
-    None]; and per pair the number of routes the assignment used (the classes added)."""
-    found = found.assign(key=[rows.tobytes() for rows in found["rows"]])
-    used = found.groupby(["origin", "destination"])["key"].nunique()
+    the map draws (`drawn`: those rows of `found` that `loads.picked` takes), the classes added: [links' rows, trips
+    per hour, time at the final times, None]; and per pair the number of routes the assignment used (the classes
+    added)."""
+    used = found.assign(key=[rows.tobytes() for rows in found["rows"]]).groupby(["origin", "destination"])["key"].nunique()
     out, place = {}, {}
-    for origin, destination, key, rows, flow, time in picked(found, max_routes, gap)[["origin", "destination", "key", "rows", "flow", "time_min"]].itertuples(index=False):
+    for origin, destination, rows, flow, time in drawn[["origin", "destination", "rows", "flow", "time_min"]].itertuples(index=False):
         journeys = out.setdefault((origin, destination, mode), [])
-        at = place.setdefault((origin, destination, key), len(journeys))
+        at = place.setdefault((origin, destination, rows.tobytes()), len(journeys))
         if at == len(journeys):
             journeys.append([rows, 0.0, float(time), None])
         journeys[at][1] += float(flow)
@@ -392,18 +392,22 @@ def _road_journeys(found, max_routes, gap, mode):
 
 
 def _load_journeys(kept, held):
-    """`_road_journeys` of the pairs `held`, from a mode's routes kept in memory (`openmobinet.loads`)."""
+    """`_road_journeys` of the pairs `held`, from a mode's routes kept in memory (`openmobinet.loads`): those its
+    assignment picks (`Assigned.picked`)."""
     found = kept.found([o for o, _ in held], [d for _, d in held])
-    return _road_journeys(found.assign(rows=[kept.graph.link_rows[arcs] for arcs in found["arcs"]]), kept.max_routes, kept.gap, kept.mode)
+    found = found.assign(rows=[kept.graph.link_rows[arcs] for arcs in found["arcs"]])
+    return _road_journeys(found, kept.picked(found), kept.mode)
 
 
 def _table_journeys(routes, network, held, max_routes, gap):
-    """`_road_journeys` of the pairs `held`, from the `routes` table (a result opened from a folder)."""
+    """`_road_journeys` of the pairs `held`, from the `routes` table (a result opened from a folder, which keeps no
+    loads: `loads.picked` at the settings of its record)."""
     routes = routes[pd.MultiIndex.from_frame(routes[["origin", "destination"]]).isin(held) & routes["links"].notna()]
     link_row = pd.Series(np.arange(len(network._links)), index=network._links["link_id"].to_numpy())
     rows = [link_row.reindex([link for link in links.split(";") if link]).dropna().to_numpy(dtype=np.int64) for links in routes["links"]]
     mode = routes["mode"].iloc[0] if len(routes) else None
-    return _road_journeys(routes.assign(rows=rows, number=routes["route"]), max_routes, gap, mode)
+    found = routes.assign(rows=rows, number=routes["route"])
+    return _road_journeys(found, picked(found, max_routes, gap), mode)
 
 
 def _line_calls(transit):
@@ -640,9 +644,7 @@ def _assignments(result):
 
 def _transit_routes(result):
     """How the run assigned transit, from its record: `strategies`, `logit`, or None."""
-    settings = ((result.record or {}).get("settings") or {}) if result is not None else {}
-    of_transit = settings.get("transit") if isinstance(settings.get("transit"), dict) else settings
-    return of_transit.get("routes") if of_transit.get("routes") in ("strategies", "logit") else None
+    return transit_method(result.record if result is not None else None)
 
 
 def _page(network, transit, result, title, show, source, max_pairs):

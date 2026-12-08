@@ -24,7 +24,7 @@ openmobinet gives skims in two ways:
 
 - **A model's result** holds `result.skims`: by default the pairs with demand of each mode (`skim_pairs =
   "demand"`), or every pair of zones for every class (`skim_pairs = "all"`), at the costs at which its assignment
-  ended. `omn.run` gives them for every mode, and makes the cars' skims of every pair once, after its mode loop.
+  ended. `omn.run` gives them for every mode, each from its last assignment.
 - **`omn.skim(network, classes, mode, link_times=None, transit=None, **settings)`** gives the skims of any mode for every
   pair of zones (transit with its lines, `transit=`), at free-flow times or at the link times given (a Series of minutes by `link_id`, such as a result's
   congested car times); its logsums are those of the route-set search at those times, with the settings of
@@ -107,8 +107,10 @@ omn.plot.od_matrix(congested, value="time_min", class_id="car_and_bike")
 modes (those its demand rows name), $-\ln\sum_m \exp(-L_m)$, $L_m$ each mode's `logsum`, without the modes'
 alternative-specific constants (see [The choice of mode](mode-choice)). It measures, in cost units, how well the
 pair is served by all the modes the class may use together: the basis of a logsum measure of accessibility. A mode
-the skims do not hold for the pair (the class has no demand by it there) takes the logsum over the routes of the
-route-set search at the last costs. For the pair above, class `car_and_bike`: 0.417. It is made when first read.
+the skims do not hold for the pair (the class has no demand by it there) takes the logsum its skims would give: a
+road mode's over the routes of the route-set search at the costs at which its last assignment ended, transit's over
+the pair's `max_routes` cheapest transit routes. For the pair above, class `car_and_bike`: 0.417. It is made when
+first read; a run that assigned nothing (all its trips inside one zone) has none.
 
 ## What a skim leaves out
 

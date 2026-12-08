@@ -25,7 +25,7 @@ import pandas as pd
 
 from openmobinet import tables
 from openmobinet.network import DEGREES
-from openmobinet.skim import shown_minutes
+from openmobinet.skim import shown_minutes, transit_method
 
 # openmobisim's light theme ("paper"), as `#rrggbb`.
 SURFACE = "#fbfcfd"  # the figure's background
@@ -579,7 +579,7 @@ def _tree_rows(result, origin, destination, class_id):
         raise ValueError(f"plot: the run has no trips from zone {origin} to zone {destination}" + (f" of class {class_id}" if class_id is not None else ""))
     skims, keys = getattr(result, "skims", None), ["origin", "destination", "class_id", "mode"]
     if skims is not None and "time_min" in skims.columns:
-        shown = skims[keys].assign(time_min=shown_minutes(skims))
+        shown = skims[keys].assign(time_min=shown_minutes(skims, transit_method(result.record)))
         mine = mine.merge(shown.astype({key: str for key in keys}), on=keys, how="left")
     else:
         mine = mine.assign(time_min=np.nan)

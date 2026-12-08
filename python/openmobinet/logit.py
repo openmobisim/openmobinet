@@ -110,7 +110,8 @@ class RouteSet:
 
     def expected(self, probability, route_values):
         """The expected value of a route's value over the routes of each pair, each route weighted by its
-        probability; missing for a pair without a route."""
+        probability; missing for a pair without a route. (For the record's mean time of a trip of transit under the
+        logit, `transit_routes.expected_parts`.)"""
         summed = np.bincount(self.pair, weights=probability * route_values, minlength=self.n_pairs)
         return np.where(np.bincount(self.pair, minlength=self.n_pairs) > 0, summed, np.nan)
 
@@ -305,6 +306,6 @@ def routes(network, origin, destination, mode="car", k=6, classes=None, class_id
     arc_cost = coefficients[costs.TIME_COEFFICIENT[mode]] * times + other
     found = route_set(network, graph, arc_cost, pairs["origin_node"], pairs["destination_node"], k, threads, penalty=(link_penalty, path_size_penalty))
     route_cost = found.sum(np.where(np.isfinite(arc_cost), arc_cost, 0.0))
-    probability, logsum = found.probabilities(route_cost, float(nest_scale), coefficients[f"{mode}_ln_path_size"])
-    one = {"set": found, "pairs": pairs, "flow": np.full(found.n_routes, np.nan), "probability": probability, "logsum": logsum}
+    probability = found.probabilities(route_cost, float(nest_scale), coefficients[f"{mode}_ln_path_size"])[0]
+    one = {"set": found, "pairs": pairs, "flow": np.full(found.n_routes, np.nan), "probability": probability}
     return routes_table(network, Classes({class_id: classes[class_id]}), graph, {class_id: one}, times)

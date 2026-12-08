@@ -1,5 +1,6 @@
-"""The routes behind an assignment, found again after the run: for `Result.routes_between`, the choice of mode
-and the map.
+"""The routes behind an assignment, found again after the run, and the one place every route set of a mode is taken
+from (`RouteSource`): for the choice of mode, the logit loading of transit, the skims, the logsum over the modes,
+`Result.routes_between` and the map.
 
 Under shortest routes (all-or-nothing, DUE, system optimum) every trip of a pair and class takes the shortest
 route at some costs of the links. Without congestion that is one loading, at the final costs. At a user
@@ -14,12 +15,12 @@ weights of the loads that took it, and its flow is the pair's trips times its we
 result in memory only, as its network is: a result opened from a folder has none. An assignment by the logit
 keeps its route sets (`SetRoutes`), made at once or grown.
 
-Every route an assignment used stays, with its flow. Of a pair's routes (per class) the choice of mode prices, and
-the map draws, its `max_routes` routes of lowest cost at the final times (`picked`).
+Every route an assignment used stays, with its flow. Of a pair's routes (per class) the choice of mode prices, the
+skims take and the map draws its `max_routes` routes of lowest cost at the final times (`picked`).
 
-Transit has no routes under optimal strategies. The choice of mode costs it by the logsum of each pair's
-`max_routes` cheapest transit routes (`run.transit_costs`); `TransitChoice` finds those routes again, each with
-its logit probability.
+Transit has no routes under optimal strategies. Its route set is each pair's `max_routes` cheapest transit routes
+(`transit_routes.route_sets`), whichever way it is assigned; `TransitChoice` finds those of a run's choice of mode
+again, each with its logit probability and its flow.
 """
 
 from types import SimpleNamespace
@@ -42,16 +43,54 @@ def pairs_of(rows):
     ).reset_index()  # fmt: skip
 
 
+def demand_pairs(rows, class_ids):
+    """Each class's pairs of zones with demand rows `rows` (`pairs_of`: each pair once, in the order of its first
+    row, with its nodes and its trips), per class of `class_ids` that has a row, in that order."""
+    pairs = pairs_of(rows)
+    of_class = {class_id: (pairs["class_id"] == class_id).to_numpy() for class_id in class_ids}
+    return {class_id: pairs[mine].reset_index(drop=True) for class_id, mine in of_class.items() if mine.any()}
+
+
+def asked(pairs, origins, destinations):
+    """Whether each row of `pairs` (`origin`, `destination`) is one of the pairs (origins[i], destinations[i])."""
+    of_pairs = pd.MultiIndex.from_arrays([[str(o) for o in origins], [str(d) for d in destinations]])
+    return pd.MultiIndex.from_arrays([pairs["origin"].astype(str), pairs["destination"].astype(str)]).isin(of_pairs)
+
+
 def wanted(pairs, origins, destinations, class_id=None):
     """The rows of `pairs` of the pairs (origins[i], destinations[i]), and of the class `class_id` when given."""
-    asked = pd.MultiIndex.from_arrays([[str(o) for o in origins], [str(d) for d in destinations]])
-    keep = pd.MultiIndex.from_arrays([pairs["origin"].astype(str), pairs["destination"].astype(str)]).isin(asked)
+    keep = asked(pairs, origins, destinations)
     if class_id is not None:
         keep &= (pairs["class_id"] == str(class_id)).to_numpy()
     return pairs[keep].reset_index(drop=True)
 
 
-class Loads:
+class Assigned:
+    """What the routes of a road mode's assignment are found again from, as `Loads` and `SetRoutes` share it: the
+    mode's graph, each class's cost of every link of the mode at the final times (`final_costs`, in the order of
+    `graph.link_rows`; infinite on a link the class is barred from), those times (`times`) and the assignment's
+    settings `run`."""
+
+    def __init__(self, graph, final_costs, final_times, run):
+        self.graph, self.run = graph, run
+        self.final_costs = {c: np.asarray(cost, dtype=float)[graph.link_rows] for c, cost in final_costs.items()}
+        self.times = np.asarray(final_times, dtype=float)[graph.link_rows]
+
+    @property
+    def mode(self):
+        return self.graph.mode
+
+    @property
+    def max_routes(self):
+        return self.run["max_routes"]
+
+    def picked(self, found):
+        """Of the routes `found` (as `found` gives them), those the choice of mode prices, the skims take and the map
+        draws: `picked` at the assignment's `max_routes` and `gap`."""
+        return picked(found, self.run["max_routes"], self.run["gap"])
+
+
+class Loads(Assigned):
     """The loads a mode's assignment to shortest routes is made of, kept with its result in memory only.
 
     `felt[k]` holds the times (minutes, per link of the mode in the order of `graph.link_rows`) load k was made
@@ -60,25 +99,20 @@ class Loads:
     `kind` says what the loads make: `user equilibrium`, `system optimum` or `all-or-nothing` (one loading).
     """
 
-    def __init__(self, network, graph, rows, mix, final_costs, final_times, kind, max_routes=1, gap=0.0):
-        self.graph, self.kind, self.max_routes, self.gap = graph, kind, max_routes, gap
+    def __init__(self, network, graph, rows, mix, final_costs, final_times, kind, run):
+        super().__init__(graph, final_costs, final_times, run)
+        self.kind = kind
         self.felt, self.other, self.weights = mix.felt, mix.other, np.asarray(mix.weights, dtype=float)
-        self.final_costs = {c: np.asarray(cost, dtype=float)[graph.link_rows] for c, cost in final_costs.items()}
-        self.times = np.asarray(final_times, dtype=float)[graph.link_rows]
         self.lengths = network._links["length_m"].to_numpy(dtype=float)[graph.link_rows]
         self.pairs = pairs_of(rows)
 
     @classmethod
-    def one(cls, network, graph, rows, class_costs, final_times, max_routes=1, gap=0.0):
+    def one(cls, network, graph, rows, class_costs, final_times, run):
         """The single load of an assignment without congestion, made at the classes' costs `class_costs` (per
         link of the table; a missing cost is no link, as for the loading)."""
         other = {c: np.where(np.isnan(cost[graph.link_rows]), np.inf, cost[graph.link_rows]) for c, cost in class_costs.items()}
         single = SimpleNamespace(felt=[np.zeros(len(graph.link_rows))], other=other, weights=np.ones(1))
-        return cls(network, graph, rows, single, class_costs, final_times, "all-or-nothing", max_routes, gap)
-
-    @property
-    def mode(self):
-        return self.graph.mode
+        return cls(network, graph, rows, single, class_costs, final_times, "all-or-nothing", run)
 
     def routes(self, origins, destinations, class_id=None):
         """The distinct routes of the pairs (origins[i], destinations[i]) for each class with trips between them
@@ -166,35 +200,28 @@ class Loads:
         return np.array(found_pair, dtype=int), found_arcs, np.bincount(numbers, weights=weights, minlength=len(found_pair))
 
 
-class SetRoutes:
+class SetRoutes(Assigned):
     """The routes of a mode's assignment by the logit, its route sets (made at once or grown), kept with its result
     in memory only, as `Loads` keeps those of the other assignments. `chosen` holds per class its route set, its
-    pairs and its route flows; `final_costs` each class's cost of every link at the final times `final_times`;
-    `max_routes` and `gap` the assignment's, for `picked`."""
+    pairs and its route flows."""
 
     kind = "logit"
 
-    def __init__(self, network, graph, chosen, final_costs, final_times, max_routes, gap):
-        self.graph, self.chosen, self.max_routes, self.gap = graph, chosen, max_routes, gap
-        self.final_costs = {c: np.asarray(cost, dtype=float)[graph.link_rows] for c, cost in final_costs.items()}
-        self.times = np.asarray(final_times, dtype=float)[graph.link_rows]
-
-    @property
-    def mode(self):
-        return self.graph.mode
+    def __init__(self, network, graph, chosen, final_costs, final_times, run):
+        super().__init__(graph, final_costs, final_times, run)
+        self.chosen = chosen
 
     def found(self, origins, destinations, class_id=None):
         """Every route of the pairs (origins[i], destinations[i]) for each class with trips between them (or the
         class `class_id` alone), as `Loads.found` gives them: `origin`, `destination`, `class_id`, `mode`, `number`
         (its place in the set: a set made at once is cheapest first at free-flow cost, a set grown in the order it
         was found), `arcs`, `length_m`, `time_min` and `cost` (the class's cost at the final times) and `flow`."""
-        asked = pd.MultiIndex.from_arrays([[str(o) for o in origins], [str(d) for d in destinations]])
         parts = []
         for c, one in self.chosen.items():
             routes, pairs = one["set"], one["pairs"]
             if (class_id is not None and c != str(class_id)) or routes.n_routes == 0:
                 continue
-            taken = np.flatnonzero(pd.MultiIndex.from_arrays([pairs["origin"].astype(str), pairs["destination"].astype(str)]).isin(asked)[routes.pair])
+            taken = np.flatnonzero(asked(pairs, origins, destinations)[routes.pair])
             of_pair = routes.pair[taken]
             parts.append(pd.DataFrame({
                 "origin": pairs["origin"].to_numpy()[of_pair], "destination": pairs["destination"].to_numpy()[of_pair], "class_id": c, "mode": self.mode,
@@ -203,53 +230,6 @@ class SetRoutes:
             }))  # fmt: skip
         columns = ["origin", "destination", "class_id", "mode", "number", "arcs", "length_m", "time_min", "cost", "flow"]
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
-
-
-def used_routes(loads, mode, origins, destinations, run):
-    """The routes the assignment `loads` of `mode` used for the pairs (origins[i], destinations[i]), every class with
-    trips between them at once, that `picked` takes: each pair's `max_routes` of lowest cost at the final times
-    (walkers: their one shortest path). Found once per call, for `route_sets` to share among the classes."""
-    if loads is None or len(origins) == 0:
-        return None
-    found = picked(loads.found([str(z) for z in origins], [str(z) for z in destinations]), 1 if mode == "walk" else run["max_routes"], run["gap"])
-    return found.sort_values(["origin", "destination", "class_id", "number"], kind="stable")  # each set in its own order
-
-
-def route_sets(network, classes, class_id, mode, time_min, origins, destinations, run, used=None, store=None):
-    """The route set of each pair (origins[i], destinations[i]) of one class: the one place every logsum and skim of
-    a road mode takes its routes from. Where the mode's assignment used routes of the pair and class (`used`, from
-    `used_routes`), those; else the routes of the
-    search of `route_set = "fixed"` at the class's costs at those times (`logit.searched_routes`: `max_routes` routes
-    that differ by `link_penalty` and `path_size_penalty`); a zone to itself has none. Walkers take their shortest
-    path alone: one route. Returns a `RouteSet` over the pairs and each route's cost at those times (without the
-    ASC). Routes searched at times other than the free-flow times are kept in `store` (a dict classes share)."""
-    graph = mode_graph(network, mode)
-    k = 1 if mode == "walk" else run["max_routes"]
-    cost = costs.class_cost(network, classes, class_id, mode, time_min)[graph.link_rows]
-    origins, destinations = [str(zone) for zone in origins], [str(zone) for zone in destinations]
-    of_pair = {}
-    if used is not None:
-        mine = used[used["class_id"] == class_id]
-        for origin, destination, arcs in zip(mine["origin"], mine["destination"], mine["arcs"]):
-            of_pair.setdefault((origin, destination), []).append(arcs)
-    missing = list(dict.fromkeys(pair for pair in zip(origins, destinations) if pair not in of_pair and pair[0] != pair[1]))
-    if missing:
-        at_free_flow = np.array_equal(time_min, costs.free_flow_min(network, mode), equal_nan=True)
-        searched = logit.searched_routes(
-            network, graph, cost, [graph.zone_node[o] for o, _ in missing], [graph.zone_node[d] for _, d in missing], k, run["threads"],
-            store=None if at_free_flow else ({} if store is None else store), penalty=(run["link_penalty"], run["path_size_penalty"]),
-        )  # fmt: skip
-        of_pair.update(zip(missing, searched))
-    lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
-    routes = logit.RouteSet(len(graph.link_rows), [of_pair.get(pair, []) for pair in zip(origins, destinations)], lengths)
-    return routes, routes.sum(np.where(np.isfinite(cost), cost, 0.0))
-
-
-def logsums(classes, class_id, mode, routes, route_cost, run):
-    """Each pair's logsum over its routes (`route_sets`), -nest_scale ln sum exp(-c_r / nest_scale - b ln PS_r), b the
-    class's `<mode>_ln_path_size` (`RouteSet.probabilities`); infinite for a pair without a route. The logsum the
-    choice of mode takes and the skims give, without the ASC."""
-    return routes.probabilities(route_cost, run["nest_scale"], classes[class_id]["coefficients"][f"{mode}_ln_path_size"])[1]
 
 
 def picked(found, max_routes, gap=0.0):
@@ -264,6 +244,148 @@ def picked(found, max_routes, gap=0.0):
     ranked = found.assign(ranked=found["cost"].where(found["cost"] - least > gap * least, least))
     order = ranked.sort_values([*pair, "ranked", "flow", "number"], ascending=[True, True, True, True, False, True], kind="stable")
     return order[order.groupby(pair, sort=False).cumcount().to_numpy() < max_routes].drop(columns="ranked")
+
+
+class RouteSource:
+    """The one place every route set of a mode is taken from: by the choice of mode, the logit loading of transit,
+    the skims and the logsum over the modes. Each method below is the one piece that makes its quantity.
+
+    A road mode's source is made from its assignment's loads (`of_loads`: each class's link costs at the final
+    times, `Assigned.final_costs`, and the assignment's settings), or without an assignment from the link times
+    `time_min` (minutes, in the links table's order; `omn.skim`, a mode a run did not assign). Transit's from its
+    lines `transit`. The settings `run` give `max_routes`, `nest_scale` and `threads`; a road mode's also `gap`,
+    `link_penalty` and `path_size_penalty`, transit's `wait_factor`.
+
+    A pair's route set (`sets`), per class: of a road mode, the routes its assignment used (`Assigned.picked`: its
+    `max_routes` of lowest cost at the final times, in the order found); for a pair without them, when a search is
+    asked, the routes of the search of a fixed route set at the class's costs at those times
+    (`logit.searched_routes`: `max_routes` routes that differ by `link_penalty` and `path_size_penalty`). A walker's
+    `max_routes` is 1 (`assign.settings_of`): its shortest path. Of transit, the pair's `max_routes` cheapest
+    transit routes (`transit_routes.route_sets`). A zone to itself has none.
+    """
+
+    def __init__(self, network, classes, mode, run, loads=None, time_min=None, transit=None):
+        self.network, self.classes, self.mode, self.run, self.loads, self.transit = network, classes, mode, run, loads, transit
+        if mode == "transit":
+            return
+        self.graph = mode_graph(network, mode)
+        free_flow = costs.free_flow_min(network, mode)
+        self._time_min = free_flow if time_min is None else np.asarray(time_min, dtype=float)
+        self.times = self._time_min[self.graph.link_rows] if loads is None else loads.times
+        self._link_costs = {} if loads is None else dict(loads.final_costs)
+        self._lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[self.graph.link_rows])
+        # Routes searched at the free-flow times are kept with the network (`logit.searched_routes`); at other times
+        # with this source, for its classes and calls to share.
+        self._store = None if np.array_equal(self.times, free_flow[self.graph.link_rows], equal_nan=True) else {}
+
+    @classmethod
+    def of_loads(cls, network, classes, loads):
+        """The source of the road mode an assignment's `loads` (`Loads`, `SetRoutes`) are of."""
+        return cls(network, classes, loads.mode, loads.run, loads=loads)
+
+    @property
+    def value_names(self):
+        """The names of the values every class's skims sum along a route (`values`), whatever its classes."""
+        return ("time_min", "length_m", *(transit_routes.ROUTE_PARTS if self.mode == "transit" else ()))
+
+    def link_costs(self, class_id):
+        """A road mode's cost of every link for the class at the source's times, in the order of `graph.link_rows`
+        (infinite on a link the class is barred from): the assignment's `final_costs`, or `costs.class_cost`."""
+        if class_id not in self._link_costs:
+            self._link_costs[class_id] = costs.class_cost(self.network, self.classes, class_id, self.mode, self._time_min)[self.graph.link_rows]
+        return self._link_costs[class_id]
+
+    def used(self, origins, destinations):
+        """The routes the source's assignment used for the pairs (origins[i], destinations[i]), every class with
+        trips between them at once: of each pair and class those `Assigned.picked` takes, each set in the order its
+        routes were found (`number`). None without an assignment."""
+        if self.loads is None or len(origins) == 0:
+            return None
+        found = self.loads.picked(self.loads.found([str(z) for z in origins], [str(z) for z in destinations]))
+        return found.sort_values(["origin", "destination", "class_id", "number"], kind="stable")
+
+    def sets(self, pairs_by_class, search=True):
+        """Each class's route sets of its pairs (`pairs_by_class`: per class id a table of `origin` and
+        `destination`), with their costs, probabilities and logsums. A road mode's used routes are found once for
+        all the classes; a pair without them is searched when `search` is true, else has no route.
+
+        Returns per class id with pairs, in the order given, a namespace: `pairs` (the table given), `routes` (a
+        `RouteSet` over those pairs, in their order), `cost` (each route's cost at the source's times, without the
+        ASC), `probability` (each route's within its pair) and `logsum` (each pair's, infinite without a route), by
+        `RouteSet.probabilities`: P_r proportional to exp(-c_r / nest_scale - b ln PS_r), the logsum
+        -nest_scale ln sum exp(-c_r / nest_scale - b ln PS_r), b the class's `<mode>_ln_path_size`; and `graph`
+        (transit: the class's graph of stops, `transit_routes.stop_graph_of`; None for a road mode)."""
+        pairs_by_class = {class_id: pairs for class_id, pairs in pairs_by_class.items() if len(pairs) > 0}
+        found = self._transit_sets(pairs_by_class) if self.mode == "transit" else self._road_sets(pairs_by_class, search)
+        out = {}
+        for class_id, (graph, routes, cost) in found.items():
+            b = self.classes[class_id]["coefficients"][f"{self.mode}_ln_path_size"]
+            probability, logsum = routes.probabilities(cost, self.run["nest_scale"], b)
+            out[class_id] = SimpleNamespace(pairs=pairs_by_class[class_id], routes=routes, cost=cost, probability=probability, logsum=logsum, graph=graph)
+        return out
+
+    def of_rows(self, rows, search=False):
+        """The route sets of the pairs of the demand rows `rows` (`sets` of their `demand_pairs`; without a search by
+        default: a pair with trips has the routes its assignment used) and each row's logsum over its pair's set,
+        without the ASC (infinite for a row without a route)."""
+        found = self.sets(demand_pairs(rows, self.classes.ids), search)
+        logsum = np.full(len(rows), np.inf)
+        for class_id, one in found.items():
+            mine = (rows["class_id"] == class_id).to_numpy()
+            at = pd.MultiIndex.from_frame(one.pairs[["origin", "destination"]]).get_indexer(pd.MultiIndex.from_frame(rows.loc[mine, ["origin", "destination"]]))
+            logsum[mine] = one.logsum[at]
+        return found, logsum
+
+    def values(self, class_id, one):
+        """The values a skim sums along a pair's cheapest route, per route of `one` (the class's sets, `sets`), by
+        name in the skims' order. A road mode's: `time_min` (at the source's times), `length_m`, and each link
+        column of the class's cost beside time (`costs.attribute_columns`; `link_<column>` where the name is
+        taken). Transit's: `time_min` (the minutes walked, waited and ridden), `length_m` (none) and the parts of
+        a journey (`transit_routes.ROUTE_PARTS`, by `StopGraph.route_parts_of`)."""
+        routes = one.routes
+        if self.mode == "transit":
+            parts = np.column_stack([routes.sum(part) for part in one.graph.route_parts_of(self.run["wait_factor"])])
+            minutes = [i for i, name in enumerate(transit_routes.ROUTE_PARTS) if name.endswith("_min")]
+            return {"time_min": parts[:, minutes].sum(axis=1), "length_m": np.full(routes.n_routes, np.nan), **dict(zip(transit_routes.ROUTE_PARTS, parts.T))}
+        values = {"time_min": routes.sum(np.nan_to_num(self.times, nan=0.0)), "length_m": routes.length_m}
+        links, taken = self.network._links.iloc[self.graph.link_rows], ("origin", "destination", "class_id", "mode", "cost", "logsum", *values)
+        for column in costs.attribute_columns(self.network, self.classes, class_id, self.mode):
+            values[costs.skim_column(column, taken)] = routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0))
+        return values
+
+    def _road_sets(self, pairs_by_class, search):
+        """`sets` of a road mode: per class its graph (None), its `RouteSet` and each route's cost."""
+        every = pd.concat([pairs[["origin", "destination"]] for pairs in pairs_by_class.values()]).drop_duplicates() if pairs_by_class else None
+        used = None if every is None else self.used(every["origin"].tolist(), every["destination"].tolist())
+        zone_node, out = self.graph.zone_node, {}
+        for class_id, pairs in pairs_by_class.items():
+            origins, destinations = ([str(zone) for zone in pairs[end].to_numpy(dtype=object)] for end in ("origin", "destination"))
+            ends = list(zip(origins, destinations))
+            of_pair = {}
+            if used is not None:
+                mine = used[(used["class_id"] == class_id).to_numpy()]
+                for origin, destination, arcs in zip(mine["origin"].tolist(), mine["destination"].tolist(), mine["arcs"].tolist()):
+                    of_pair.setdefault((origin, destination), []).append(arcs)
+            missing = list(dict.fromkeys(pair for pair in ends if pair not in of_pair and pair[0] != pair[1])) if search else []
+            cost = self.link_costs(class_id)
+            if missing:
+                penalty = (self.run["link_penalty"], self.run["path_size_penalty"])
+                nodes = ([zone_node[o] for o, _ in missing], [zone_node[d] for _, d in missing])
+                searched = logit.searched_routes(self.network, self.graph, cost, *nodes, self.run["max_routes"], self.run["threads"], store=self._store, penalty=penalty)
+                of_pair.update(zip(missing, searched))
+            routes = logit.RouteSet(len(self.graph.link_rows), [of_pair.get(pair, []) for pair in ends], self._lengths)
+            out[class_id] = (None, routes, routes.sum(np.where(np.isfinite(cost), cost, 0.0)))
+        return out
+
+    def _transit_sets(self, pairs_by_class):
+        """`sets` of transit: per class its graph of stops, its `RouteSet` and each route's cost."""
+        zone_node, out = mode_graph(self.network, "walk").zone_node, {}
+        for class_id, pairs in pairs_by_class.items():
+            origin, destination = pairs["origin"].to_numpy(dtype=object), pairs["destination"].to_numpy(dtype=object)
+            out[class_id] = transit_routes.route_sets(
+                self.network, self.transit, self.classes, class_id, [zone_node[z] for z in origin], [zone_node[z] for z in destination], self.run, joined=origin != destination
+            )  # fmt: skip
+        return out
 
 
 class TransitChoice:
@@ -282,7 +404,7 @@ class TransitChoice:
         `destination`, `class_id`, `rides` (a tuple of (line, sequence boarded, sequence left) per ride),
         `time_min` (walks, waits of `wait_factor` times the headway, and rides), `cost`, `probability`, `flow`."""
         rows = wanted(self.rows, origins, destinations)
-        _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, {**self.run, "routes": "logit"})
+        _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, self.run)
         parts = []
         for class_id, one in found.items():
             graph, routes, pairs = one["graph"], one["set"], one["pairs"]  # its walks avoid the class's barred links
