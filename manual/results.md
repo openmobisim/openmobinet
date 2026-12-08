@@ -38,7 +38,7 @@ of the link at the final times, in its cost units).
 | Column | Unit | Meaning |
 |---|---|---|
 | `origin`, `destination`, `class_id`, `mode` | text | The pair, the class and the mode. |
-| `cost` | cost units | Car, bike, walk: the cost of the least-cost path at the final times, whatever the assignment. Transit: the cost of its cheapest transit route, each line with its own wait, whichever way transit is assigned (the optimal strategy's expected cost is `strategy_cost`). |
+| `cost` | cost units | Car, bike, walk: the cost of the cheapest of the pair's routes at the final times (those the assignment used; for a pair without demand, those of the route-set search). Transit: the cost of its cheapest transit route, each line with its own wait, whichever way transit is assigned (the optimal strategy's expected cost is `strategy_cost`). |
 | `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs; walking: its cost; transit: over its cheapest transit routes (see [Skims](skims)). |
 | `time_min` | min | Along the least-cost path; transit: the minutes ridden, waited and walked. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
@@ -133,11 +133,6 @@ print(opened)
 ```
 Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes (24357 rows), skims (18680 rows), modes (18680 rows), lines (102 rows), mode_logsums (6122 rows))
 ```
-
-A folder saved by openmobinet 0.1.0 opens too. Its costs held each mode's alternative-specific constant, which no
-cost holds now: on opening, the class's `is_<mode>` (from the record) is taken out of the `cost` of `skims` and
-`routes`, and the `modes` table's `cost` is split into `logsum` and `asc`, with one warning,
-`result_of_version_0_1`.
 
 A result keeps three things in memory only, so that a result opened from a folder has none of them: the `network`
 and the `transit` lines it ran on (the map of an opened result needs them: `opened.map("map.html", network,

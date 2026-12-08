@@ -681,8 +681,8 @@ def assign(network, demand, classes=None, mode="car", **settings):
     its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
     of the route flows; the step; the objective), and the record.
 
-    After a system optimum the `skims` still hold each pair's least cost at the real times, which is not what its
-    travellers pay: they are spread so that the total is least. Their mean time is in the record.
+    A system optimum is not meant for skims: its `skims` give, for consistency, each pair's cheapest route among those
+    it used, at the real times. Its travellers' mean time is in the record.
     """
     started = time.perf_counter()
     classes = Classes() if classes is None else classes

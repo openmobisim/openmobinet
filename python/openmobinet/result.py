@@ -3,18 +3,13 @@
 import tomllib
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-from openmobinet import tables as checks
 from openmobinet.cases import to_toml
 
 #: The tables a result can hold; a model fills those it makes.
 TABLES = ("links", "link_classes", "iterations", "routes", "skims", "modes", "lines", "mode_logsums")
 RECORD_FILE = "run_record.toml"
-#: The form of a saved result, written into its record: 2 since no cost holds the mode's alternative-specific
-#: constant (ASC). A folder whose record has none was saved by openmobinet 0.1.0, whose costs held it.
-FORMAT = 2
 #: What `Result.summary` shows of each mode: the record's name, then the quantity, its unit and a factor (or None).
 SUMMARY_OF_MODE = {
     "trips_assigned_per_h": ("trips", "trips/h", None),
@@ -175,50 +170,17 @@ class Result:
                 table.to_parquet(path, index=False)
             else:
                 path.unlink(missing_ok=True)
-        (folder / RECORD_FILE).write_text(to_toml({**self.record, "format": FORMAT}), encoding="utf-8")
+        (folder / RECORD_FILE).write_text(to_toml(self.record), encoding="utf-8")
 
     @classmethod
     def open(cls, folder):
-        """The result saved in `folder`. A result saved by openmobinet 0.1.0, whose costs held the mode's ASC, is
-        read as this version gives it (`without_asc`), with a warning."""
+        """The result saved in `folder`."""
         folder = Path(folder)
         with open(folder / RECORD_FILE, "rb") as file:
             record = tomllib.load(file)
         tables = {name: pd.read_parquet(folder / f"{name}.parquet") for name in TABLES if (folder / f"{name}.parquet").exists()}
-        if record.pop("format", None) is None:  # the form of the files, not part of the run's record
-            tables = without_asc(record, tables)
-            about = "result folder(s) saved by openmobinet 0.1.0, whose costs held the mode's ASC: it is taken out on reading"
-            checks.warn({}, "result_of_version_0_1", [str(folder)], about)
         return cls(record, **tables)
 
 
 for _name in TABLES:
     setattr(Result, _name, _Table(_name))
-
-
-def without_asc(record, tables):
-    """The tables of a result saved by openmobinet 0.1.0, as this version gives them: the class's ASC of the mode
-    (`is_<mode>`, from the record's classes) taken out of the `cost` of `skims` and `routes`, and the `modes`
-    table's `cost` split into `logsum` (without the ASC) and `asc`."""
-    classes = record.get("classes", {})
-
-    def asc_of(table):
-        return np.array(
-            [classes.get(str(c), {}).get("coefficients", {}).get(f"is_{m}", 0.0) for c, m in zip(table["class_id"], table["mode"])], dtype=float
-        )
-
-    tables = dict(tables)
-    for name in ("skims", "routes"):
-        table = tables.get(name)
-        if table is not None and {"cost", "class_id", "mode"} <= set(table.columns):
-            tables[name] = table.assign(cost=table["cost"].to_numpy(dtype=float) - asc_of(table))
-    modes = tables.get("modes")
-    if modes is not None and "cost" in modes.columns and "logsum" not in modes.columns:
-        asc = asc_of(modes)
-        at = modes.columns.get_loc("cost")
-        logsum = modes["cost"].to_numpy(dtype=float) - asc
-        modes = modes.drop(columns="cost")
-        modes.insert(at, "logsum", logsum)
-        modes.insert(at + 1, "asc", asc)
-        tables["modes"] = modes
-    return tables
