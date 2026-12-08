@@ -87,7 +87,7 @@ mode's cost in the choice of mode, its constant included), `share` (of the row's
 | `iteration` | number | Its number (0 for a model of one loading). |
 | `gap` | none | The relative gap (DUE, system optimum), the residual of the route flows (SUE), or the mode gap (mode loop); missing for one loading. |
 | `step` | none | The step taken; missing at the iteration that stops. |
-| `objective` | vehicle minutes per hour | Under the DUE, Beckmann's objective when every class counts as one car; under the system optimum, the total time. |
+| `objective` | vehicle minutes per hour | Under the DUE, Beckmann's objective; under the system optimum, the total time; both only when every class counts as one car (missing otherwise). |
 | `seconds` | s | The time since the model started. |
 | `car_gap` | none | The mode loop only: the car's gap at the end of the iteration. |
 

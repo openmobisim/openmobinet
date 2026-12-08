@@ -22,6 +22,11 @@ MIT Press, Cambridge, Massachusetts. The logit model, its random terms and alter
 [doi:10.1061/(ASCE)0733-947X(2004)130:1(49)](https://doi.org/10.1061/(ASCE)0733-947X(2004)130:1(49)). The relative
 gap, and how small it should be.
 
+(boyce-xie-2013)=
+**Boyce, D., and Xie, J. (2013).** Assigning user class link flows uniquely. *Transportation Research Part A*,
+53, 22–35. [doi:10.1016/j.tra.2013.06.002](https://doi.org/10.1016/j.tra.2013.06.002). A multi-class equilibrium
+fixes the total link flows, not each class's.
+
 (braess-1968)=
 **Braess, D. (1968).** Über ein Paradoxon aus der Verkehrsplanung. *Unternehmensforschung*, 12, 258–268.
 [doi:10.1007/BF01918335](https://doi.org/10.1007/BF01918335). In English: Braess, D., Nagurney, A., and
@@ -31,6 +36,16 @@ Wakolbinger, T. (2005). On a paradox of traffic planning. *Transportation Scienc
 (bpr-1964)=
 **Bureau of Public Roads (1964).** *Traffic Assignment Manual.* U.S. Department of Commerce, Urban Planning
 Division, Washington, D.C. The delay function of a link.
+
+(dafermos-1972)=
+**Dafermos, S. C. (1972).** The traffic assignment problem for multiclass-user transportation networks.
+*Transportation Science*, 6(1), 73–87. [doi:10.1287/trsc.6.1.73](https://doi.org/10.1287/trsc.6.1.73). Classes
+with their own link costs; an equivalent objective when the costs are symmetric.
+
+(dafermos-1980)=
+**Dafermos, S. (1980).** Traffic equilibrium and variational inequalities. *Transportation Science*, 14(1), 42–54.
+[doi:10.1287/trsc.14.1.42](https://doi.org/10.1287/trsc.14.1.42). The equilibrium of asymmetric link costs as a
+variational inequality.
 
 (daganzo-sheffi-1977)=
 **Daganzo, C. F., and Sheffi, Y. (1977).** On stochastic models of traffic assignment. *Transportation Science*,
@@ -56,6 +71,13 @@ far travellers walk to a stop.
 **Fisk, C. (1980).** Some developments in equilibrium traffic assignment. *Transportation Research Part B*, 14(3),
 243–255. [doi:10.1016/0191-2615(80)90004-1](https://doi.org/10.1016/0191-2615(80)90004-1). The objective whose
 minimum is the logit stochastic user equilibrium.
+
+(florian-morosan-2014)=
+**Florian, M., and Morosan, C. D. (2014).** On uniqueness and proportionality in multi-class equilibrium
+assignment. *Transportation Research Part B*, 70, 173–185.
+[doi:10.1016/j.trb.2014.06.011](https://doi.org/10.1016/j.trb.2014.06.011); working paper
+[CIRRELT-2014-08](https://cirrelt.ca/documentstravail/cirrelt-2014-08.pdf). Each class's link flows are not fixed by
+the equilibrium; Frank-Wolfe and its biconjugate form come close to the proportional (unique) ones.
 
 (frank-wolfe-1956)=
 **Frank, M., and Wolfe, P. (1956).** An algorithm for quadratic programming. *Naval Research Logistics Quarterly*,

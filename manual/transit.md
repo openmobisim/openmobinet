@@ -41,17 +41,45 @@ frequencies, and each line takes a share of the boardings in proportion to its f
 one of least expected cost is found for every destination, and the trips follow it: their flows on the lines are
 its expected flows. The skim's `cost` is the strategy's expected cost, its constant included.
 
-The example network of the paper shows it. Four lines join four stops: line 1 from O to D in 25 minutes; line 2
-from O by X to Y (7 and 6 minutes); line 3 from X by Y to D (4 and 4 minutes); line 4 from Y to D (10 minutes),
-coming every 12, 12, 30 and 6 minutes. From O to D the optimal strategy boards the first of lines 1 and 2 to come
-(together every 6 minutes, so a wait of 3 minutes, half the travellers on each); on line 2 it stays on board at X,
-since waiting there for line 3 (15 minutes on average) costs more than riding on; at Y it boards the first of lines
-3 and 4 (together every 5 minutes: a wait of 2.5 minutes, one sixth on line 3 and five sixths on line 4). Its
-expected time is $3 + \tfrac12\,25 + \tfrac12\,(13 + 2.5 + \tfrac16\,4 + \tfrac56\,10) = 27.75$ minutes, the
-paper's and openmobinet's (a validation test checks it, with the volumes):
+The example network of the paper shows how. Four lines join four stops: line 1 from O to D in 25 minutes; line 2
+from O by X to Y (7 and 6 minutes); line 3 from X by Y to D (4 and 4 minutes); line 4 from Y to D (10 minutes);
+they come every 12, 12, 30 and 6 minutes.
 
-```{image} _static/figures/transit_strategy.png
-:alt: The example network of Spiess and Florian (1989): four lines between the stops O, X, Y and D, each drawn as wide as its volume per traveller in the optimal strategy from O to D.
+```{image} _static/figures/transit_strategy_network.png
+:alt: The four lines of the example network of Spiess and Florian (1989) as rows over the stops O, X, Y and D, each ride with its minutes and each line with its headway.
+```
+
+**The graph of the strategies.** Each stop is a node where a traveller waits for the lines that leave it; a
+traveller riding on a line past a stop is a node of its own (on line 2 at X, on line 3 at Y), from which they stay
+on board, without a wait, or alight. An arc that boards a line carries that line's headway; the wait at a stop is
+found from the headways of its attractive lines together (step 1).
+
+```{image} _static/figures/transit_strategy_graph.png
+:alt: The graph of the strategies of the example: the stops O, X, Y and D, a node on line 2 at X and one on line 3 at Y, and the arcs of the four lines, each with its minutes ridden and the headway of the line it boards.
+```
+
+**Step 1, backward from D.** Each node gets its expected time to D, nodes nearer D first. At a stop, the lines are taken
+in increasing order of their ride plus the expected time from where they lead; a line is attractive when that sum
+is less than the stop's expected time with the lines already attractive, and the stop's expected time is then the
+combined wait, `wait_factor` over the sum of the attractive lines' frequencies, plus the mean, weighted by their
+frequencies, of each attractive line's ride plus the expected time from where it leads. At Y, lines 3 and 4
+together come every 5 minutes: a wait of 2.5 minutes, then rides of 4 and 10 minutes taken by one sixth and five
+sixths of the travellers, 11.5 minutes. On line 2 at X, staying on board (6 + 11.5 = 17.5 minutes) costs less than
+alighting to wait at X (19.07 minutes), so alighting is not in the strategy (grey, dashed). At O, lines 1 (25
+minutes) and 2 (7 + 17.5 minutes) together come every 6 minutes: $3 + \tfrac12\,25 + \tfrac12\,24.5 = 27.75$
+minutes.
+
+```{image} _static/figures/transit_strategy_backward.png
+:alt: Step 1 of the optimal strategy: each arc with its minutes ridden plus the expected minutes from where it leads, each node with its expected minutes to D (27.75 from O, 19.07 from X, 17.5 on line 2 at X, 11.5 from Y, 4 on line 3 at Y), the two arcs that alight drawn grey and dashed.
+```
+
+**Step 2, forward from O.** The trips leave O and, at each stop, split among its attractive lines in proportion to
+their frequencies: half on line 1 and half on line 2; on line 2 all stay on board at X; at Y, one sixth of them
+board line 3 and five sixths line 4. The volumes on the lines are those of the result's `lines` table. The
+expected time, 27.75 minutes, and the volumes are the paper's and openmobinet's (a validation test checks them).
+
+```{image} _static/figures/transit_strategy_forward.png
+:alt: Step 2 of the optimal strategy: on the graph, each arc's share of the trips from O to D (1/2 on line 1, 1/2 on line 2 to Y, 1/12 on line 3 and 5/12 on line 4 from Y); beside it, the lines with each segment as wide as its volume per traveller.
 ```
 
 **Settings.** `routes="strategies"`, `wait_factor` (0.5), `threads`.

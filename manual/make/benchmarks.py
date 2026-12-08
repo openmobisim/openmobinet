@@ -48,6 +48,9 @@ UNITS = {
     "Chicago-Sketch": {"time_unit": "min", "length_unit": "mi"},
     "chicago-regional": {"time_unit": "min", "length_unit": "mi"},
 }
+#: What the table of the cases says of a unit beyond the one read, where the case's README says more: Sioux Falls'
+#: times are in 0.01 h in the original network but usually read as minutes, and its lengths equal its times.
+UNIT_NOTES = {"SiouxFalls": {"time_unit": "min (0.01 h originally)", "length_unit": "mi as read (equal to the times)"}}
 #: The weights of a case's generalised cost, from its folder's README ("Generalized Cost Weights"): minutes per
 #: unit of the file's toll column (cents) and minutes per mile. No file at `COMMIT` gives them in its header.
 WEIGHTS = {"Chicago-Sketch": (0.02, 0.04), "chicago-regional": (0.1, 0.25)}
@@ -64,6 +67,8 @@ SETTINGS = {"routes": "shortest", "gap": 0.0, "max_iterations": 2000, "max_secon
 GAPS = (1e-2, 1e-3, 1e-4, 1e-5, 1e-6)
 #: The relative gaps the figures mark: the default `gap` of `omn.assign`, and the page's own level.
 MARKED = (1e-4, 1e-6)
+#: Below this relative gap a run is at the rounding of its numbers: the figures shade it where a run gets there.
+ROUNDING = 1e-12
 #: The machine the stored outputs were run on (change it when running the page elsewhere), and its threads.
 MACHINE = "the laptop of Getting started (an Apple M2 Pro)"
 THREADS = os.cpu_count()
@@ -193,7 +198,7 @@ def networks_table(cache=None):
     rows = []
     for network, files in NETWORKS.items():
         paths = fetch(network, cache)
-        units = UNITS.get(network, {"time_unit": "min (not given)", "length_unit": "mi (not given)"})
+        units = UNIT_NOTES.get(network) or UNITS.get(network, {"time_unit": "min (not given)", "length_unit": "mi (not given)"})
         toll, distance = WEIGHTS.get(network, (0.0, 0.0))
         rows.append(
             {
@@ -464,20 +469,29 @@ def _say(text):
         print(text)
 
 
-def convergence_figure(found):
+def convergence_figure(found, points=False):
     """The relative gap by iteration of the three runs, drawn by `omn.plot.convergence`, one line per method; a
     grey horizontal line at each gap of `MARKED` (dashed 1e-4, dotted 1e-6), and a vertical line of the same kind,
-    in the method's colour, at the first iteration each method reached it."""
+    in the method's colour, at the first iteration each method reached it; the gaps below `ROUNDING` shaded where a
+    run gets there. With `points`, each iteration is a point of its own, not joined to the next, over a logarithmic
+    axis of iterations: for a run whose gap swings from one iteration to the next."""
     import matplotlib.pyplot as plt
 
     table = pd.concat([iterations.assign(model=method) for method, iterations in found["iterations"].items()])
     from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
 
     ax = omn.plot.convergence(omn.Result({}, iterations=table))
     methods = list(ax.get_lines())
-    for line in methods:  # thousands of iterations: a plain line, without a marker at each
-        line.set_marker("")
-        line.set_linewidth(1.4)
+    for line in methods:  # thousands of iterations: a plain line, without a marker at each; or a point each
+        if points:
+            line.set_linestyle("")
+            line.set_marker("o")
+            line.set_markersize(2.4)
+            line.set_markeredgewidth(0)
+        else:
+            line.set_marker("")
+            line.set_linewidth(1.4)
     colors = {line.get_label(): line.get_color() for line in methods}
     for level, style in zip(MARKED, ("--", ":")):
         ax.axhline(level, color="0.45", linestyle=style, linewidth=1.0)
@@ -486,17 +500,27 @@ def convergence_figure(found):
             if len(reached):
                 ax.axvline(reached["iteration"].iloc[0], color=colors[method], linestyle=style, linewidth=1.0)
     marks = [Line2D([], [], color="0.45", linestyle=style, linewidth=1.0, label=f"gap {level:.6f}".rstrip("0") + ", and where first reached") for level, style in zip(MARKED, ("--", ":"))]
-    ax.legend(handles=[*methods, *marks], fontsize=8, frameon=False, loc="upper right")
+    if (table["gap"] < ROUNDING).any():
+        bottom = ax.get_ylim()[0]
+        ax.axhspan(bottom, ROUNDING, color="0.9", zorder=0)
+        ax.set_ylim(bottom, None)
+        marks.append(Patch(color="0.9", label=f"below {ROUNDING:g}: the rounding of the numbers"))
+    if points:
+        ax.set_xscale("log")
+        ax.legend(handles=[*methods, *marks], fontsize=8, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0), markerscale=3)
+    else:
+        ax.legend(handles=[*methods, *marks], fontsize=8, frameon=False, loc="upper right")
     ax.set_ylabel("relative gap (none)")
     ax.set_title(f"{found['network']}: the relative gap by iteration")
     plt.show()
 
 
-def report(network, cache=None):
-    """Run the three methods on `network`, then show its figure and its table. Returns what `measure` found."""
+def report(network, cache=None, points=False):
+    """Run the three methods on `network`, then show its figure (`points`: as `convergence_figure` says) and its
+    table. Returns what `measure` found."""
     found = measure(network, cache)
     _say(f"**{network}**: {found['size']}.")
-    convergence_figure(found)
+    convergence_figure(found, points)
     _show(run_table(found))
     return found
 

@@ -51,9 +51,11 @@ paid at each boarding of the line, also at `money_eur`.
 - `car_equivalent` (default 1) is how many cars one vehicle of the class counts as. A link's time depends on the
   flow of all classes in car equivalents, $X_a = \sum_c e_c\, x_{a,c}$, and the result's `links` table gives the
   flow in vehicles (`flow`) and in car equivalents (`flow_car_equivalent`). When the classes with car trips count
-  as different numbers of cars, a link's cost for one class depends on the other classes' flows otherwise than on
-  its own; Frank and Wolfe's line search then has no objective to follow, and the car equilibrium is found by
-  successive averages whatever `method` asks (the record says which method ran).
+  as different numbers of cars, a link's cost for one class depends on another class's flow through that
+  class's car equivalent, and the car equilibrium is found by successive averages whatever `method` asks (the record
+  says which method ran). The system optimum then minimises the total time in car-equivalent minutes, not the
+  vehicles'. [Assignments](assignments.md#classes-that-count-as-different-numbers-of-cars) explains the asymmetric
+  costs, what is unique, and why the vehicles' total time is not computed.
 - `barred` names a true/false link column: the links where it is true cost infinity for the class, which never
   uses them (lorries on residential streets, for example), by any mode: a link barred to the class is not walked
   to, between or from transit stops either (steps for travellers in a wheelchair, for example).
