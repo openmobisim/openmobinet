@@ -28,6 +28,7 @@ maps = ["geopandas", "contextily"]
 test = ["pytest"]
 
 [project.urls]
+Documentation = "https://openmobinet.github.io"
 Repository = "https://github.com/openmobisim/openmobinet"
 Issues = "https://github.com/openmobisim/openmobinet/issues"
 

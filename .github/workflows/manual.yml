@@ -1,8 +1,8 @@
-# The manual: built with Sphinx from `manual/` on every pull request that touches it, every warning an error; and
-# published to GitHub Pages only when a version tag v<version> is pushed (with the release) or when run by hand, so
-# that the public pages change only on purpose. The notebooks are shown from their saved outputs, so the build needs
-# neither the compiled core nor the cases. Pages must be set to deploy from GitHub Actions in the repository's
-# settings, and the environment `github-pages` must allow the tags v* as well as main.
+# The manual: built with Sphinx from `manual/` on every pull request that touches it and on every version tag, every
+# warning an error. It is published at https://openmobinet.github.io by the repository openmobinet/openmobinet.github.io,
+# whose workflow, run by hand at a release with the release's tag, builds it from this repository the same way; so the
+# public pages change only on purpose. The notebooks are shown from their saved outputs, so the build needs neither
+# the compiled core nor the cases.
 
 name: Manual
 
@@ -16,10 +16,9 @@ on:
 permissions:
   contents: read
 
-# A pull request's builds replace each other; publications (by tag or by hand) share one group and run one at a
-# time, never cancelled.
+# A pull request's builds replace each other.
 concurrency:
-  group: manual-${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
+  group: manual-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -45,23 +44,3 @@ jobs:
           fi
           echo "version on the pages: $OPENMOBINET_VERSION"
           sphinx-build -W --keep-going -b html manual _site
-      - name: Keep the pages for the publication
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: _site
-
-  publish:
-    name: Publish to GitHub Pages
-    if: github.event_name != 'pull_request' && github.repository == 'openmobisim/openmobinet'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5
