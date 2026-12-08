@@ -233,7 +233,7 @@ def routes_table(network, classes, graph, found, times):
                     "links": [";".join(link_ids[routes.links_of(route)]) for route in range(routes.n_routes)],
                     "length_m": routes.length_m,
                     "time_min": route_time,
-                    "cost": per_minute * route_time + routes.sum(np.where(np.isfinite(other), other, 0.0)) + costs.mode_constant(classes, class_id, graph.mode),
+                    "cost": per_minute * route_time + routes.sum(np.where(np.isfinite(other), other, 0.0)),
                     "path_size": routes.path_size,
                     "probability": one["probability"],
                     "flow": one["flow"],
@@ -245,7 +245,7 @@ def routes_table(network, classes, graph, found, times):
 
 def skims_table(network, classes, graph, found, times):
     """The result's `skims` table under logit routes: per pair with demand and class, the `cost` of the route set
-    as travellers perceive it (the logsum, plus the mode's constant), and the expected values over its routes,
+    as travellers perceive it (the logsum, without the ASC), and the expected values over its routes,
     each route weighted by its probability, of `time_min`, `length_m` and the class's other cost attributes. A
     pair without a route has an infinite cost and missing expectations."""
     links = network._links.iloc[graph.link_rows]
@@ -258,7 +258,7 @@ def skims_table(network, classes, graph, found, times):
                 "destination": pairs["destination"].to_numpy(),
                 "class_id": class_id,
                 "mode": graph.mode,
-                "cost": one["logsum"] + costs.mode_constant(classes, class_id, graph.mode),
+                "cost": one["logsum"],
                 "time_min": routes.expected(one["probability"], routes.sum(times)),
                 "length_m": routes.expected(one["probability"], routes.length_m),
             }

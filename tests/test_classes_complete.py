@@ -372,26 +372,26 @@ def test_each_class_takes_its_own_path_size_coefficient():
     assert shares == pytest.approx(expected, rel=1e-12)
 
 
-# A class's constant of the mode, `is_car`: part of the cost of every route by car, so it is in the skims' and the
-# routes' costs, but it changes no choice between routes. Two links of 10 and 13 min, no congestion; the class pays
-# 1 per minute and a constant of 5.
+# A class's ASC of the mode, `is_car`, is part of no cost (the user, 2026-12-08): the skims' and the routes' costs
+# leave it out, and it changes no choice between routes. Two links of 10 and 13 min, no congestion; the class pays
+# 1 per minute and has an ASC of 5.
 CONSTANT = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
 ONE_CLASS = [("A", "B", "c", "car", 100.0)]
 
 
-def test_constant_the_skim_of_shortest_routes_holds_it():
-    # The least route costs 10, plus 5.
-    assert run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, congestion=False).skims["cost"].tolist() == [15.0]
+def test_constant_the_skim_of_shortest_routes_leaves_it_out():
+    # The least route costs 10; the ASC of 5 is no part of it.
+    assert run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, congestion=False).skims["cost"].tolist() == [10.0]
 
 
-def test_constant_each_logit_route_cost_holds_it():
+def test_constant_each_logit_route_cost_leaves_it_out():
     routes = run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, routes="logit", congestion=False).routes
-    assert routes.set_index("links")["cost"].to_dict() == pytest.approx({"one": 15.0, "two": 18.0}, rel=1e-12)
+    assert routes.set_index("links")["cost"].to_dict() == pytest.approx({"one": 10.0, "two": 13.0}, rel=1e-12)
 
 
-def test_constant_the_logsum_skim_holds_it():
-    # -nest_scale ln(exp(-10 / nest_scale) + exp(-13 / nest_scale)) + 5 at nest_scale = 0.5.
-    expected = -0.5 * math.log(math.exp(-20.0) + math.exp(-26.0)) + 5.0
+def test_constant_the_logsum_skim_leaves_it_out():
+    # -nest_scale ln(exp(-10 / nest_scale) + exp(-13 / nest_scale)) at nest_scale = 0.5; the ASC of 5 is no part of it.
+    expected = -0.5 * math.log(math.exp(-20.0) + math.exp(-26.0))
     skims = run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, routes="logit", congestion=False).skims
     assert skims["cost"].tolist() == pytest.approx([expected], rel=1e-12)
 

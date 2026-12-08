@@ -140,7 +140,7 @@ def modes_result():
     modes = pd.DataFrame(
         {
             "origin": ["A"] * 5, "destination": ["B"] * 5, "class_id": ["x", "x", "x", "y", "y"], "modes": ["car;bike;walk"] * 3 + ["car;bike"] * 2,
-            "mode": ["car", "bike", "walk", "car", "bike"], "cost": [1.0, 2.0, 3.0, 1.0, 2.0], "share": [0.625, 0.25, 0.125, 0.5, 0.5],
+            "mode": ["car", "bike", "walk", "car", "bike"], "logsum": [1.0, 2.0, 3.0, 1.0, 2.0], "asc": [0.0] * 5, "share": [0.625, 0.25, 0.125, 0.5, 0.5],
             "trips_per_h": [50.0, 20.0, 10.0, 10.0, 10.0],
         }
     )  # fmt: skip
@@ -172,8 +172,16 @@ def test_the_choice_tree_shows_each_modes_share_and_each_routes_probability():
     """Bike: 30 of 100 trips; its routes carry 15 + 9 = 24 and 5 + 1 = 6 of them, 80 % and 20 % of the bike's (class x
     splits 75 to 25, class y 90 to 10)."""
     texts = [t.get_text() for t in omn.plot.choice_tree(modes_result(), "A", "B").texts]
-    assert "bike: 30.0% · cost 2.00" in texts
+    assert "bike: 30.0% · logsum 2.00" in texts
     assert [t.split(" · ")[0] for t in texts if t.startswith("route")] == ["route 1: 80.0%", "route 2: 20.0%"]
+
+
+def test_the_choice_tree_shows_a_modes_asc_apart_from_its_logsum():
+    """An ASC of 0.5 on the bike in both classes: the bike's box gives it beside its logsum (the user, 2026-12-08)."""
+    result = modes_result()
+    result.modes["asc"] = np.where(result.modes["mode"] == "bike", 0.5, 0.0)
+    texts = [t.get_text() for t in omn.plot.choice_tree(result, "A", "B").texts]
+    assert "bike: 30.0% · logsum 2.00 · ASC 0.50" in texts
 
 
 def test_a_pair_without_trips_has_no_choice_tree():

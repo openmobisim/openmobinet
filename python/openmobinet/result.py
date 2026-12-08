@@ -92,7 +92,7 @@ class Result:
         are returned with the summed weights of the loads that took them. Without congestion there is one load,
         at the final costs. Columns: `origin`, `destination`, `class_id`, `mode`, `route` (0 the route of most
         weight), `links` (ids joined by `;`), `length_m`, `time_min` and `cost` (the class's cost at the final
-        times, the mode's constant included, as `omn.shortest_route` and the skims give it), `weight` (a pair's
+        times, without the ASC, as `omn.shortest_route` and the skims give it), `weight` (a pair's
         weights add up to 1) and `flow` (the pair's trips times the weight; they add up to the pair's trips). A pair
         without trips of the mode has no rows.
 

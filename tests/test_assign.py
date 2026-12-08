@@ -331,26 +331,28 @@ def test_a_walkers_skim_does_not_list_the_toll_it_does_not_pay():
     assert "toll_eur" not in omn.skim(tolled("walk"), classes, mode="walk").columns
 
 
-def test_the_cost_of_a_pair_holds_the_modes_constant():
-    # A to B on the hand network: 2.2 min on its links at 1 per minute, plus the car's constant of 5: 7.2.
+def test_the_cost_of_a_pair_leaves_out_the_modes_asc():
+    # A to B on the hand network: 2.2 min on its links at 1 per minute. The car's ASC of 5 is part of no cost (the
+    # user, 2026-12-08): 2.2.
     network, _ = hand_case(HAND_DEMAND)
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
     skims = omn.skim(network, classes, mode="car").set_index(["origin", "destination"])
-    assert skims.loc[("A", "B"), "cost"] == pytest.approx(7.2, rel=1e-12)
+    assert skims.loc[("A", "B"), "cost"] == pytest.approx(2.2, rel=1e-12)
 
 
-def test_a_zone_to_itself_costs_the_modes_constant():
-    # No link is travelled from A to A: what is left of the cost is the car's constant, 5.
+def test_a_zone_to_itself_costs_nothing_whatever_the_modes_asc():
+    # No link is travelled from A to A, and the car's ASC of 5 is part of no cost: 0.
     network, _ = hand_case(HAND_DEMAND)
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
     skims = omn.skim(network, classes, mode="car").set_index(["origin", "destination"])
-    assert skims.loc[("A", "A"), "cost"] == 5.0
+    assert skims.loc[("A", "A"), "cost"] == 0.0
 
 
-def test_the_cost_of_a_route_holds_the_modes_constant():
+def test_the_cost_of_a_route_leaves_out_the_modes_asc():
+    # 2.2 min at 1 per minute; the car's ASC of 5 is part of no cost.
     network, _ = hand_case(HAND_DEMAND)
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
-    assert omn.shortest_route(network, "A", "B", mode="car", classes=classes)["cost"][0] == pytest.approx(7.2, rel=1e-12)
+    assert omn.shortest_route(network, "A", "B", mode="car", classes=classes)["cost"][0] == pytest.approx(2.2, rel=1e-12)
 
 
 # Three modes on one network, their links in turn in the table, so that a mode's links are not the first rows:

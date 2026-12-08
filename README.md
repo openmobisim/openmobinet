@@ -72,8 +72,8 @@ figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
 - **Transit by frequency** (`omn.assign_transit`): optimal strategies (the default), or the logit among each pair's
   transit routes. The cost of a journey is the sum of its parts: the access walk, the first wait, the time in
   vehicles, the transfer walks and waits, the transfers, the egress walk and the fares.
-- **The choice of mode** (`omn.run`): a nested logit in which the cost of a mode is the logsum of its routes' costs
-  plus the mode's constant; the mode shares and the car equilibrium are found together by successive averages.
+- **The choice of mode** (`omn.run`): a nested logit in which each mode is priced by the logsum of its routes' costs,
+  to which the choice adds the mode's alternative-specific constant; the mode shares and the car equilibrium are found together by successive averages.
 - **Costs** per class of travellers (`omn.Classes`): the sum of coefficient times attribute, with times in minutes
   and money in euros. Skims (`omn.skim`) give the least cost, the time and the length between every two zones.
   Converters (`omn.convert`) read the TNTP files of the Transportation Networks for Research and GMNS Plus folders.

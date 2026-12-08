@@ -1,19 +1,20 @@
 """The choice of mode and the assignment of every mode: a nested logit around the assignment of each mode.
 
 Each demand row names the modes its travellers may use. Within a mode a traveller chooses among the pair's routes;
-among the modes they choose by the cost of each mode, the logsum of its routes (a nested logit: the modes are the
-nests, the routes the options inside a nest):
+among the modes they choose by each mode's logsum over its routes and the mode's alternative-specific constant (a
+nested logit: the modes are the nests, the routes the options inside a nest):
 
-    C_m = -nest_scale * ln sum over the pair's routes r of exp(-c_r / nest_scale - b * ln PS_r)  +  is_m
-    P_m = exp(-C_m) / sum over the row's modes k of exp(-C_k)
+    L_m = -nest_scale * ln sum over the pair's routes r of exp(-c_r / nest_scale - b * ln PS_r)
+    U_m = -ASC_m - L_m + e_m,   so   P_m = exp(-ASC_m - L_m) / sum over the row's modes k of exp(-ASC_k - L_k)
 
-with b the class's coefficient `<mode>_ln_path_size` and is_m its constant `is_<mode>`, the mode's alternative-specific
-constant (the manual writes the scale mu = 1 / `nest_scale`, and is_m as ASC_m). A road mode's routes are those its
+with b the class's coefficient `<mode>_ln_path_size`, ASC_m the class's coefficient `is_<mode>` (positive is worse) and
+e_m the random term (the manual writes the scale mu = 1 / `nest_scale`). The ASC is part of no cost and no logsum: the
+choice of mode alone adds it. A road mode's routes are those its
 assignment used (a DUE's: the routes of its loads; an SUE's: its route set, made at once or grown; walkers on their
 shortest path: that path alone), and of them the pair's `max_routes` routes of lowest cost at the final times
 (`loads.picked`), path sizes taken over those; before its first assignment a car is priced by the routes its assignment
 starts from at free-flow times (the assignment without congestion). Transit: its `max_routes` cheapest transit routes,
-whichever way assigned its travellers. With one route a mode's cost is the cost of that route.
+whichever way assigned its travellers. With one route a mode's logsum is the cost of that route.
 
 Car times depend on the car flows, so the shares and the flows are found together, by successive averages on the
 trips of each row and mode (the mode demands D):
@@ -138,10 +139,10 @@ def demand_of_run(demand, network, classes, transit, counts):
 
 
 def mode_costs(network, classes, mode, run, rows, result):
-    """Each row's cost of a road mode in the choice of mode, from the mode's assignment `result`: the logsum over
-    the pair's routes the assignment used that `loads.picked` takes (its `max_routes` routes of lowest cost at the
-    final times), with path sizes over those routes and the class's coefficients, plus the mode's constant;
-    infinite for a row without a route."""
+    """Each row's logsum of a road mode in the choice of mode, from the mode's assignment `result`: over the
+    pair's routes the assignment used that `loads.picked` takes (its `max_routes` routes of lowest cost at the
+    final times), with path sizes over those routes and the class's coefficients; without the ASC; infinite for a
+    row without a route."""
     graph = mode_graph(network, mode)
     lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
     found = picked(result.loads[mode].found(rows["origin"], rows["destination"]), run["max_routes"], run["gap"])
@@ -155,21 +156,21 @@ def mode_costs(network, classes, mode, run, rows, result):
         routes = logit.RouteSet(len(graph.link_rows), list(routes_of.values()), lengths)
         coefficients = classes[class_id]["coefficients"]
         _, logsum = routes.probabilities(mine["cost"].to_numpy(dtype=float), run["nest_scale"], coefficients[f"{mode}_ln_path_size"])
-        constant = costs.mode_constant(classes, class_id, mode)
-        cost.update({(*pair, class_id): value + constant for pair, value in zip(pairs, logsum)})
+        cost.update({(*pair, class_id): value for pair, value in zip(pairs, logsum)})
     return np.array([cost.get(key, np.inf) for key in zip(rows["origin"], rows["destination"], rows["class_id"])], dtype=float)
 
 
 def transit_costs(network, transit, classes, run, rows):
-    """Each row's cost of transit: the logsum over its pair's `max_routes` cheapest transit routes, plus the mode's
-    constant (infinite without a route), whichever way transit is assigned."""
+    """Each row's logsum of transit: over its pair's `max_routes` cheapest transit routes, without the ASC
+    (infinite without a route), whichever way transit is assigned."""
     with_trips = rows.assign(trips_per_h=1.0)  # the costs do not depend on the trips
     return transit_routes.load(network, transit, with_trips, classes, {**run, "routes": "logit"})[1]
 
 
 def shares(cost):
-    """The logit shares of the modes of every row, P_m = exp(-C_m) / sum over the row's modes of exp(-C_k), from a
-    table of costs (rows by modes; infinite for a mode the row cannot use). A row with no usable mode has none."""
+    """The logit shares of the modes of every row, P_m = exp(-V_m) / sum over the row's modes of exp(-V_k), from a
+    table of V_m = ASC_m + L_m (rows by modes; infinite for a mode the row cannot use). A row with no usable mode
+    has none."""
     best = np.min(cost, axis=1, initial=np.inf)
     usable = np.isfinite(cost)
     weight = np.zeros_like(cost)
@@ -212,7 +213,7 @@ def run(network, demand, classes=None, transit=None, **settings):
     and of `omn.assign_transit` (`routes` a dict per mode), and `mode_iterations`, `mode_gap`.
 
     Returns a `Result` with the tables of every mode (`links`, `link_classes`, `skims`, `routes`, `lines`), `modes`
-    (per demand row and mode: its cost, its share and its trips per hour) and `iterations` (the rows of the mode
+    (per demand row and mode: its logsum, its ASC, its share and its trips per hour) and `iterations` (the rows of the mode
     loop, `model = "modes"`, with the car's relative gap of each, `car_gap`; then those of the last car
     assignment). Its record holds the car's relative gap (`found.gap`) and the mode gap (`found.mode_gap`).
     """
@@ -222,7 +223,8 @@ def run(network, demand, classes=None, transit=None, **settings):
     loop, by_mode = settings_of(settings, counts)
     rows, named, intrazonal_trips, lost = demand_of_run(demand, network, classes, transit, counts)
     trips = rows["trips_per_h"].to_numpy(dtype=float)
-    cost = np.full(named.shape, np.inf)
+    cost = np.full(named.shape, np.inf)  # each row's logsum L_m per mode, without the ASC
+    asc = asc_of(classes, rows)
     for m, mode in enumerate(MODES):
         mine = named[:, m]
         if not mine.any():
@@ -236,7 +238,7 @@ def run(network, demand, classes=None, transit=None, **settings):
         cut = named[:, m] & ~np.isfinite(cost[:, m])
         example = [f"{o} to {d}" for o, d in zip(rows["origin"][cut], rows["destination"][cut])]
         tables.warn(counts, "trips_without_route", example, f"demand row(s) whose {mode} has no route: it is left out of their choice")
-    flows = trips[:, None] * shares(cost)  # D, per row and mode
+    flows = trips[:, None] * shares(asc + cost)  # D, per row and mode
     choosing = float(trips[(named & np.isfinite(cost)).sum(axis=1) >= 2].sum())  # Q: the trips that have a choice
     car, by_car = MODES.index("car"), named[:, MODES.index("car")]
     iterations, car_result, stop, short = [], None, None, []
@@ -246,7 +248,7 @@ def run(network, demand, classes=None, transit=None, **settings):
             # A row the assignment had no car trips of keeps its cost from before.
             assigned = flows[by_car, car] > 0
             cost[by_car, car] = np.where(assigned, mode_costs(network, classes, "car", by_mode["car"], rows[by_car], car_result), cost[by_car, car])
-        target = trips[:, None] * shares(cost)
+        target = trips[:, None] * shares(asc + cost)
         mode_gap = float(np.abs(flows - target).sum() / choosing) if choosing > 0 else 0.0
         stop = mode_stop(mode_gap, n, time.perf_counter() - started, loop)
         step = np.nan if stop else 1.0 / (n + 1)  # the iteration that stops takes no step: its gap is the result's
@@ -266,7 +268,12 @@ def run(network, demand, classes=None, transit=None, **settings):
     for m, mode in enumerate(MODES[1:], start=1):
         if named[:, m].any():
             results[mode] = assign_mode(network, transit, classes, rows[named[:, m]], flows[named[:, m], m], mode, by_mode[mode])
-    return result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, flows, iterations, results, stop, intrazonal_trips, lost, started)
+    return result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, asc, flows, iterations, results, stop, intrazonal_trips, lost, started)
+
+
+def asc_of(classes, rows):
+    """Each row's ASC of every mode, its class's coefficient `is_<mode>` (rows by modes)."""
+    return np.column_stack([rows["class_id"].map({c: costs.mode_constant(classes, c, mode) for c in classes.ids}).to_numpy(dtype=float) for mode in MODES]) if len(rows) else np.zeros((0, len(MODES)))
 
 
 def mode_stop(mode_gap, iteration, seconds, loop):
@@ -280,9 +287,9 @@ def mode_stop(mode_gap, iteration, seconds, loop):
     return None
 
 
-def modes_table(rows, named, cost, flows):
-    """The result's `modes` table: one row per demand row and mode it may use, with the mode's cost, its share of
-    the row's trips and its trips per hour, as assigned."""
+def modes_table(rows, named, cost, asc, flows):
+    """The result's `modes` table: one row per demand row and mode it may use, with the mode's logsum (without the
+    ASC), its ASC, its share of the row's trips and its trips per hour, as assigned."""
     row, m = np.nonzero(named)
     trips = rows["trips_per_h"].to_numpy(dtype=float)
     return pd.DataFrame(
@@ -292,7 +299,8 @@ def modes_table(rows, named, cost, flows):
             "class_id": rows["class_id"].to_numpy()[row],
             "modes": rows["modes"].to_numpy()[row],
             "mode": np.asarray(MODES, dtype=object)[m],
-            "cost": cost[row, m],
+            "logsum": cost[row, m],
+            "asc": asc[row, m],
             "share": flows[row, m] / trips[row],
             "trips_per_h": flows[row, m],
         }
@@ -305,7 +313,7 @@ def joined(results, name):
     return pd.concat(parts, ignore_index=True) if parts else None
 
 
-def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, flows, iterations, results, stop, intrazonal_trips, lost, started):
+def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, asc, flows, iterations, results, stop, intrazonal_trips, lost, started):
     """The `Result` of a run: every mode's tables, the `modes` table, the iterations and the record."""
     iterations = pd.DataFrame(iterations, columns=["model", "iteration", "gap", "step", "objective", "seconds", "car_gap"])
     if "car" in results:
@@ -366,7 +374,7 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         skims=joined(results, "skims"),
         routes=joined(results, "routes"),
         lines=results["transit"].lines if "transit" in results else None,
-        modes=modes_table(rows, named, cost, flows),
+        modes=modes_table(rows, named, cost, asc, flows),
         iterations=iterations,
     )
     result.network, result.transit = network, transit

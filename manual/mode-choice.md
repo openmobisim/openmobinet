@@ -14,22 +14,23 @@ $$U_{r \mid m} = -\mu\, c_r - b_m \ln PS_r + \varepsilon_r,$$
 
 and the mode itself has the utility
 
-$$U_m = -C_m + \varepsilon_m, \qquad C_m = \text{ASC}_m - \frac{1}{\mu} \ln \sum_{r} \exp\!\left(-\mu\, c_r - b_m \ln PS_r\right),$$
+$$U_m = -\text{ASC}_m - L_m + \varepsilon_m, \qquad L_m = -\frac{1}{\mu} \ln \sum_{r} \exp\!\left(-\mu\, c_r - b_m \ln PS_r\right),$$
 
 with $c_r$ the cost of route $r$ by the mode (see [Classes and costs](classes-and-costs)), $\mu$ the scale of the
 route choice (the setting `nest_scale` is $1/\mu$: 0.5 cost units by default, so $\mu = 2$ per cost unit), $b_m$ the
 class's path-size coefficient for the mode, and $\varepsilon_r$ and $\varepsilon_m$ random terms, independent
 across routes, modes and travellers, Gumbel distributed with location 0 and scale 1. $\text{ASC}_m$ is the mode's
 **alternative-specific constant**, in the code the class's coefficient `is_<mode>` (`is_car`, `is_bike`,
-`is_walk`, `is_transit`). It holds what the route costs leave out of the mode (comfort, reliability, the need to
-own and park a vehicle, and so on); as a cost, a positive constant makes the mode less attractive, and only the
-differences between the modes' constants matter. $C_m$ is the mode's cost for the pair and class; its second term
-is the logsum ([Williams 1977](#williams-1977)), the cost of the whole set of routes as travellers perceive it, each choosing the route that is best
-for them. With $b_m = 0$ it is at most the cost of the cheapest route, and falls with every route added; with one
-route it is that route's cost. Each traveller takes the mode of highest utility, so the share of each mode the row
-names is the logit
+`is_walk`, `is_transit`). It is not a cost: no route cost and no logsum holds it. It is added only here, in the
+choice of mode, for a preference for the mode that the route costs leave out (comfort, reliability, the need to own
+and park a vehicle, and so on). It has the sign of a cost: a positive ASC makes the mode less attractive, and only
+the differences between the modes' ASCs matter. $L_m$ is the mode's logsum ([Williams 1977](#williams-1977)) for
+the pair and class, the cost of the whole set of routes as travellers perceive it, each choosing the route that is
+best for them. With $b_m = 0$ it is at most the cost of the cheapest route, and falls with every route added; with
+one route it is that route's cost. Each traveller takes the mode of highest utility, so the share of each mode the
+row names is the logit
 
-$$P_m = \frac{\exp(-C_m)}{\sum_{k} \exp(-C_k)},$$
+$$P_m = \frac{\exp(-\text{ASC}_m - L_m)}{\sum_{k} \exp(-\text{ASC}_k - L_k)},$$
 
 the sum over the row's modes. The scale of the choice among modes is 1 per cost unit and that of the routes within
 a mode is $\mu$. In the theory of the nested logit ([McFadden 1978](#mcfadden-1978)), the scale of the options inside a nest is at
@@ -41,8 +42,8 @@ consistent with travellers who each choose the option of highest utility.
 - **A road mode** (car, bike, walk) is priced by the routes its assignment used, and of them each pair's
   `max_routes` routes of lowest cost at the final times (or all, when it used fewer), path sizes taken over those:
   a DUE's routes of its loadings, a logit's route set, made at once or grown (see [Route sets](route-sets)).
-  Walkers always take their shortest path (asked by the logit, it is warned of and replaced), so walking's cost is
-  the cost of the shortest walk plus `is_walk`. Before its first assignment, the car is priced by the routes its assignment starts from at
+  Walkers always take their shortest path (asked by the logit, it is warned of and replaced), so walking's logsum
+  is the cost of the shortest walk. Before its first assignment, the car is priced by the routes its assignment starts from at
   free-flow times.
 - **Transit** is priced by the logsum over each pair's `max_routes` cheapest transit routes, whichever way it is
   assigned; under optimal strategies, its flows on the lines are the strategies' (see [Transit](transit)).
@@ -95,8 +96,8 @@ first one; with 100 iterations one run.)
 
 A run's result holds every mode's tables (see [Reading results](results)) and two of its own:
 
-- `modes`: one row per demand row and mode it may use, with the mode's `cost` ($C_m$, its constant included), its
-  `share` of the row's trips and its `trips_per_h`. The shares are those of the loop's last $D$, within the mode
+- `modes`: one row per demand row and mode it may use, with the mode's `logsum` ($L_m$), its `asc`
+  ($\text{ASC}_m$), its `share` of the row's trips and its `trips_per_h`. The shares are those of the loop's last $D$, within the mode
   gap of the logit at the final costs.
 - `iterations`: the rows of the mode loop (`model = "modes"`), each with its mode gap (`gap`), its step and the
   car's relative gap at its end (`car_gap`); then the rows of the last car assignment.
@@ -113,21 +114,22 @@ print(pair.round(3).to_string(index=False))
 ```
 
 ```
-origin destination     class_id                 modes    mode   cost  share  trips_per_h
-  z037        z026    bike_only     bike;walk;transit    bike  1.659  0.997       58.825
-  z037        z026    bike_only     bike;walk;transit    walk 12.875  0.000        0.001
-  z037        z026    bike_only     bike;walk;transit transit  7.480  0.003        0.174
-  z037        z026 car_and_bike car;bike;walk;transit     car  0.760  0.705       42.298
-  z037        z026 car_and_bike car;bike;walk;transit    bike  1.659  0.294       17.649
-  z037        z026 car_and_bike car;bike;walk;transit    walk 12.875  0.000        0.000
-  z037        z026 car_and_bike car;bike;walk;transit transit  7.480  0.001        0.052
-  z037        z026     car_only      car;walk;transit     car  0.760  0.999       29.963
-  z037        z026     car_only      car;walk;transit    walk 12.875  0.000        0.000
-  z037        z026     car_only      car;walk;transit transit  7.480  0.001        0.037
+origin destination     class_id                 modes    mode  logsum  asc  share  trips_per_h
+  z037        z026    bike_only     bike;walk;transit    bike   1.659 0.00  0.997       58.825
+  z037        z026    bike_only     bike;walk;transit    walk  12.375 0.50  0.000        0.001
+  z037        z026    bike_only     bike;walk;transit transit   7.230 0.25  0.003        0.174
+  z037        z026 car_and_bike car;bike;walk;transit     car   0.760 0.00  0.705       42.298
+  z037        z026 car_and_bike car;bike;walk;transit    bike   1.659 0.00  0.294       17.649
+  z037        z026 car_and_bike car;bike;walk;transit    walk  12.375 0.50  0.000        0.000
+  z037        z026 car_and_bike car;bike;walk;transit transit   7.230 0.25  0.001        0.052
+  z037        z026     car_only      car;walk;transit     car   0.760 0.00  0.999       29.963
+  z037        z026     car_only      car;walk;transit    walk  12.375 0.50  0.000        0.000
+  z037        z026     car_only      car;walk;transit transit   7.230 0.25  0.001        0.037
 ```
 
-The walk of 75 minutes costs 75 × 0.165 + 0.5 = 12.875; the car, at 0.1 per minute and with no constant, costs
-0.760, the logsum of its routes; the bike 1.659. The travellers of `car_and_bike` take the car for 70.5 % of their
+The walk of 75 minutes costs 75 × 0.165 = 12.375, and the choice of mode adds walking's ASC of 0.5 to it; the
+car, at 0.1 per minute and with an ASC of 0, has a logsum of 0.760 over its routes; the bike 1.659; transit 7.230,
+to which the choice adds its ASC of 0.25. The travellers of `car_and_bike` take the car for 70.5 % of their
 trips and the bike for 29.4 %; those of `bike_only` ride for 99.7 %.
 
 ## Skims and the cost in the choice of mode
@@ -144,5 +146,5 @@ logit, and differ elsewhere:
   loadings used. In a run of DOTNET with its cars at the DUE (`routes={"car": "shortest"}`, 1.28 seconds), 987 of
   the 3 196 pairs and classes used several routes, and their cost in the choice of mode lies below the skim by up
   to 0.58 cost units (5.8 minutes of driving).
-- **Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's expected cost is 7.912
-  and the cost in the choice of mode 7.480.
+- **Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's expected cost is 7.662
+  and transit's logsum in the choice of mode 7.230.

@@ -133,10 +133,10 @@ def test_routes_of_equal_cost_are_listed_by_their_links_order_in_the_table():
     assert listed == sorted(listed, key=lambda links: ["oa", "ad1", "ad2", "od"].index(links.split(";")[0]))
 
 
-def test_the_cost_of_a_pair_under_logit_routes_holds_the_modes_constant():
-    # The logsum 24 - 0.5 * ln 3 plus the bike's constant of 2.
+def test_the_cost_of_a_pair_under_logit_routes_leaves_out_the_modes_asc():
+    # The logsum 24 - 0.5 * ln 3; the bike's ASC of 2 is part of no logsum (the user, 2026-12-08).
     classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 1.0, "is_bike": 2.0}}})
-    assert run(three_routes(classes), "bike").skims["cost"].tolist() == pytest.approx([26 - 0.5 * math.log(3)], rel=1e-12)
+    assert run(three_routes(classes), "bike").skims["cost"].tolist() == pytest.approx([24 - 0.5 * math.log(3)], rel=1e-12)
 
 
 def test_the_time_of_a_pair_under_logit_routes_is_the_expected_time_over_its_routes():

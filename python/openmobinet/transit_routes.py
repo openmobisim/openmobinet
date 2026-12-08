@@ -17,8 +17,8 @@ among them is the logit of the other modes,
 path size by riding minutes. With b = 0, the default, it is the plain logit. With b = -1 routes that share most of their
 ride (the same line boarded one stop earlier) count as nearly one route; the cost of transit can then lie above the cost
 of its cheapest route, and rise with `max_routes`, because a poor route that shares a good route's ride lowers the good
-route's path size. The cost of transit for a pair is the logsum, -nest_scale * ln of the sum of the exponentials, plus
-the mode's constant."""
+route's path size. The cost of transit for a pair is the logsum, -nest_scale * ln of the sum of the exponentials; the
+mode's ASC is no part of it (the choice of mode adds it)."""
 
 import hashlib
 import weakref
@@ -314,7 +314,7 @@ def load(network, transit, rows, classes, run):
 
     Returns the boardings, the alightings and the riders on to the next call of the lines, per call in the order
     of the lines' calls (`StopGraph.per_call`, three rows); the cost of transit for every row (the logsum of its
-    pair's routes, with the mode's constant; infinite without a route); and, per class with a row, what was found:
+    pair's routes, without the ASC; infinite without a route); and, per class with a row, what was found:
     its graph of stops (`graph`: its walks avoid the links the class is barred from, `stop_graph_of`), its pairs of
     zones, their `RouteSet`, and each route's cost, probability and flow.
     """
@@ -337,9 +337,9 @@ def load(network, transit, rows, classes, run):
         flow = probability * pairs["trips_per_h"].to_numpy()[routes.pair]
         _, volume = volumes.setdefault(id(graph), (graph, np.zeros(len(graph.kind))))
         volume += routes.arc_flows(flow)
-        of_pair = pd.Series(logsum + coefficients["is_transit"], index=pairs.index)
+        of_pair = pd.Series(logsum, index=pairs.index)
         expected[(rows["class_id"] == class_id).to_numpy()] = of_pair.reindex(pd.MultiIndex.from_frame(mine[["origin", "destination"]])).to_numpy()
-        found[class_id] = {"graph": graph, "pairs": pairs.reset_index(), "set": routes, "cost": route_cost + coefficients["is_transit"], "probability": probability, "flow": flow}
+        found[class_id] = {"graph": graph, "pairs": pairs.reset_index(), "set": routes, "cost": route_cost, "probability": probability, "flow": flow}
     per_call = np.zeros((3, len(transit._line_stops)))
     for graph, volume in volumes.values():
         per_call += graph.per_call(volume)
@@ -365,8 +365,7 @@ def expected_parts(rows, found, wait_factor):
 
 def routes_table(found, wait_factor):
     """The result's `routes` table: one row per route of a pair and class, with its rides (`legs`), its minutes
-    ridden and its minutes in all (`time_min`: ridden, waited and walked), its cost (the mode's constant
-    included), its path size, its probability and its flow."""
+    ridden and its minutes in all (`time_min`: ridden, waited and walked), its cost (without the ASC), its path size, its probability and its flow."""
     parts = []
     for class_id, one in found.items():
         graph, routes, pairs = one["graph"], one["set"], one["pairs"]

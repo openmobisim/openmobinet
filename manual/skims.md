@@ -22,7 +22,7 @@ openmobinet gives skims in two ways:
 | Column | Unit | Meaning |
 |---|---|---|
 | `origin`, `destination`, `class_id`, `mode` | text | The pair of zones, the class and the mode. |
-| `cost` | cost units | The cost of the mode for the pair and class, its alternative-specific constant included (see [Classes and costs](classes-and-costs)); its meaning depends on the assignment (below). |
+| `cost` | cost units | The cost of the mode for the pair and class, without the alternative-specific constant (see [Classes and costs](classes-and-costs)); its meaning depends on the assignment (below). |
 | `time_min` | min | The minutes of the trip: along the cheapest route, or over a pair's routes weighted by their probabilities; for transit the minutes ridden, waited and walked. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
 | other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, or `toll_eur`), summed along the route as `time_min` is. |
@@ -59,13 +59,13 @@ print(pair.round(3).to_string(index=False))
 origin destination     class_id    mode   cost  time_min  length_m  in_vehicle_min  wait_min  walk_min  transfers
   z037        z026 car_and_bike     car  0.760    11.060  6000.000             NaN       NaN       NaN        NaN
   z037        z026 car_and_bike    bike  1.659    24.734  6183.384             NaN       NaN       NaN        NaN
-  z037        z026 car_and_bike    walk 12.875    75.000  6000.000             NaN       NaN       NaN        NaN
-  z037        z026 car_and_bike  transit  7.912    50.000       NaN             7.5       5.0      37.5        0.0
+  z037        z026 car_and_bike    walk 12.375    75.000  6000.000             NaN       NaN       NaN        NaN
+  z037        z026 car_and_bike  transit  7.662    50.000       NaN             7.5       5.0      37.5        0.0
 ```
 
 The car's cost is the logsum over the pair's routes at the link-based SUE (the default for cars), and its time the
-mean over those routes. Transit's cost, 7.912, is the optimal strategy's expected cost; the choice of mode priced
-transit for this pair at 7.480, the logsum of its cheapest routes. The cheapest car route of every pair of zones, at free-flow times and at the run's
+mean over those routes. Transit's cost, 7.662, is the optimal strategy's expected cost; the choice of mode priced
+transit for this pair at 7.230, the logsum of its cheapest routes. The cheapest car route of every pair of zones, at free-flow times and at the run's
 congested times:
 
 ```python
@@ -91,7 +91,7 @@ omn.plot.od_matrix(congested, value="time_min", class_id="car_and_bike")
 
 ## What a skim leaves out
 
-- **A zone to itself** has no link to travel: its cost is the mode's constant, and its time and length are 0. A
+- **A zone to itself** has no link to travel: its cost, its time and its length are 0. A
   study that needs the time of trips inside a zone estimates it on its own (for example from the zone's size).
 - **A pair without a route** by the mode has an infinite cost and missing sums.
 - **`result.skims`** holds only the pairs with demand of each mode; **`omn.skim`** holds every pair, but for car,

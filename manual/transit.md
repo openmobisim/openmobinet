@@ -21,7 +21,9 @@ A transit journey is made of parts, and its cost is the sum of each part times t
 | Each boarding after the first | `transit_transfers` | transfers |
 | The walk from the last stop to the destination | `transit_egress_min` | min |
 | The fare of each line boarded | `money_eur` | euros |
-| The mode's constant | `is_transit` | 1 |
+
+Transit's alternative-specific constant, `is_transit`, is not a part of the cost: only the choice of mode adds it
+(see [The choice of mode](mode-choice)).
 
 To give each walk its own coefficient, the walking network is laid out three times: before the first ride (the
 access layer), between rides (the transfer layer) and after the last ride (the egress layer). A journey starts at
@@ -39,7 +41,7 @@ a set of attractive lines, and the rule to board the first vehicle of them to co
 together shortens the wait: the combined wait at a stop is `wait_factor` over the sum of the attractive lines'
 frequencies, and each line takes a share of the boardings in proportion to its frequency. Among all strategies the
 one of least expected cost is found for every destination, and the trips follow it: their flows on the lines are
-its expected flows. The skim's `cost` is the strategy's expected cost, its constant included.
+its expected flows. The skim's `cost` is the strategy's expected cost.
 
 The example network of the paper shows how. Four lines join four stops: line 1 from O to D in 25 minutes; line 2
 from O by X to Y (7 and 6 minutes); line 3 from X by Y to D (4 and 4 minutes); line 4 from Y to D (10 minutes);
@@ -103,7 +105,7 @@ $$P_r \propto \exp(-\mu\, c_r - b\,\ln PS_r),$$
 
 with $\mu$ the scale of [the choice of route](classes-and-costs.md#the-choice-of-route) (the setting `nest_scale`
 is $1/\mu$), $b$ the class's `transit_ln_path_size` (0, the plain logit, on the built-in cases) and
-$PS_r$ the route's path size by riding minutes. The skim's `cost` is the logsum of the routes, plus the constant.
+$PS_r$ the route's path size by riding minutes. The skim's `cost` is the logsum of the routes.
 
 **Settings.** `routes="logit"`, `max_routes` (6), `nest_scale` (0.5), `wait_factor`, `threads`.
 
@@ -146,23 +148,23 @@ for routes in ("strategies", "logit"):
 
 ```
 origin destination  class_id    mode  cost  time_min  length_m  in_vehicle_min  wait_min  walk_min  transfers
-  z037        z026 bike_only transit 7.912      50.0       NaN             7.5       5.0      37.5        0.0
+  z037        z026 bike_only transit 7.662      50.0       NaN             7.5       5.0      37.5        0.0
 origin destination  class_id    mode  cost  time_min  length_m  in_vehicle_min  wait_min  walk_min  transfers
-  z037        z026 bike_only transit  7.48    50.836       NaN           7.801     5.535      37.5      0.159
+  z037        z026 bike_only transit  7.23    50.836       NaN           7.801     5.535      37.5      0.159
  route                  legs  in_vehicle_min  time_min  cost  probability
-     0            B4:2:40>29             7.5      50.0 7.912        0.421
-     1            B2:2:36>34             7.5      50.0 7.912        0.421
-     2 B4:2:40>23;M1:2:23>22            11.0      55.5 9.052        0.043
-     3 B2:2:36>33;M2:2:33>27            11.0      55.5 9.052        0.043
-     4 B4:2:40>35;B2:2:35>34             7.5      55.0 9.138        0.036
-     5 B2:2:36>35;B4:2:35>29             7.5      55.0 9.138        0.036
+     0            B4:2:40>29             7.5      50.0 7.662        0.421
+     1            B2:2:36>34             7.5      50.0 7.662        0.421
+     2 B4:2:40>23;M1:2:23>22            11.0      55.5 8.802        0.043
+     3 B2:2:36>33;M2:2:33>27            11.0      55.5 8.802        0.043
+     4 B4:2:40>35;B2:2:35>34             7.5      55.0 8.888        0.036
+     5 B2:2:36>35;B4:2:35>29             7.5      55.0 8.888        0.036
 ```
 
 The strategy of this pair walks 37.5 minutes, waits 5 minutes for a bus that comes every 10 and rides 7.5
-minutes, at a cost of 7.912. The logit spreads the trips over six routes: the two best (two buses from different
+minutes, at a cost of 7.662. The logit spreads the trips over six routes: the two best (two buses from different
 stops, 50 minutes each) take 42.1 % each, and the others the rest; its expected parts are the mean over the routes,
 each weighted by its probability, so its expected transfers (0.159) are not a whole number. Its cost, the logsum
-7.48, lies below the cost of its cheapest route, as a logsum does when $b = 0$. A route's `legs` are its rides,
+7.23, lies below the cost of its cheapest route, as a logsum does when $b = 0$. A route's `legs` are its rides,
 `line:stop boarded>stop left`, joined by `;`.
 
 ## What a transit assignment returns
@@ -172,7 +174,7 @@ each weighted by its probability, so its expected transfers (0.159) are not a wh
 - `skims`: per pair with demand and class, the `cost` (the strategy's expected cost, or the logsum of the routes),
   and the expected parts: `in_vehicle_min`, `wait_min`, `walk_min`, `transfers` (boardings after the first) and
   `time_min` (the minutes ridden, waited and walked); `length_m` is missing.
-- `routes` (logit only): per route its `legs`, `in_vehicle_min`, `time_min`, `cost` (the constant included),
+- `routes` (logit only): per route its `legs`, `in_vehicle_min`, `time_min`, `cost`,
   `path_size`, `probability` and `flow`.
 - The record: the boardings per hour and the mean time of a trip, among the rest. A pair that no journey with at
   least one ride joins has an infinite cost, is not assigned, and is counted under `trips_without_route`.
@@ -180,9 +182,9 @@ each weighted by its probability, so its expected transfers (0.159) are not a wh
 ## Transit in the choice of mode
 
 In `omn.run`, transit is priced in the choice of mode by the logsum over each pair's `max_routes` cheapest transit
-routes, plus its constant, whichever way it is assigned: so every mode is priced by the logsum of at most
+routes, to which the choice adds its ASC `is_transit`, whichever way it is assigned: so every mode is priced by the logsum of at most
 `max_routes` routes. Under optimal strategies its flows on the lines are still those of the strategies. Its skims
 keep the assignment's own meaning: under strategies the skim's cost is the strategy's expected cost, which differs
 from the cost in the choice of mode: in the default runs of the built-in cases, the skim's cost minus the cost in
 the choice of mode is, over every pair and class, from -0.35 to +0.69 cost units on DOTNET and from -0.96 to +0.80
-on Delft; for the pair above it is 7.912 - 7.48 = +0.43.
+on Delft; for the pair above it is 7.662 - 7.23 = +0.43.
