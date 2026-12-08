@@ -20,6 +20,7 @@ exclude_patterns = ["_build", "_site", "_static", "Thumbs.db", ".DS_Store"]
 
 html_theme = "pydata_sphinx_theme"
 html_title = f"openmobinet {release}"
+html_baseurl = "https://openmobinet.github.io/"  # where the pages are published: each names its own address
 html_static_path = ["_static"]
 html_show_sourcelink = False  # the pages' Markdown sources are in the repository, not on the site
 html_copy_source = False

@@ -5,7 +5,8 @@ bikes, walkers and frequency-based transit are assigned to a network, and travel
 nested logit model whose costs come from those assignments. It is written for planners and for students and
 teachers of transport network modelling. The methods are written in Python with numpy, so that they can be read and
 changed; the searches on the graph (trees of shortest routes, the cheapest routes of a pair of zones, the optimal strategies
-of transit) run in a compiled core written in Rust, in parallel on the processor's cores.
+of transit) run in a compiled core written in Rust, in parallel on the processor's cores. Its manual is at
+https://openmobinet.github.io.
 
 ## Install
 
@@ -118,8 +119,8 @@ not need openmobisim to run.
 
 - [PARAMETERS.md](https://github.com/openmobisim/openmobinet/blob/main/PARAMETERS.md) lists every parameter with
   its unit, its default value and where that value comes from.
-- The [manual](https://github.com/openmobisim/openmobinet/tree/main/manual) compares the three methods of user
-  equilibrium on five networks whose equilibrium is known.
+- The [manual](https://openmobinet.github.io) explains every method, its settings and its tests, and compares the
+  three methods of user equilibrium on five networks whose equilibrium is known.
 - The docstrings of the functions (for example `help(omn.run)`) give their settings and the columns of their tables.
 
 ## Licence
