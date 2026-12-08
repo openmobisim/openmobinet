@@ -311,20 +311,20 @@ def mode_logsums_of(network, classes, transit, by_mode, results, rows, named, sk
     by_key = skims.set_index(["origin", "destination", "class_id", "mode"])["logsum"]
     logsum = np.full((len(pairs), len(MODES)), np.inf)
     for m, mode in enumerate(MODES):
-        at = pd.MultiIndex.from_frame(pairs.assign(mode=mode))
-        logsum[:, m] = by_key.reindex(at).to_numpy(dtype=float)
-        missing = {}
-        for class_id, wanted in modes_of.items():
+        keys = pd.MultiIndex.from_frame(pairs.assign(mode=mode))
+        logsum[:, m] = by_key.reindex(keys).to_numpy(dtype=float)
+        unheld = {}
+        for class_id, its_modes in modes_of.items():
             of_class = (pairs["class_id"] == class_id).to_numpy()
-            if m not in wanted:  # not a mode of the class
+            if m not in its_modes:  # not a mode of the class
                 logsum[of_class, m] = np.inf
                 continue
-            missing[class_id] = np.flatnonzero(of_class & np.isnan(logsum[:, m]))
-        missing = {class_id: at for class_id, at in missing.items() if len(at)}
-        if missing:
+            unheld[class_id] = np.flatnonzero(of_class & np.isnan(logsum[:, m]))
+        unheld = {class_id: rows_of for class_id, rows_of in unheld.items() if len(rows_of)}
+        if unheld:
             source = route_source(network, classes, transit, mode, by_mode[mode], results.get(mode))
-            for class_id, one in source.sets({class_id: pairs.iloc[at] for class_id, at in missing.items()}, search=True).items():
-                logsum[missing[class_id], m] = one.logsum
+            for class_id, one in source.sets({class_id: pairs.iloc[rows_of] for class_id, rows_of in unheld.items()}, search=True).items():
+                logsum[unheld[class_id], m] = one.logsum
     least = np.min(logsum, axis=1, initial=np.inf)
     reached = np.isfinite(least)
     over = np.full(len(pairs), np.inf)

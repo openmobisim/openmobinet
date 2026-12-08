@@ -106,6 +106,12 @@ class Loads(Assigned):
         self.lengths = network._links["length_m"].to_numpy(dtype=float)[graph.link_rows]
         self.pairs = pairs_of(rows)
 
+    def demand_of(self, class_id):
+        """The pairs (origin, destination) the class had trips of in this assignment."""
+        pairs = self.pairs.reset_index()
+        mine = pairs[pairs["class_id"] == class_id]
+        return set(zip(mine["origin"].astype(str), mine["destination"].astype(str)))
+
     @classmethod
     def one(cls, network, graph, rows, class_costs, final_times, run):
         """The single load of an assignment without congestion, made at the classes' costs `class_costs` (per
@@ -210,6 +216,13 @@ class SetRoutes(Assigned):
     def __init__(self, network, graph, chosen, final_costs, final_times, run):
         super().__init__(graph, final_costs, final_times, run)
         self.chosen = chosen
+
+    def demand_of(self, class_id):
+        """The pairs (origin, destination) the class had trips of in this assignment."""
+        if class_id not in self.chosen:
+            return set()
+        pairs = self.chosen[class_id]["pairs"]
+        return set(zip(pairs["origin"].astype(str), pairs["destination"].astype(str)))
 
     def found(self, origins, destinations, class_id=None):
         """Every route of the pairs (origins[i], destinations[i]) for each class with trips between them (or the
@@ -366,7 +379,9 @@ class RouteSource:
                 mine = used[(used["class_id"] == class_id).to_numpy()]
                 for origin, destination, arcs in zip(mine["origin"].tolist(), mine["destination"].tolist(), mine["arcs"].tolist()):
                     of_pair.setdefault((origin, destination), []).append(arcs)
-            missing = list(dict.fromkeys(pair for pair in ends if pair not in of_pair and pair[0] != pair[1])) if search else []
+            # A pair the assignment had trips of keeps what it found (no route: none); only pairs without demand are searched.
+            with_demand = self.loads.demand_of(class_id) if self.loads is not None else set()
+            missing = list(dict.fromkeys(pair for pair in ends if pair not in of_pair and pair not in with_demand and pair[0] != pair[1])) if search else []
             cost = self.link_costs(class_id)
             if missing:
                 penalty = (self.run["link_penalty"], self.run["path_size_penalty"])

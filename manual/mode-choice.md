@@ -134,7 +134,7 @@ trips and the bike for 29.4 %; those of `bike_only` ride for 99.7 %.
 
 ## Skims and the logsum in the choice of mode
 
-Every mode's skim holds both: its `cost`, the least-cost path at the final times, and its `logsum`,
+Every mode's skim holds both: its `cost`, that of the pair's cheapest route at the final times, and its `logsum`,
 which for a pair with demand is the logsum the choice of mode takes (see [Skims](skims)). The two differ wherever
 the assignment used several routes for a pair. In a run of DOTNET with its cars at the DUE
 (`routes={"car": "shortest"}`, 1.28 seconds), 987 of the 3 196 pairs and classes used several routes, and their

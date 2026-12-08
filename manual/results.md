@@ -40,9 +40,9 @@ of the link at the final times, in its cost units).
 | `origin`, `destination`, `class_id`, `mode` | text | The pair, the class and the mode. |
 | `cost` | cost units | Car, bike, walk: the cost of the cheapest of the pair's routes at the final times (those the assignment used; for a pair without demand, those of the route-set search). Transit: the cost of its cheapest transit route, each line with its own wait, whichever way transit is assigned (the optimal strategy's expected cost is `strategy_cost`). |
 | `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs; walking: its cost; transit: over its cheapest transit routes (see [Skims](skims)). |
-| `time_min` | min | Along the least-cost path; transit: the minutes ridden, waited and walked. |
+| `time_min` | min | Along the pair's cheapest route (that of `cost`); transit: the minutes ridden, waited and walked along it. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
-| other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the least-cost path. |
+| other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the pair's cheapest route. |
 | `access_walk_min`, `first_wait_min`, `in_vehicle_min`, `transfer_walk_min`, `transfer_wait_min`, `transfers`, `egress_walk_min`, `fare_eur` | min, min, min, min, min, transfers, min, euros | Transit only: the parts of a journey along the cheapest transit route (see [Skims](skims)). |
 | `strategy_cost`, `strategy_in_vehicle_min`, `strategy_wait_min`, `strategy_walk_min`, `strategy_transfers`, `strategy_time_min` | cost units, min, min, min, transfers, min | Transit only: the optimal strategy's expected cost and parts (see [Transit](transit)). |
 

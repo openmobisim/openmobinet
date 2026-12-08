@@ -317,18 +317,56 @@ def test_the_logsums_over_the_modes_of_every_pair_hold_every_pair():
     assert len(car_and_bike([("A", "B", "c", "car;bike", 100.0)], skim_pairs="all").mode_logsums) == 2 * 2
 
 
-# A model makes its skims, and a run its logsums over the modes, only when they are read.
-def test_a_run_makes_its_skims_only_when_they_are_read():
-    assert "skims (made when read)" in repr(car_and_bike([("A", "B", "c", "car;bike", 100.0)]))
+# A model makes its skims, and a run its logsums over the modes, only when they are read. A skim, and nothing else,
+# takes each pair's cheapest route (`RouteSet.cheapest`): no such call while the model runs, some when the skims are read.
+@pytest.fixture
+def cheapest_calls(monkeypatch):
+    from openmobinet import logit
+
+    calls, real = [], logit.RouteSet.cheapest
+
+    def counted(self, route_cost):
+        calls.append(1)
+        return real(self, route_cost)
+
+    monkeypatch.setattr(logit.RouteSet, "cheapest", counted)
+    return calls
 
 
-def test_a_run_makes_its_logsums_over_the_modes_only_when_they_are_read():
-    assert "mode_logsums (made when read)" in repr(car_and_bike([("A", "B", "c", "car;bike", 100.0)]))
+def test_a_run_makes_its_skims_only_when_they_are_read(cheapest_calls):
+    result = car_and_bike([("A", "B", "c", "car;bike", 100.0)])
+    before = len(cheapest_calls)
+    result.skims
+    assert (before, len(cheapest_calls) > 0) == (0, True)
 
 
-def test_an_assignment_makes_its_skims_only_when_they_are_read():
+def test_a_run_makes_its_logsums_over_the_modes_only_when_they_are_read(cheapest_calls):
+    result = car_and_bike([("A", "B", "c", "car;bike", 100.0)])
+    before = len(cheapest_calls)
+    result.mode_logsums
+    assert (before, len(cheapest_calls) > 0) == (0, True)
+
+
+def test_an_assignment_makes_its_skims_only_when_they_are_read(cheapest_calls):
     demand = demand_of(TWO, [("O", "D", "everyone", "car", 100.0)])
-    assert "skims (made when read)" in repr(omn.assign(TWO, demand, mode="car", routes="shortest", congestion=False))
+    result = omn.assign(TWO, demand, mode="car", routes="shortest", congestion=False)
+    before = len(cheapest_calls)
+    result.skims
+    assert (before, len(cheapest_calls) > 0) == (0, True)
+
+
+def test_a_pair_with_demand_but_no_route_is_not_searched_again(monkeypatch):
+    # D to O has trips and no route (no link leads back): its skim keeps what the assignment found, no route,
+    # without a route-set search.
+    from openmobinet import logit
+
+    searched, real = [], logit.searched_routes
+    monkeypatch.setattr(logit, "searched_routes", lambda *a, **k: searched.append(1) or real(*a, **k))
+    demand = demand_of(TWO, [("O", "D", "everyone", "car", 100.0), ("D", "O", "everyone", "car", 100.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        skims = omn.assign(TWO, demand, mode="car", routes="shortest", congestion=False).skims
+    assert (len(searched), skims.set_index(["origin", "destination"]).loc[("D", "O"), "cost"]) == (0, np.inf)
 
 
 # One line A from stop S1 (zone O) to stop S2 (zone D), every 10 min, riding 10 min; the class pays 1 per minute
@@ -345,8 +383,11 @@ def one_line(**settings):
         return omn.assign_transit(network, transit, demand, classes, **settings)
 
 
-def test_a_transit_assignment_makes_its_skims_only_when_they_are_read():
-    assert "skims (made when read)" in repr(one_line())
+def test_a_transit_assignment_makes_its_skims_only_when_they_are_read(cheapest_calls):
+    result = one_line()
+    before = len(cheapest_calls)
+    result.skims
+    assert (before, len(cheapest_calls) > 0) == (0, True)
 
 
 def test_transits_logsum_in_the_skims_leaves_out_the_asc():
