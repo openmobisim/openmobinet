@@ -218,6 +218,18 @@ class StopGraph:
         walking = np.where(np.isin(self.kind, (ACCESS, EGRESS, TRANSFER)), self.amount, 0.0)
         return [self.riding_minutes, np.where(boarding, wait_factor * self.headway, 0.0), walking, later.astype(float)]
 
+    def route_parts_of(self, wait_factor):
+        """The parts of a journey as its cost counts them, in the order of `transit.ROUTE_PARTS`, each as a value per
+        arc: the minutes walked to the first stop, waited for the first line (`wait_factor` times its headway),
+        ridden, walked between rides, waited for later lines, the boardings after the first, the minutes walked from
+        the last stop, and the fares paid. A route's cost is the sum of each part times the class's coefficient."""
+        later, boarding = np.isin(self.kind, (BOARD_AGAIN, CHANGE)), np.isin(self.kind, (BOARD_FIRST, BOARD_AGAIN, CHANGE))
+        walked = [np.where(self.kind == kind, self.amount, 0.0) for kind in (ACCESS, TRANSFER, EGRESS)]
+        first_wait = np.where(self.kind == BOARD_FIRST, wait_factor * self.headway, 0.0)
+        later_wait = np.where(later, wait_factor * self.headway, 0.0)
+        fares = np.where(boarding, self.amount, 0.0)
+        return [walked[0], first_wait, self.riding_minutes, walked[1], later_wait, later.astype(float), walked[2], fares]
+
     def minutes_of(self, wait_factor):
         """The minutes of every arc: ridden, waited for the line boarded, or walked."""
         riding, waiting, walking, _ = self.parts_of(wait_factor)
@@ -309,6 +321,17 @@ def stop_graph_of(network, transit, classes=None, class_id=None):
     return graph
 
 
+def route_sets(network, transit, classes, class_id, origin_nodes, destination_nodes, run):
+    """The transit routes of each pair of zone nodes (origin_nodes[i], destination_nodes[i]) of one class: the one
+    place the loading, the choice of mode and the skims take them from: its `max_routes` cheapest routes
+    (`StopGraph.routes`) at the class's costs (`StopGraph.costs_of`, each line with its own wait). Returns the
+    class's graph of stops (its walks avoid the links it is barred from), the `RouteSet` and each route's cost."""
+    graph = stop_graph_of(network, transit, classes, class_id)
+    cost = graph.costs_of(classes, class_id, run["wait_factor"])
+    routes = graph.routes(cost, origin_nodes, destination_nodes, run["max_routes"], run["threads"])
+    return graph, routes, routes.sum(cost)
+
+
 def load(network, transit, rows, classes, run):
     """The logit loading of the demand `rows` (as `assign.demand_rows` gives them) on their routes.
 
@@ -325,14 +348,11 @@ def load(network, transit, rows, classes, run):
         mine = rows[(rows["class_id"] == class_id).to_numpy()]
         if len(mine) == 0:
             continue
-        graph = stop_graph_of(network, transit, classes, class_id)
         coefficients = classes[class_id]["coefficients"]
         pairs = mine.groupby(["origin", "destination"], sort=False).agg(
             origin_node=("origin_node", "first"), destination_node=("destination_node", "first"), trips_per_h=("trips_per_h", "sum")
         )
-        cost = graph.costs_of(classes, class_id, run["wait_factor"])
-        routes = graph.routes(cost, pairs["origin_node"], pairs["destination_node"], run["max_routes"], run["threads"])
-        route_cost = routes.sum(cost)
+        graph, routes, route_cost = route_sets(network, transit, classes, class_id, pairs["origin_node"], pairs["destination_node"], run)
         probability, logsum = routes.probabilities(route_cost, run["nest_scale"], coefficients["transit_ln_path_size"])
         flow = probability * pairs["trips_per_h"].to_numpy()[routes.pair]
         _, volume = volumes.setdefault(id(graph), (graph, np.zeros(len(graph.kind))))

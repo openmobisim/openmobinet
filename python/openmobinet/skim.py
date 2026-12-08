@@ -30,6 +30,17 @@ def final_times(network, mode, result):
     return mode_times(network, mode, result.links[result.links["mode"] == mode].set_index("link_id")["time_min"])
 
 
+def shown_minutes(skims):
+    """Each skim row's minutes as the map and the choice tree show them: transit's the optimal strategy's expected
+    minutes (`strategy_time_min`), the minutes its trips spend under optimal strategies; every other mode's
+    `time_min`, along its cheapest route."""
+    minutes = skims["time_min"].to_numpy(dtype=float).copy()
+    if "strategy_time_min" in skims.columns:
+        transit = (skims["mode"] == "transit").to_numpy()
+        minutes[transit] = skims["strategy_time_min"].to_numpy(dtype=float)[transit]
+    return minutes
+
+
 def every_pair(zones):
     """Every pair of the zones `zones`, each zone to itself among them, origin by origin: `origin`, `destination`."""
     zones = np.asarray(list(zones), dtype=object)
@@ -125,7 +136,7 @@ def of_assignment(network, classes, mode, time_min, rows, run, loads, counts=Non
     return road_skims(network, classes, mode, time_min, by_class, run, loads)
 
 
-def skim(network, classes=None, mode="car", link_times=None, threads=0, **settings):
+def skim(network, classes=None, mode="car", link_times=None, transit=None, threads=0, **settings):
     """The skims of `mode` for every pair of zones (a zone to itself among them) and class (`road_skims`): `cost`,
     the cost of the pair's least-cost path (the cheapest route of its set; the ASC is no cost), `logsum` over the
     pair's routes, and `time_min`, `length_m` and the class's other cost attributes summed along that path.
@@ -137,10 +148,21 @@ def skim(network, classes=None, mode="car", link_times=None, threads=0, **settin
     times that of the zone nearest by cost. A pair without a route has an infinite cost and missing sums. Zones
     without a node are left out, and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per
     core. The settings are those of `omn.assign`, at its defaults.
+
+    Transit (`mode="transit"`, with its lines `transit`): `cost` and the parts of a journey along the pair's cheapest
+    transit route, `logsum` over its `max_routes` cheapest transit routes, and the optimal strategy's expected cost
+    and parts (`transit.transit_skims`); the settings are those of `omn.assign_transit`.
     """
     from openmobinet.assign import settings_of  # here: the assignment imports this module
 
     classes = Classes() if classes is None else classes
+    if mode == "transit":
+        from openmobinet.transit import settings_of as transit_settings, transit_skims  # here: transit imports this module
+
+        if transit is None:
+            raise ValueError("skim: transit needs its lines, `transit`")
+        pairs = every_pair(mode_graph(network, "walk").zone_node)
+        return transit_skims(network, transit, classes, {class_id: pairs for class_id in classes.ids}, transit_settings({**settings, "threads": threads}))
     run = settings_of(mode, {**settings, "threads": threads})
     pairs = every_pair(mode_graph(network, mode).zone_node)
     by_class = {class_id: pairs for class_id in costed_classes(network, classes, mode, set(), {})}

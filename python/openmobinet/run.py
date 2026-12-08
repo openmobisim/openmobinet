@@ -92,7 +92,7 @@ def settings_of(given, counts=None):
     for mode in ("bike", "walk"):
         by_mode[mode] = road_settings(mode, {name: value for name, value in shared.items() if name in UNCONGESTED} | {"routes": routes.get(mode)}, counts)
     by_mode["walk"]["max_routes"] = 1  # walkers take their shortest path: their route set is that one route
-    taken = {name: given[name] for name in ("wait_factor", "max_routes", "nest_scale", "threads") if name in given}
+    taken = {name: given[name] for name in ("wait_factor", "max_routes", "nest_scale", "skim_pairs", "intrazonal_share", "threads") if name in given}
     by_mode["transit"] = transit_settings({**taken, "routes": routes.get("transit", TRANSIT_DEFAULTS["routes"])})
     loop["max_seconds"] = by_mode["car"]["max_seconds"]
     loop["threads"] = thread_count(given.get("threads", 0))

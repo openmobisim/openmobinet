@@ -26,7 +26,7 @@ def paper():
 
 
 def test_the_expected_time_from_o_to_d_is_27_75_min(paper):
-    assert paper.skims["cost"].tolist() == pytest.approx([27.75], rel=1e-12)
+    assert paper.skims["strategy_cost"].tolist() == pytest.approx([27.75], rel=1e-12)
 
 
 def test_the_lines_carry_the_papers_volumes_per_traveller(paper):
