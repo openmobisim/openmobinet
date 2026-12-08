@@ -147,3 +147,99 @@ def test_a_runs_car_skims_of_every_pair_keep_the_logsum_of_the_routes_its_assign
     # As above: at the DUE each link carries 1 000 cars, 11.5 min; the plain logit over the two: 1.15 - 0.5 ln 2.
     skims = run_of_two_equal_links(skim_pairs="all").skims.set_index(["origin", "destination"])
     assert skims.loc[("O", "D"), "logsum"] == pytest.approx(1.15 - 0.5 * math.log(2.0), rel=1e-9)
+
+
+def test_a_zone_to_itself_takes_its_nearest_zone_not_another():
+    # From O: D in 10 min, E in 20 min. O to itself: 0.5 * 10 = 5.
+    network = network_of([("od", "O", "D", 10.0, None), ("oe", "O", "E", 20.0, None)], {"O": 0.0, "D": 5000.0, "E": -5000.0})
+    skims = omn.skim(network, mode="car").set_index(["origin", "destination"])
+    assert skims.loc[("O", "O"), "cost"] == pytest.approx(5.0, rel=1e-12)
+
+
+def test_a_zone_to_itself_leaves_out_the_modes_asc():
+    # O to D 10 min; the car's ASC of 5 is part of no cost: O to itself 5.
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+    skims = omn.skim(TWO, classes, mode="car").set_index(["origin", "destination"])
+    assert skims.loc[("O", "O"), "cost"] == pytest.approx(5.0, rel=1e-12)
+
+
+def test_a_runs_every_pair_skims_are_at_the_final_times():
+    # The congested network above in a run: Q to D costs 11.5 at the final times (by c), 11 at free flow (by O and a).
+    demand = demand_of(CONGESTED, [("O", "D", "everyone", "car", 2000.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        skims = omn.run(CONGESTED, demand, routes={"car": "shortest"}, gap=1e-9, skim_pairs="all").skims
+    assert skims.set_index(["origin", "destination"]).loc[("Q", "D"), "cost"] == pytest.approx(11.5, rel=1e-9)
+
+
+# A logit assignment's skims are at its final times. The SUE of two links side by side, 10 and 12 min, 1 000 veh/h
+# each, 1 500 cars at 0.1 per minute, nest_scale 0.5: link one carries x = 1 500 / (1 + exp((c1(x) - c2(1 500 - x)) /
+# 0.5)), found by bisection; the pair's cost is the cheaper link's cost at those times.
+def test_a_logit_equilibriums_skim_is_the_least_cost_at_its_final_times():
+    def cost(minutes, flow):
+        return 0.1 * minutes * (1.0 + 0.15 * (flow / 1000.0) ** 4)
+
+    low, high = 0.0, 1500.0
+    for _ in range(200):
+        x = 0.5 * (low + high)
+        low, high = (x, high) if x < 1500.0 / (1.0 + math.exp((cost(10.0, x) - cost(12.0, 1500.0 - x)) / 0.5)) else (low, x)
+    network = network_of([("ten", "O", "D", 10.0, 1000.0), ("twelve", "O", "D", 12.0, 1000.0)], {"O": 0.0, "D": 5000.0})
+    classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 0.1}}})
+    demand = demand_of(network, [("O", "D", "everyone", "car", 1500.0)])
+    skims = omn.assign(network, demand, classes, mode="car", routes="logit", route_set="fixed", gap=1e-12, max_iterations=100000).skims
+    assert skims["cost"].tolist() == pytest.approx([min(cost(10.0, x), cost(12.0, 1500.0 - x))], rel=1e-6)
+
+
+def test_walkings_logsum_is_its_shortest_path_alone():
+    # Two walks of 1 000 m side by side: 12.5 min at 4.8 km/h; one path, so the logsum is 12.5 (two routes: 12.5 - 0.5 ln 2).
+    nodes = pd.DataFrame({"node_id": ["O", "D"], "x_m": [0.0, 1000.0], "y_m": 0.0})
+    links = pd.DataFrame({"link_id": ["w1", "w2"], "upstream": "O", "downstream": "D", "modes": "walk", "length_m": 1000.0})
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
+    skims = omn.skim(network, mode="walk").set_index(["origin", "destination"])
+    assert skims.loc[("O", "D"), "logsum"] == pytest.approx(12.5, rel=1e-12)
+
+
+def test_a_searched_logsum_holds_the_path_size_term():
+    # Three bike routes of 6 km (24 min at 15 km/h): two share their first 2 km (path size 5/6 each), one nothing
+    # (1). With b = -1: -0.5 ln((5/6 + 5/6 + 1) exp(-48)) = 24 - 0.5 ln(8/3).
+    nodes = pd.DataFrame({"node_id": ["O", "A", "D"], "x_m": [0.0, 2000.0, 6000.0], "y_m": 0.0})
+    links = pd.DataFrame({
+        "link_id": ["oa", "ad1", "ad2", "od"], "upstream": ["O", "A", "A", "O"], "downstream": ["A", "D", "D", "D"],
+        "modes": "bike", "length_m": [2000.0, 4000.0, 4000.0, 6000.0],
+    })  # fmt: skip
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
+    classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 1.0, "bike_ln_path_size": -1.0}}})
+    skims = omn.skim(network, classes, mode="bike").set_index(["origin", "destination"])
+    assert skims.loc[("O", "D"), "logsum"] == pytest.approx(24.0 - 0.5 * math.log(8.0 / 3.0), rel=1e-12)
+
+
+def test_a_pair_with_demand_takes_the_routes_its_assignment_used_not_the_search():
+    # Links of 10 and 10.5 min, no capacity: all-or-nothing uses link one alone, so the logsum is 10 (the search
+    # would find both: 10 - 0.5 ln(1 + exp(-1))).
+    network = network_of([("one", "O", "D", 10.0, None), ("two", "O", "D", 10.5, None)], {"O": 0.0, "D": 5000.0})
+    demand = demand_of(network, [("O", "D", "everyone", "car", 100.0)])
+    skims = omn.assign(network, demand, mode="car", routes="shortest", congestion=False).skims
+    assert skims["logsum"].tolist() == pytest.approx([10.0], rel=1e-12)
+
+
+def test_a_runs_shares_do_not_depend_on_the_pairs_skimmed():
+    nodes = pd.DataFrame({"node_id": ["O", "D"], "x_m": [0.0, 3000.0], "y_m": 0.0})
+    links = pd.DataFrame({
+        "link_id": ["car", "bike"], "upstream": "O", "downstream": "D", "modes": ["car", "bike"], "length_m": 3000.0,
+        "car_time_min": [10.0, np.nan], "capacity_veh_h": [1000.0, np.nan],
+    })  # fmt: skip
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
+    demand = demand_of(network, [("O", "D", "everyone", "car;bike", 1500.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        shares = [omn.run(network, demand, skim_pairs=pairs).modes["share"].tolist() for pairs in ("demand", "all")]
+    assert shares[0] == shares[1]
+
+
+def test_every_pair_skims_leave_out_a_class_whose_cost_cannot_be_made():
+    # Class b has no trips and pays for a link column the links lack: its skims are left out, with a warning.
+    classes = omn.Classes({"everyone": {}, "b": {"coefficients": {"car_drive_min": 1.0, "car.nowhere_m": 0.1}}})
+    demand = demand_of(TWO, [("O", "D", "everyone", "car", 100.0)])
+    with pytest.warns(omn.TableWarning, match="classes_without_cost"):
+        skims = omn.assign(TWO, demand, classes, mode="car", routes="shortest", congestion=False, skim_pairs="all").skims
+    assert set(skims["class_id"]) == {"everyone"}

@@ -37,14 +37,15 @@ of the link at the final times, in its cost units).
 | Column | Unit | Meaning |
 |---|---|---|
 | `origin`, `destination`, `class_id`, `mode` | text | The pair, the class and the mode. |
-| `cost` | cost units | Shortest routes (all-or-nothing, DUE, system optimum): the least cost at the final times. Logit: the logsum over the pair's routes. Transit: the strategy's expected cost, or the logsum of its routes. |
-| `time_min` | min | Along the cheapest route; under the logit, the mean over the routes, each weighted by its probability; transit: the minutes ridden, waited and walked. |
+| `cost` | cost units | Car, bike, walk: the cost of the least-cost path at the final times, whatever the assignment. Transit: the strategy's expected cost, or the logsum of its routes. |
+| `logsum` | cost units | Car, bike, walk: the logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs; walking: its cost (see [Skims](skims)). |
+| `time_min` | min | Along the least-cost path; transit: the minutes ridden, waited and walked. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
-| other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the route as `time_min` is. |
+| other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the least-cost path. |
 | `in_vehicle_min`, `wait_min`, `walk_min`, `transfers` | min, min, min, transfers | Transit only: the expected parts of a journey (see [Transit](transit)). |
 
-The skims of a model hold the pairs with demand of the mode. `omn.skim(network, classes, mode, link_times=None)`
-gives the skims of every pair of zones, at free-flow times or at the times given (a Series of minutes by
+The skims of a model hold the pairs with demand of the mode, or every pair with `skim_pairs="all"`.
+`omn.skim(network, classes, mode, link_times=None)` gives the skims of every pair of zones, at free-flow times or at the times given (a Series of minutes by
 `link_id`, such as a result's car times); `omn.shortest_route(network, origin, destination, ...)` gives the
 cheapest route of one pair:
 

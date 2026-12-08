@@ -138,8 +138,18 @@ def of_assignment(network, classes, mode, time_min, rows, run, loads):
     demand its logsum is over the routes the assignment used (`loads.logsums`, as the choice of mode takes it)."""
     known = logsums(network, classes, mode, run, rows, loads) if mode != "walk" and len(rows) else {}
     if run["skim_pairs"] == "all":
-        pairs = every_pair(mode_graph(network, mode).zone_node)
-        by_class = {class_id: pairs for class_id in classes.ids}
+        pairs, with_trips, unmade, by_class = every_pair(mode_graph(network, mode).zone_node), set(rows["class_id"]), [], {}
+        for class_id in classes.ids:
+            try:
+                costs.fixed_cost(network, classes, class_id, mode)
+            except ValueError:  # a class without trips whose cost names a column the links lack (`assign.link_costs`)
+                if class_id in with_trips:
+                    raise
+                unmade.append(f"{class_id} by {mode}")
+                continue
+            by_class[class_id] = pairs
+        about = "class(es) without trips whose cost cannot be made (a coefficient or its barred links name a column the links lack): left out of the skims of every pair"
+        tables.warn({}, "classes_without_cost", unmade, about)
     else:
         by_class = {class_id: rows[rows["class_id"] == class_id][["origin", "destination"]].drop_duplicates() for class_id in classes.ids}
     return pair_skims(network, classes, mode, time_min, by_class, run, known)
@@ -150,7 +160,8 @@ def of_result(network, classes, mode, result, run):
     "all"`), and say so in its record; a pair with demand keeps the logsum over the routes its assignment used."""
     times = result.links[result.links["mode"] == mode].set_index("link_id")["time_min"]
     rows = result.skims[["origin", "destination", "class_id"]]  # the pairs with demand of each class
-    result.skims = of_assignment(network, classes, mode, mode_times(network, mode, times), rows, run, result.loads[mode])
+    every = {**run, "skim_pairs": "all"}
+    result.skims = of_assignment(network, classes, mode, mode_times(network, mode, times), rows, every, result.loads[mode])
     result.record["settings"].update(skim_pairs="all", intrazonal_share=run["intrazonal_share"])
 
 

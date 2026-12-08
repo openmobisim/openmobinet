@@ -221,7 +221,7 @@ def run(network, demand, classes=None, transit=None, **settings):
         if mode == "transit":
             cost[mine, m] = transit_costs(network, transit, classes, by_mode[mode], rows[mine])
         else:  # by the routes its assignment starts from: the assignment without congestion, at free-flow times
-            first = assign_mode(network, transit, classes, rows[mine], np.ones(int(mine.sum())), mode, {**by_mode[mode], "congestion": False})
+            first = assign_mode(network, transit, classes, rows[mine], np.ones(int(mine.sum())), mode, {**by_mode[mode], "congestion": False, "skim_pairs": "demand"})
             cost[mine, m] = mode_costs(network, classes, mode, by_mode[mode], rows[mine], first)
     for m, mode in enumerate(MODES):
         cut = named[:, m] & ~np.isfinite(cost[:, m])
