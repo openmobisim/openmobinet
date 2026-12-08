@@ -62,7 +62,7 @@ LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3}
 DEFAULTS = {**LOOP_DEFAULTS, **ROAD_DEFAULTS, "wait_factor": TRANSIT_DEFAULTS["wait_factor"]}
 #: The settings of the assignment of bikes and of walkers (no congestion).
 UNCONGESTED = ("routes", "nest_scale", "max_routes", "link_penalty", "path_size_penalty", "threads")
-#: The settings of a road mode's cost in the choice of mode: the logit's scale and the routes it takes.
+#: The settings of a road mode's logsum in the choice of mode: the logit's scale and the routes it takes.
 ROUTE_SET = ("nest_scale", "max_routes")
 
 

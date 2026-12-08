@@ -7,7 +7,7 @@ destinations as columns, one value is one matrix. Studies of accessibility (how 
 a gravity or logsum measure), appraisal (the minutes a project saves between each pair) and reports of a network
 rest on skims. The choice of mode prices the modes in the same way, with one exception: it prices transit by the
 logsum of its cheapest routes, also when transit is assigned by optimal strategies, whose skim is the strategy's
-expected cost (see [The choice of mode](mode-choice.md#skims-and-the-cost-in-the-choice-of-mode)).
+expected cost (see [The choice of mode](mode-choice.md#skims-and-the-logsum-in-the-choice-of-mode)).
 
 openmobinet gives skims in two ways:
 

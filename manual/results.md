@@ -127,6 +127,11 @@ print(opened)
 Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes (24357 rows), skims (18680 rows), modes (18680 rows), lines (102 rows))
 ```
 
+A folder saved by openmobinet 0.1.0 opens too. Its costs held each mode's alternative-specific constant, which no
+cost holds now: on opening, the class's `is_<mode>` (from the record) is taken out of the `cost` of `skims` and
+`routes`, and the `modes` table's `cost` is split into `logsum` and `asc`, with one warning,
+`result_of_version_0_1`.
+
 A result keeps three things in memory only, so that a result opened from a folder has none of them: the `network`
 and the `transit` lines it ran on (the map of an opened result needs them: `opened.map("map.html", network,
 transit)`), and its `loads`: per road mode the routes its assignment used, from which they are found again (the

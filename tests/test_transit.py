@@ -103,7 +103,7 @@ def test_the_wait_follows_the_wait_factor():
 
 
 def test_the_modes_asc_is_part_of_no_cost():
-    # 84.5 without it; the ASC of 0.25 is part of no cost (the user, 2026-12-08).
+    # 84.5 without it; the ASC of 0.25 is part of no cost.
     assert cost(run(*one_transfer(), JOURNEY, {**PRICED, "is_transit": 0.25})) == pytest.approx([84.5], rel=1e-12)
 
 

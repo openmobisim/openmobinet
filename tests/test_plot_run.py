@@ -177,11 +177,19 @@ def test_the_choice_tree_shows_each_modes_share_and_each_routes_probability():
 
 
 def test_the_choice_tree_shows_a_modes_asc_apart_from_its_logsum():
-    """An ASC of 0.5 on the bike in both classes: the bike's box gives it beside its logsum (the user, 2026-12-08)."""
+    """An ASC of 0.5 on the bike in both classes: the bike's box gives it beside its logsum."""
     result = modes_result()
     result.modes["asc"] = np.where(result.modes["mode"] == "bike", 0.5, 0.0)
     texts = [t.get_text() for t in omn.plot.choice_tree(result, "A", "B").texts]
     assert "bike: 30.0% · logsum 2.00 · ASC 0.50" in texts
+
+
+def test_the_choice_tree_leaves_out_an_asc_that_differs_between_the_classes_added():
+    """Bike ASC 0.5 in class x and 0 in class y: no one ASC explains the bike's share of both, so none is shown."""
+    result = modes_result()
+    result.modes["asc"] = np.where((result.modes["mode"] == "bike") & (result.modes["class_id"] == "x"), 0.5, 0.0)
+    texts = [t.get_text() for t in omn.plot.choice_tree(result, "A", "B").texts]
+    assert "bike: 30.0% · logsum 2.00" in texts
 
 
 def test_a_pair_without_trips_has_no_choice_tree():

@@ -372,7 +372,7 @@ def test_each_class_takes_its_own_path_size_coefficient():
     assert shares == pytest.approx(expected, rel=1e-12)
 
 
-# A class's ASC of the mode, `is_car`, is part of no cost (the user, 2026-12-08): the skims' and the routes' costs
+# A class's ASC of the mode, `is_car`, is part of no cost: the skims' and the routes' costs
 # leave it out, and it changes no choice between routes. Two links of 10 and 13 min, no congestion; the class pays
 # 1 per minute and has an ASC of 5.
 CONSTANT = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})

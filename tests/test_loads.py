@@ -106,7 +106,7 @@ def test_without_congestion_a_pairs_route_is_its_shortest_route_by_networkx():
 @pytest.mark.parametrize("congestion", [False, True], ids=["all_or_nothing", "due"])
 def test_a_routes_cost_leaves_out_the_modes_asc(congestion):
     # One link of 10 min without a capacity (its time never changes), 1 per minute: 10. The car's ASC of +3 is part
-    # of no cost (the user, 2026-12-08).
+    # of no cost.
     classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 1.0, "is_car": 3.0}}})
     case = case_of([("ab", "A", "B", 10.0, np.nan, 0.15, 4.0)], [("A", "B", 100.0)], classes)
     with warnings.catch_warnings():

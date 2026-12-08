@@ -294,8 +294,7 @@ def test_a_modes_cost_holds_the_path_size_term():
     assert logsum_of(result, "bike") == pytest.approx(2.4 - 0.5 * math.log(8.0 / 3.0), rel=1e-12)
 
 
-# One route per mode (`max_routes` 1): every mode's logsum is its least cost, and its ASC is apart (the user,
-# 2026-12-08). Car: links of 10 and 12 min (0.1 per minute): 1.0. Bike: 3 and 3.5 km, 12 and 14 min: 1.2. Walk: 3 km,
+# One route per mode (`max_routes` 1): every mode's logsum is its least cost, and its ASC is apart. Car: links of 10 and 12 min (0.1 per minute): 1.0. Bike: 3 and 3.5 km, 12 and 14 min: 1.2. Walk: 3 km,
 # 37.5 min at 4.8 km/h, 0.165 per minute: 6.1875, and an ASC of 0.5. Transit: stops on A and B; line L every 10 min
 # in 6 min (a wait of 5 min), line K every 20 min in 5 min (a wait of 10 min), 0.1 per minute riding and waiting:
 # L costs 0.5 + 0.6 = 1.1, K 1.0 + 0.5 = 1.5, and an ASC of 0.25.
@@ -327,13 +326,28 @@ def test_the_modes_table_gives_each_modes_asc_apart():
     assert result.modes.set_index("mode")["asc"].to_dict() == {"car": 0.0, "bike": 0.0, "walk": 0.5, "transit": 0.25}
 
 
-# The ASC enters the choice of mode beside the logsum: U_m = -ASC_m - L_m + e_m (the user, 2026-12-08). Car and bike
+# The ASC enters the choice of mode beside the logsum: U_m = -ASC_m - L_m + e_m. Car and bike
 # of one route each, without congestion: car 1.0 with an ASC of 0.5, bike 1.2 with none, so the car's share is
 # exp(-1.5) / (exp(-1.5) + exp(-1.2)).
 def test_the_asc_enters_the_choice_of_mode_beside_the_logsum():
     network = network_of([car("car", 10.0), bike("bike", 3000.0)])
     result = run(network, [("A", "B", "c", "car;bike", 100.0)], {**TENTH, "is_car": 0.5})
     assert share_of(result, "car") == pytest.approx(math.exp(-1.5) / (math.exp(-1.5) + math.exp(-1.2)), rel=1e-12)
+
+
+# Each class adds its own ASCs. Car 1.0 and bike 1.2 for both classes; class one has an ASC of 0.5 by car, class two
+# -0.3 by car and 0.1 by bike: the car's shares are 1 / (1 + exp(1.5 - 1.2)) and 1 / (1 + exp(0.7 - 1.3)).
+def test_each_class_adds_its_own_ascs_in_the_choice_of_mode():
+    network = network_of([car("car", 10.0), bike("bike", 3000.0)])
+    classes = omn.Classes({"one": {"coefficients": {**TENTH, "is_car": 0.5}}, "two": {"coefficients": {**TENTH, "is_car": -0.3, "is_bike": 0.1}}})
+    rows = [("A", "B", "one", "car;bike", 100.0), ("A", "B", "two", "car;bike", 100.0)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        demand = omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
+        modes = omn.run(network, demand, classes).modes
+    shares = modes[modes["mode"] == "car"].set_index("class_id")["share"].to_dict()
+    expected = {"one": 1.0 / (1.0 + math.exp(0.3)), "two": 1.0 / (1.0 + math.exp(-0.6))}
+    assert shares == pytest.approx(expected, rel=1e-12)
 
 
 def test_the_cost_of_transit_is_the_logsum_of_its_routes_when_strategies_assign_it():

@@ -151,7 +151,7 @@ SHARED = {
 @pytest.mark.parametrize("routes", ["strategies", "logit"])
 def test_every_pairs_cost_is_its_parts_at_their_coefficients_without_the_asc(dotnet, routes):
     """DOTNET's lines have no fares; under the logit each pair has one route, so its logsum is that route's cost. The
-    ASC of 0.25 is part of no cost (the user, 2026-12-08)."""
+    ASC of 0.25 is part of no cost."""
     classes = omn.Classes({class_id: {"coefficients": SHARED} for class_id in dotnet.classes.ids})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)

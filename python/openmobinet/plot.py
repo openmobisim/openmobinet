@@ -550,9 +550,9 @@ def mode_shares(result, by=None, ax=None, path=None):
 
 
 def _tree_rows(result, origin, destination, class_id):
-    """The pair's trips per mode (trips, the trip-weighted logsum, ASC and time; the time from the skims) and, per mode
-    with routes, its routes (trips, probability within the mode, time; a transit route is its rides), the classes
-    added unless `class_id` names one."""
+    """The pair's trips per mode (trips, the trip-weighted logsum and time, the time from the skims; the ASC where it
+    is the same for every class) and, per mode with routes, its routes (trips, probability within the mode, time; a
+    transit route is its rides), the classes added unless `class_id` names one."""
     modes = result.modes
     mine = modes[(modes["origin"] == str(origin)) & (modes["destination"] == str(destination))]
     if class_id is not None:
@@ -573,7 +573,9 @@ def _tree_rows(result, origin, destination, class_id):
         trips=("trips_per_h", "sum"), weighted=("weighted", "sum"), asc_weighted=("asc_weighted", "sum"), timed=("timed", lambda t: t.sum(min_count=1))
     )
     by_mode["logsum"] = by_mode["weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)
-    by_mode["asc"] = by_mode["asc_weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)
+    # The ASC is shown only where every class added has the same one: a mean of different ASCs explains no share.
+    same = mine.groupby("mode", sort=False)["asc"].nunique() == 1
+    by_mode["asc"] = (by_mode["asc_weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)).where(same.reindex(by_mode.index, fill_value=False))
     by_mode["time"] = by_mode["timed"] / by_mode["trips"].where(by_mode["trips"] > 0)
     by_mode = by_mode.reindex([m for m in MODES if m in by_mode.index] + sorted(set(by_mode.index) - set(MODES)))
     routes, of_mode = getattr(result, "routes", None), {}
@@ -594,11 +596,11 @@ def _tree_rows(result, origin, destination, class_id):
 
 def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=None, path=None):
     """The choice of one pair of zones as a tree: its trips per hour, split by mode (each mode's share of the trips
-    and its logsum, and its ASC when not 0, from the `modes` table), then, for the modes with routes in the
+    and its logsum, and its ASC when it is not 0 and the same for every class, from the `modes` table), then, for the modes with routes in the
     `routes` table, by route (each route's probability within its mode and its time; the `max_routes` likeliest,
     the others together). A mode without routes there shows its time from the `skims` (for transit by optimal
-    strategies, the strategy's expected minutes ridden, waited and walked). The classes are added (the logsum, the
-    ASC and the time trip-weighted means) unless `class_id` names one. A branch is as thick as its trips."""
+    strategies, the strategy's expected minutes ridden, waited and walked). The classes are added (the logsum and the
+    time trip-weighted means) unless `class_id` names one. A branch is as thick as its trips."""
     by_mode, of_mode = _tree_rows(result, origin, destination, class_id)
     total = float(by_mode["trips"].sum())
     leaves = {mode: min(len(of_mode.get(mode, [])), max_routes + 1) or 1 for mode in by_mode.index}

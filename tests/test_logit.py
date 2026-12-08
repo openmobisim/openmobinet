@@ -134,7 +134,7 @@ def test_routes_of_equal_cost_are_listed_by_their_links_order_in_the_table():
 
 
 def test_the_cost_of_a_pair_under_logit_routes_leaves_out_the_modes_asc():
-    # The logsum 24 - 0.5 * ln 3; the bike's ASC of 2 is part of no logsum (the user, 2026-12-08).
+    # The logsum 24 - 0.5 * ln 3; the bike's ASC of 2 is part of no logsum.
     classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 1.0, "is_bike": 2.0}}})
     assert run(three_routes(classes), "bike").skims["cost"].tolist() == pytest.approx([24 - 0.5 * math.log(3)], rel=1e-12)
 

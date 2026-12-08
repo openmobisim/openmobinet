@@ -576,6 +576,58 @@ def test_a_record_without_an_assigned_trip_is_equal_to_itself_when_opened(tmp_pa
     assert omn.Result.open(tmp_path / "run").record == result.record
 
 
+# A folder saved by openmobinet 0.1.0: its record has no `format`, and its costs held the class's ASC. Class c pays
+# 1 per minute, with an ASC of 5 by car and 0.5 by bike: a skim of 7.2 (2.2 min and the ASC) is read as 2.2, a route
+# of 12.0 as 7.0, and the bike's cost of 1.7 in the choice of mode as a logsum of 1.2 and an ASC of 0.5.
+OLD_RECORD = """version = "0.1.0"
+
+[classes.c]
+car_equivalent = 1.0
+
+[classes.c.coefficients]
+car_drive_min = 1.0
+is_car = 5.0
+is_bike = 0.5
+"""
+
+
+def opened_old(folder):
+    folder.mkdir()
+    (folder / "run_record.toml").write_text(OLD_RECORD, encoding="utf-8")
+    pair = {"origin": ["A"], "destination": ["B"], "class_id": ["c"]}
+    pd.DataFrame({**pair, "mode": ["car"], "cost": [7.2]}).to_parquet(folder / "skims.parquet", index=False)
+    pd.DataFrame({**pair, "mode": ["car"], "route": [0], "links": ["ab"], "cost": [12.0]}).to_parquet(folder / "routes.parquet", index=False)
+    modes = {**pair, "modes": ["car;bike"], "mode": ["bike"], "cost": [1.7], "share": [0.4], "trips_per_h": [4.0]}
+    pd.DataFrame(modes).to_parquet(folder / "modes.parquet", index=False)
+    with pytest.warns(omn.TableWarning, match="result_of_version_0_1"):
+        return omn.Result.open(folder)
+
+
+def test_a_result_saved_by_version_0_1_has_the_asc_taken_out_of_its_skims(tmp_path):
+    assert opened_old(tmp_path / "old").skims["cost"].tolist() == pytest.approx([2.2], rel=1e-12)
+
+
+def test_a_result_saved_by_version_0_1_has_the_asc_taken_out_of_its_routes(tmp_path):
+    assert opened_old(tmp_path / "old").routes["cost"].tolist() == pytest.approx([7.0], rel=1e-12)
+
+
+def test_a_result_saved_by_version_0_1_has_its_modes_cost_split_into_logsum_and_asc(tmp_path):
+    modes = opened_old(tmp_path / "old").modes
+    assert list(modes.columns) == ["origin", "destination", "class_id", "modes", "mode", "logsum", "asc", "share", "trips_per_h"]
+    assert modes[["logsum", "asc"]].iloc[0].tolist() == pytest.approx([1.2, 0.5], rel=1e-12)
+
+
+def test_a_result_saved_now_keeps_its_costs_when_opened(tmp_path):
+    # A to B: 2.2 min at 1 per minute; the car's ASC of 5 is in no cost, and opening does not take it out again.
+    network, demand = hand_case(HAND_DEMAND)
+    classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+    omn.assign(network, demand, classes, mode="car", routes="shortest", congestion=False).save(tmp_path / "run")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", omn.TableWarning)
+        skims = omn.Result.open(tmp_path / "run").skims.set_index(["origin", "destination"])
+    assert skims.loc[("A", "B"), "cost"] == pytest.approx(2.2, rel=1e-12)
+
+
 @pytest.mark.parametrize("mode, routes, congestion", [("car", "logit", True), ("bike", "logit", False), ("walk", "shortest", False)])
 def test_the_default_routes_and_congestion_of_each_mode(mode, routes, congestion):
     run = settings_of(mode, {})

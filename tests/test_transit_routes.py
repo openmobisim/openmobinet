@@ -89,14 +89,14 @@ def test_a_fare_is_paid_at_each_boarding_of_a_route():
 
 
 def test_the_modes_asc_is_part_of_no_logsum():
-    # 84.5 without it; the ASC of 5 is part of no logsum (the user, 2026-12-08).
+    # 84.5 without it; the ASC of 5 is part of no logsum.
     network, transit = one_transfer()
     with_constant = run(network, transit, JOURNEY, {**PRICED, "is_transit": 5.0}, routes="logit", max_routes=1)
     assert cost(with_constant) == pytest.approx([84.5], rel=1e-12)
 
 
 def test_the_routes_table_gives_each_routes_cost_without_the_modes_asc():
-    # Line A: 10 min riding and a wait of 5; line B: 12 and 10. The ASC of 5 is part of no cost (the user, 2026-12-08).
+    # Line A: 10 min riding and a wait of 5; line B: 12 and 10. The ASC of 5 is part of no cost.
     network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
     transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0]), "B": (20.0, 0.0, ["S1", "S2"], [12.0])})
     time_only = {name: 1.0 for name in PRICED if name.endswith("_min")}

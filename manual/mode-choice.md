@@ -132,19 +132,19 @@ car, at 0.1 per minute and with an ASC of 0, has a logsum of 0.760 over its rout
 to which the choice adds its ASC of 0.25. The travellers of `car_and_bike` take the car for 70.5 % of their
 trips and the bike for 29.4 %; those of `bike_only` ride for 99.7 %.
 
-## Skims and the cost in the choice of mode
+## Skims and the logsum in the choice of mode
 
 The skims keep each assignment's own meaning: a DUE's skim is the pair's least cost; a logit's, the logsum over all
-the routes it used; optimal strategies', the strategy's expected cost. The cost in the choice of mode is the logsum
+the routes it used; optimal strategies', the strategy's expected cost. The choice of mode takes the logsum
 over at most `max_routes` routes. The two are the same where the assignment used at most `max_routes` routes by the
 logit, and differ elsewhere:
 
-- **A link-based SUE that used more than `max_routes` routes for a pair** has a skim over all of them and a cost in
+- **A link-based SUE that used more than `max_routes` routes for a pair** has a skim over all of them and a logsum in
   the choice of mode over the `max_routes` cheapest. In the default runs of the built-in cases no pair and class
   used more than 6 car routes (the most were 5 on DOTNET and 3 on Delft), so the two are equal there.
 - **A DUE** has its least cost as its skim, while the choice of mode prices it by the logsum over the routes its
   loadings used. In a run of DOTNET with its cars at the DUE (`routes={"car": "shortest"}`, 1.28 seconds), 987 of
-  the 3 196 pairs and classes used several routes, and their cost in the choice of mode lies below the skim by up
+  the 3 196 pairs and classes used several routes, and their logsum in the choice of mode lies below the skim by up
   to 0.58 cost units (5.8 minutes of driving).
 - **Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's expected cost is 7.662
   and transit's logsum in the choice of mode 7.230.
