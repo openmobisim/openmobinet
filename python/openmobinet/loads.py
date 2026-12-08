@@ -27,7 +27,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from openmobinet import transit_routes
+from openmobinet import logit, transit_routes
 from openmobinet.logit import link_marks, summed
 
 #: The columns of the routes `Loads.routes` returns.
@@ -202,6 +202,29 @@ class SetRoutes:
             }))  # fmt: skip
         columns = ["origin", "destination", "class_id", "mode", "number", "arcs", "length_m", "time_min", "cost", "flow"]
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
+
+
+def logsums(network, classes, mode, run, rows, loads):
+    """The logsum of each pair and class of `rows` (`origin`, `destination`, `class_id`) over the routes its
+    assignment used that `picked` takes (its `max_routes` routes of lowest cost at the final times), with path sizes
+    over those routes and the class's coefficients (`<mode>_ln_path_size`, `nest_scale`): the logsum the choice of
+    mode takes and the skims give. Without the ASC. A dict by (origin, destination, class_id); a pair and class
+    without a route are not in it. `loads` are the mode's loads (`Loads` or `SetRoutes`)."""
+    graph = loads.graph
+    lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
+    found = picked(loads.found(rows["origin"], rows["destination"]), run["max_routes"], run["gap"])
+    found = found.sort_values(["origin", "destination", "class_id", "number"], kind="stable")  # each set in its own order
+    out = {}
+    for class_id, mine in found.groupby("class_id", sort=False):
+        pairs = list(dict.fromkeys(zip(mine["origin"], mine["destination"])))
+        routes_of = {pair: [] for pair in pairs}
+        for origin, destination, arcs in zip(mine["origin"], mine["destination"], mine["arcs"]):
+            routes_of[(origin, destination)].append(arcs)
+        routes = logit.RouteSet(len(graph.link_rows), list(routes_of.values()), lengths)
+        coefficient = classes[class_id]["coefficients"][f"{mode}_ln_path_size"]
+        _, logsum = routes.probabilities(mine["cost"].to_numpy(dtype=float), run["nest_scale"], coefficient)
+        out.update({(*pair, class_id): value for pair, value in zip(pairs, logsum)})
+    return out
 
 
 def picked(found, max_routes, gap=0.0):

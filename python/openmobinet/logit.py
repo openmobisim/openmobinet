@@ -243,35 +243,6 @@ def routes_table(network, classes, graph, found, times):
     return pd.concat(parts, ignore_index=True)
 
 
-def skims_table(network, classes, graph, found, times):
-    """The result's `skims` table under logit routes: per pair with demand and class, the `cost` of the route set
-    as travellers perceive it (the logsum, without the ASC), and the expected values over its routes,
-    each route weighted by its probability, of `time_min`, `length_m` and the class's other cost attributes. A
-    pair without a route has an infinite cost and missing expectations."""
-    links = network._links.iloc[graph.link_rows]
-    parts = []
-    for class_id, one in found.items():
-        routes, pairs = one["set"], one["pairs"]
-        table = pd.DataFrame(
-            {
-                "origin": pairs["origin"].to_numpy(),
-                "destination": pairs["destination"].to_numpy(),
-                "class_id": class_id,
-                "mode": graph.mode,
-                "cost": one["logsum"],
-                "time_min": routes.expected(one["probability"], routes.sum(times)),
-                "length_m": routes.expected(one["probability"], routes.length_m),
-            }
-        )
-        for column in costs.attribute_columns(network, classes, class_id, graph.mode):
-            if column not in links.columns:  # only a class without a trip can name a column the links lack
-                continue
-            of_routes = routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0))
-            table[costs.skim_column(column, table.columns)] = routes.expected(one["probability"], of_routes)
-        parts.append(table)
-    return pd.concat(parts, ignore_index=True)
-
-
 def routes(network, origin, destination, mode="car", k=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None):
     """The route set of `k` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the cheapest
     loopless route, then routes that differ by the penalties; see `route_set`), as a routes table: per route its

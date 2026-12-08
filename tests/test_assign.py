@@ -43,8 +43,9 @@ def all_or_nothing(case, **settings):
 def test_sioux_falls_skims_equal_networkx_least_times(sioux_falls, sioux_falls_times):
     skims = omn.skim(sioux_falls.network, mode="car")
     assert len(skims) == 24 * 24
-    expected = [sioux_falls_times[o][d] for o, d in zip(skims["origin"], skims["destination"])]
-    assert skims["cost"].to_numpy() == pytest.approx(expected, rel=1e-9)
+    between = skims[skims["origin"] != skims["destination"]]  # a zone to itself has its own rule
+    expected = [sioux_falls_times[o][d] for o, d in zip(between["origin"], between["destination"])]
+    assert between["cost"].to_numpy() == pytest.approx(expected, rel=1e-9)
 
 
 def test_sioux_falls_vehicle_minutes_are_the_trips_times_networkx_least_times(sioux_falls, sioux_falls_times):
@@ -101,9 +102,10 @@ def test_dotnet_skims_equal_networkx_least_times_by_each_mode(mode):
     least, node = dotnet_times(network, mode), dict(zip(network.zones["zone_id"], network.zones["node_id"]))
     skims = omn.skim(network, mode=mode)
     assert len(skims) == len(node) ** 2
+    between = skims[skims["origin"] != skims["destination"]]  # a zone to itself has its own rule
     # A pair without a route has no time (NaN), in the skim as here.
-    expected = [least[node[o]].get(node[d], np.nan) for o, d in zip(skims["origin"], skims["destination"])]
-    assert skims["time_min"].to_numpy() == pytest.approx(expected, rel=1e-9, nan_ok=True)
+    expected = [least[node[o]].get(node[d], np.nan) for o, d in zip(between["origin"], between["destination"])]
+    assert between["time_min"].to_numpy() == pytest.approx(expected, rel=1e-9, nan_ok=True)
 
 
 # The hand network: zones A and B on centroids with three connectors each, zone C on a network node.
@@ -340,12 +342,11 @@ def test_the_cost_of_a_pair_leaves_out_the_modes_asc():
     assert skims.loc[("A", "B"), "cost"] == pytest.approx(2.2, rel=1e-12)
 
 
-def test_a_zone_to_itself_costs_nothing_whatever_the_modes_asc():
-    # No link is travelled from A to A, and the car's ASC of 5 is part of no cost: 0.
+def test_a_zone_to_itself_costs_half_the_cost_to_its_nearest_zone():
+    # From A the car reaches B in 2.2 min and never C (no link leads into c): A to itself costs 0.5 * 2.2 = 1.1.
     network, _ = hand_case(HAND_DEMAND)
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
-    skims = omn.skim(network, classes, mode="car").set_index(["origin", "destination"])
-    assert skims.loc[("A", "A"), "cost"] == 0.0
+    skims = omn.skim(network, mode="car").set_index(["origin", "destination"])
+    assert skims.loc[("A", "A"), "cost"] == pytest.approx(1.1, rel=1e-12)
 
 
 def test_the_cost_of_a_route_leaves_out_the_modes_asc():
@@ -542,7 +543,7 @@ def hand_record(**settings):
 
 
 def test_the_record_holds_the_settings_the_run_used():
-    assert hand_record(threads=2)["settings"] == {"routes": "shortest", "congestion": False, "threads": 2}
+    assert hand_record(threads=2)["settings"] == {"routes": "shortest", "congestion": False, "skim_pairs": "demand", "threads": 2}
 
 
 def test_the_record_holds_the_networks_parameters():

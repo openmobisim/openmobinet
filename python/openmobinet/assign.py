@@ -23,7 +23,7 @@ from openmobinet import logit
 from openmobinet.graph import mode_graph, stopped_by, thread_count
 from openmobinet.loads import Loads, SetRoutes
 from openmobinet.result import Result
-from openmobinet.skim import pairs_table, zone_costs
+from openmobinet.skim import of_assignment as skims_of_assignment
 
 #: The settings of an assignment and their defaults; `routes`, `congestion` and `route_set` depend on the mode
 #: (`settings_of`).
@@ -46,6 +46,8 @@ DEFAULTS = {
     "search_gap": 1e-3,
     "search_routes": 1,
     "seed_routes": 0,
+    "skim_pairs": "demand",
+    "intrazonal_share": 0.5,
     "threads": 0,
 }
 #: The words a setting may take.
@@ -54,6 +56,7 @@ CHOICES = {
     "method": ("frank_wolfe", "biconjugate_frank_wolfe", "msa"),
     "objective": ("user", "system"),
     "route_set": ("fixed", "grown"),
+    "skim_pairs": ("demand", "all"),
 }
 #: The largest share of the point before in a conjugate direction (Mitradjieva and Lindberg 2013: 1 - delta).
 CONJUGATE_LIMIT = 0.99
@@ -88,8 +91,10 @@ def settings_of(mode, given, counts=None):
     sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow)
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
     SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
-    keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). `threads` is
-    0 for one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
+    keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). The skims
+    hold the pairs with demand (`skim_pairs = "demand"`) or every pair of zones (`"all"`), a zone to itself costing
+    `intrazonal_share` (0.5) times the cost to its nearest zone. `threads` is 0 for one per core, and a run never
+    uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -113,11 +118,11 @@ def settings_of(mode, given, counts=None):
     for name in ("link_penalty", "path_size_penalty"):
         if isinstance(run[name], (bool, str)):
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a number, zero or more")
-    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent", "link_penalty", "path_size_penalty", "search_gap"):
+    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent", "link_penalty", "path_size_penalty", "search_gap", "intrazonal_share"):
         run[name] = float(run[name])
         if not run[name] >= 0:
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
-    for name in ("link_penalty", "path_size_penalty"):
+    for name in ("link_penalty", "path_size_penalty", "intrazonal_share"):
         if not np.isfinite(run[name]):
             raise ValueError(f"settings: {name} is {run[name]}; it is a number, zero or more")
     if not (run["nest_scale"] > 0 and np.isfinite(run["nest_scale"])):
@@ -146,6 +151,7 @@ def settings_used(run):
             used += ["search_gap"] if grown else []
     elif run["congestion"]:
         used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
+    used += ["skim_pairs", "intrazonal_share"] if run["skim_pairs"] == "all" else ["skim_pairs"]
     return {name: run[name] for name in [*used, "threads"]}
 
 
@@ -658,15 +664,17 @@ def assign(network, demand, classes=None, mode="car", **settings):
 
     Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
     `max_iterations`, `max_seconds`, `gap`, `nest_scale`, `max_routes`, `link_penalty`, `path_size_penalty`,
-    `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`, `threads`. With shortest routes and
+    `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`, `skim_pairs`, `intrazonal_share`,
+    `threads`. With shortest routes and
     without congestion this is the all-or-nothing assignment
     at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
     With logit routes the trips of a pair spread over its route set: one loading without congestion, the
     stochastic user equilibrium (SUE) with it, route-based or link-based (`route_set`; the record of a
     link-based SUE says, under `route_sets`, how its sets grew). Returns a `Result` with the tables
     `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
-    demand and class: the cost, time and length of its shortest route at the final times; under logit routes
-    the logsum and the expected time and length over its routes), `routes` (under logit routes: every route with
+    demand and class, or every pair with `skim_pairs = "all"`: the cost, time and length of its least-cost path at
+    the final times, and its `logsum` over the routes the assignment used, or for a pair without demand over the
+    routes of the search of `route_set = "fixed"` at the final costs), `routes` (under logit routes: every route with
     its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
     of the route flows; the step; the objective), and the record.
 
@@ -680,7 +688,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     graph = mode_graph(network, mode)
     rows, lost, intrazonal_trips = demand_rows(demand, classes, mode, graph, counts)
     free_flow = costs.free_flow_min(network, mode)
-    time_min, iterations, routes, skims, mix, grown, stop = free_flow, None, None, None, None, None, None
+    time_min, iterations, routes, mix, grown, stop = free_flow, None, None, None, None, None
     if run["routes"] == "logit" or run["congestion"]:
         if run["congestion"]:
             run["method"] = method_used(classes, rows, run)  # the record holds the method the run used
@@ -690,7 +698,6 @@ def assign(network, demand, classes=None, mode="car", **settings):
         iterations, mix, grown, stop = solved.iterations, solved.mix, solved.grown, solved.stopped_by
         if solved.routes is not None:
             routes = logit.routes_table(network, classes, graph, solved.routes, solved.times)
-            skims = logit.skims_table(network, classes, graph, solved.routes, solved.times)
     if stop not in (None, "gap"):
         limit = f"{run['max_iterations']} iterations" if stop == "max_iterations" else f"{run['max_seconds']:g} s"
         about = f"model(s) stopped at {limit} above the gap {run['gap']:g}"
@@ -721,18 +728,16 @@ def assign(network, demand, classes=None, mode="car", **settings):
         found["stopped_by"] = stop
     if grown is not None:
         found["route_sets"] = grown
-    if skims is None:
-        skims = skims_of_rows(network, classes, mode, time_min, rows, run["threads"])
     result = Result(
         record_of(network, demand, classes, mode, run, counts, found),
         links=links,
         link_classes=link_classes_table(network, mode, graph, flows, class_costs),
-        skims=skims,
         iterations=iterations,
         routes=routes,
     )
     result.network = network
     result.loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
+    result.skims = skims_of_assignment(network, classes, mode, time_min, rows, run, result.loads[mode])
     result.record["seconds"] = time.perf_counter() - started
     return result
 
@@ -798,23 +803,6 @@ def link_classes_table(network, mode, graph, flows, class_costs):
         )
         for class_id, flow in flows.items()
     ]
-    return pd.concat(parts, ignore_index=True)
-
-
-def skims_of_rows(network, classes, mode, time_min, rows, threads):
-    """The result's `skims` table: one row per class and pair of zones with demand."""
-    parts = []
-    for class_id in classes.ids:
-        pairs = rows[rows["class_id"] == class_id][["origin", "destination"]].drop_duplicates()
-        origins, destinations = list(pd.unique(pairs["origin"])), list(pd.unique(pairs["destination"]))
-        if len(pairs) == 0:
-            continue
-        matrix, sums = zone_costs(network, classes, class_id, mode, time_min, origins, destinations, threads)
-        row = pairs["origin"].map({zone: i for i, zone in enumerate(origins)}).to_numpy()
-        column = pairs["destination"].map({zone: i for i, zone in enumerate(destinations)}).to_numpy()
-        parts.append(pairs_table(class_id, mode, origins, destinations, matrix, sums, row, column))
-    if not parts:
-        return pd.DataFrame(columns=["origin", "destination", "class_id", "mode", "cost", "time_min", "length_m"])
     return pd.concat(parts, ignore_index=True)
 
 

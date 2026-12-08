@@ -393,7 +393,7 @@ def test_constant_the_logsum_skim_leaves_it_out():
     # -nest_scale ln(exp(-10 / nest_scale) + exp(-13 / nest_scale)) at nest_scale = 0.5; the ASC of 5 is no part of it.
     expected = -0.5 * math.log(math.exp(-20.0) + math.exp(-26.0))
     skims = run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, routes="logit", congestion=False).skims
-    assert skims["cost"].tolist() == pytest.approx([expected], rel=1e-12)
+    assert skims["logsum"].tolist() == pytest.approx([expected], rel=1e-12)
 
 
 def by_m(capacity=None):
