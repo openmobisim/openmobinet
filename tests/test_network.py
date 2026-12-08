@@ -67,6 +67,26 @@ def test_no_coordinates_stop_the_work():
         omn.Network.from_tables(nodes().drop(columns=["x_m", "y_m"]), links())
 
 
+# Two zones never share a node (the specification's zones row): zones A and A2 both on node a.
+SHARED = pd.DataFrame({"zone_id": ["A", "C", "A2"], "node_id": ["a", "c", "a"]})
+
+
+def test_two_zones_on_one_node_are_refused_naming_the_node_and_the_zones():
+    with pytest.raises(ValueError, match="node 'a' has the zones 'A', 'A2'"):
+        network(the_zones=SHARED)
+
+
+def test_two_zones_on_one_node_are_refused_when_a_network_replaces_its_zones():
+    with pytest.raises(ValueError, match="two zones never share a node"):
+        network().replace(zones=SHARED)
+
+
+def test_two_zones_naming_one_node_the_network_does_not_have_are_read():
+    # Neither zone has a node yet: `connect` gives each a centroid of its own.
+    apart = pd.DataFrame({"zone_id": ["A", "P", "Q"], "node_id": ["a", "x", "x"]})
+    assert network(the_zones=apart).zones["zone_id"].tolist() == ["A", "P", "Q"]
+
+
 # Reading.
 
 

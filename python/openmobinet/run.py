@@ -22,9 +22,14 @@ trips of each row and mode (the mode demands D):
     repeat for n = 1, 2, ...:
         assign each mode its trips D, by its own method (cars to their own gap)
         target = trips * P at the costs found
-        mode gap = sum |D - target| / sum of all trips             over the rows and their modes
+        mode gap = sum |D - target| / Q                            over the rows and their modes
         stop when the mode gap <= `mode_gap`, n = `mode_iterations`, or `max_seconds` have passed
         D = D + (target - D) / (n + 1)
+
+Q is the trips that have a choice of mode: those of the rows with at least two modes that have a route (a finite
+cost when the loop starts); the mode gap is 0 when there are none. The mode gap counts each trip that would change
+mode twice, once in the mode it leaves and once in the mode it joins: a mode gap of 0.005 means that about 0.25 %
+of the trips that have a choice would change mode.
 
 Bike, walk and transit times do not depend on flow: their costs are found once, and they are assigned once, with
 the last D (their loading is in proportion to the trips, so assigning them at every iteration would change
@@ -92,10 +97,13 @@ def settings_of(given, counts=None):
     return loop, by_mode
 
 
-def road_record(run):
+def road_record(run, result=None):
     """The settings a road mode used in a run, for its record: those of its assignment, and those of its cost in
-    the choice of mode (`ROUTE_SET`), whatever way it is assigned."""
-    used = road_settings_used(run)
+    the choice of mode (`ROUTE_SET`), whatever way it is assigned. With the `result` of the mode's last
+    assignment, those that assignment ran with, as its own record holds them: under congestion its `method` is
+    the one it used, successive averages when the classes with car trips count as different numbers of cars
+    (`assign.method_used`), whatever `method` asks."""
+    used = dict(result.record["settings"]) if result is not None else road_settings_used(run)
     threads = used.pop("threads")
     return used | {name: run[name] for name in ROUTE_SET} | {"threads": threads}
 
@@ -156,7 +164,7 @@ def transit_costs(network, transit, classes, run, rows):
     """Each row's cost of transit: the logsum over its pair's `max_routes` cheapest transit routes, plus the mode's
     constant (infinite without a route), whichever way transit is assigned."""
     with_trips = rows.assign(trips_per_h=1.0)  # the costs do not depend on the trips
-    return transit_routes.load(network, transit, with_trips, classes, {**run, "routes": "logit"})[2]
+    return transit_routes.load(network, transit, with_trips, classes, {**run, "routes": "logit"})[1]
 
 
 def shares(cost):
@@ -229,6 +237,7 @@ def run(network, demand, classes=None, transit=None, **settings):
         example = [f"{o} to {d}" for o, d in zip(rows["origin"][cut], rows["destination"][cut])]
         tables.warn(counts, "trips_without_route", example, f"demand row(s) whose {mode} has no route: it is left out of their choice")
     flows = trips[:, None] * shares(cost)  # D, per row and mode
+    choosing = float(trips[(named & np.isfinite(cost)).sum(axis=1) >= 2].sum())  # Q: the trips that have a choice
     car, by_car = MODES.index("car"), named[:, MODES.index("car")]
     iterations, car_result, stop, short = [], None, None, []
     for n in range(1, loop["mode_iterations"] + 1):
@@ -238,7 +247,7 @@ def run(network, demand, classes=None, transit=None, **settings):
             assigned = flows[by_car, car] > 0
             cost[by_car, car] = np.where(assigned, mode_costs(network, classes, "car", by_mode["car"], rows[by_car], car_result), cost[by_car, car])
         target = trips[:, None] * shares(cost)
-        mode_gap = float(np.abs(flows - target).sum() / trips.sum()) if trips.sum() > 0 else 0.0
+        mode_gap = float(np.abs(flows - target).sum() / choosing) if choosing > 0 else 0.0
         stop = mode_stop(mode_gap, n, time.perf_counter() - started, loop)
         step = np.nan if stop else 1.0 / (n + 1)  # the iteration that stops takes no step: its gap is the result's
         if not stop:
@@ -338,7 +347,7 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         "model": "run",
         "settings": {
             **{name: loop[name] for name in ("mode_iterations", "mode_gap", "max_seconds", "threads")},
-            **{mode: road_record(by_mode[mode]) for mode in ("car", "bike", "walk")},
+            **{mode: road_record(by_mode[mode], results.get(mode)) for mode in ("car", "bike", "walk")},
             "transit": transit_settings_used(by_mode["transit"]),
         },
         "parameters": network.parameters,

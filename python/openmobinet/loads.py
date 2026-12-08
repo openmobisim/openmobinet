@@ -57,10 +57,13 @@ class Loads:
     at and `weights[k]` its weight in the flows; class c's cost of a link in load k is felt[k] + other[c]. Without
     congestion there is one load, of weight 1, at times zero with the class's final cost as its other cost.
     `kind` says what the loads make: `user equilibrium`, `system optimum` or `all-or-nothing` (one loading).
+    `constants` holds each class's constant of the mode (`costs.mode_constant`), which `routes` adds to a route's
+    cost.
     """
 
-    def __init__(self, network, graph, rows, mix, final_costs, final_times, kind, max_routes=1, gap=0.0):
+    def __init__(self, network, graph, rows, mix, final_costs, final_times, kind, max_routes=1, gap=0.0, constants=None):
         self.graph, self.kind, self.max_routes, self.gap = graph, kind, max_routes, gap
+        self.constants = dict(constants or {})
         self.felt, self.other, self.weights = mix.felt, mix.other, np.asarray(mix.weights, dtype=float)
         self.final_costs = {c: np.asarray(cost, dtype=float)[graph.link_rows] for c, cost in final_costs.items()}
         self.times = np.asarray(final_times, dtype=float)[graph.link_rows]
@@ -68,12 +71,12 @@ class Loads:
         self.pairs = pairs_of(rows)
 
     @classmethod
-    def one(cls, network, graph, rows, class_costs, final_times, max_routes=1, gap=0.0):
+    def one(cls, network, graph, rows, class_costs, final_times, max_routes=1, gap=0.0, constants=None):
         """The single load of an assignment without congestion, made at the classes' costs `class_costs` (per
         link of the table; a missing cost is no link, as for the loading)."""
         other = {c: np.where(np.isnan(cost[graph.link_rows]), np.inf, cost[graph.link_rows]) for c, cost in class_costs.items()}
         single = SimpleNamespace(felt=[np.zeros(len(graph.link_rows))], other=other, weights=np.ones(1))
-        return cls(network, graph, rows, single, class_costs, final_times, "all-or-nothing", max_routes, gap)
+        return cls(network, graph, rows, single, class_costs, final_times, "all-or-nothing", max_routes, gap, constants)
 
     @property
     def mode(self):
@@ -83,15 +86,18 @@ class Loads:
         """The distinct routes of the pairs (origins[i], destinations[i]) for each class with trips between them
         (or the class `class_id` alone): `origin`, `destination`, `class_id`, `mode`, `route` (0 the route of
         most weight), `links` (ids joined by `;`, in order), `length_m`, `time_min` and `cost` (the class's cost at
-        the final times), `weight` (the summed weights of the loads that took it; a pair's weights add up to 1)
-        and `flow` (the pair's trips times its weight)."""
+        the final times plus the mode's constant, as `skim.shortest_route`, the skims and a logit's routes give
+        it), `weight` (the summed weights of the loads that took it; a pair's weights add up to 1) and `flow` (the
+        pair's trips times its weight)."""
         found = self.found(origins, destinations, class_id)
         found["links"] = [";".join(self.graph.link_ids[arcs]) for arcs in found["arcs"]]
+        found["cost"] = found["cost"] + np.array([self.constants.get(c, 0.0) for c in found["class_id"]], dtype=float)
         return found[list(COLUMNS)]
 
     def found(self, origins, destinations, class_id=None):
         """As `routes`, with each route's links as their places in `graph.link_rows` (`arcs`) instead of ids, and
-        its `number`: the order the loads found the routes in."""
+        its `number`: the order the loads found the routes in; its `cost` without the mode's constant (the choice
+        of mode adds it once, `run.mode_costs`)."""
         pairs = wanted(self.pairs, origins, destinations, class_id)
         parts = [self._of_group(pairs[pairs["class_id"].isin(group)]) for group in self._groups(pd.unique(pairs["class_id"]))]
         if not parts:
@@ -233,11 +239,11 @@ class TransitChoice:
         `destination`, `class_id`, `rides` (a tuple of (line, sequence boarded, sequence left) per ride),
         `time_min` (walks, waits of `wait_factor` times the headway, and rides), `cost`, `probability`, `flow`."""
         rows = wanted(self.rows, origins, destinations)
-        graph, _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, {**self.run, "routes": "logit"})
-        minutes = graph.minutes_of(self.run["wait_factor"])
+        _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, {**self.run, "routes": "logit"})
         parts = []
         for class_id, one in found.items():
-            routes, pairs = one["set"], one["pairs"]
+            graph, routes, pairs = one["graph"], one["set"], one["pairs"]  # its walks avoid the class's barred links
+            minutes = graph.minutes_of(self.run["wait_factor"])
             parts.append(pd.DataFrame({
                 "origin": pairs["origin"].to_numpy()[routes.pair], "destination": pairs["destination"].to_numpy()[routes.pair],
                 "class_id": class_id, "rides": self._rides(graph, routes), "time_min": routes.sum(minutes),

@@ -77,10 +77,11 @@ class StopGraph:
             call at the same stop                        call boarded, and the transfer
 
     A walk never leads into or out of a centroid that is not the zone's own, as on the layered graph of the
-    strategies. A route holds at least one ride, and it is never at one stop twice (`routes`).
+    strategies, and never along a link of `barred` (true or false per link of the links table, or None: a class's
+    barred links, `stop_graph_of`). A route holds at least one ride, and it is never at one stop twice (`routes`).
     """
 
-    def __init__(self, network, transit):
+    def __init__(self, network, transit, barred=None):
         stops = transit._stops
         self.walk_speed = network.walk_speed
         node_index = pd.Series(np.arange(len(network._nodes)), index=network._nodes["node_id"].to_numpy())
@@ -97,7 +98,7 @@ class StopGraph:
         # The three nodes of stop s, then the two nodes of every call (`_line_arcs`).
         self.first = 2 * self.n_zone_nodes + 3 * np.arange(self.n_stops)
         self.again, self.alighted = self.first + 1, self.first + 2
-        walks = self._walk_arcs(network, stops)
+        walks = self._walk_arcs(network, stops, barred)
         rides = self._line_arcs(transit, first_arc=len(walks[0]))
         self.arc_from, self.arc_to, self.kind = (np.concatenate([w, r]).astype(int) for w, r in zip(walks[:3], rides[:3]))
         self.amount = np.concatenate([walks[3], rides[3]])
@@ -108,12 +109,14 @@ class StopGraph:
         self.graph = _core.Graph(self.n_nodes, _indices(self.arc_from), _indices(self.arc_to), bytes([1]) * self.n_nodes)
         self._kept = OrderedDict()  # (the arcs' costs, k) -> {pair of zone nodes: its routes}, the last few
 
-    def _walk_arcs(self, network, stops):
+    def _walk_arcs(self, network, stops, barred):
         """The arcs that are walks, as arrays (from, to, kind, minutes): from each zone's start to each stop's
         first platform, from each stop's point of alighting to each zone's end and to each other stop's later
-        platform, wherever the walk network joins them."""
+        platform, wherever the walk network joins them without the links of `barred`."""
         walk = mode_graph(network, "walk")
         minutes = costs.free_flow_min(network, "walk")
+        if barred is not None:  # an infinite time: no link for the walks of this graph
+            minutes = np.where(barred, np.inf, minutes)
         gap = stops["gap_m"].to_numpy(dtype=float) / 1000.0 / network.walk_speed * 60.0
         n_zones, n_stops, stop_node = self.n_zone_nodes, self.n_stops, self.stop_node
         to_stop, from_stop = np.full((n_zones, n_stops), np.inf), np.full((n_stops, n_zones), np.inf)
@@ -291,31 +294,38 @@ class StopGraph:
         return texts
 
 
-def stop_graph_of(network, transit):
-    """The graph of stops of `transit` on `network`, made at the first call and kept with the transit lines for as
-    long as that network lives; made again when the network's walking speed has changed."""
+def stop_graph_of(network, transit, classes=None, class_id=None):
+    """The graph of stops of `transit` on `network` for the class `class_id` of `classes` (default: one that is
+    barred from no link): its walks avoid the links the class is barred from, so classes with the same `barred`
+    column, or none, share one graph. Made at the first call and kept with the transit lines for as long as that
+    network lives; made again when the network's walking speed has changed."""
+    column = None if class_id is None else classes[class_id]["barred"]
     kept = transit.__dict__.setdefault("_stop_graphs", weakref.WeakKeyDictionary())
-    graph = kept.get(network)
+    graphs = kept.setdefault(network, {})  # per barred column
+    graph = graphs.get(column)
     if graph is None or graph.walk_speed != network.walk_speed:
-        graph = kept[network] = StopGraph(network, transit)
+        barred = None if column is None else costs.barred_links(network._links, classes, class_id)
+        graph = graphs[column] = StopGraph(network, transit, barred)
     return graph
 
 
 def load(network, transit, rows, classes, run):
     """The logit loading of the demand `rows` (as `assign.demand_rows` gives them) on their routes.
 
-    Returns the volume of every arc of the graph of stops, the cost of transit for every row (the logsum of its
-    pair's routes, with the mode's constant; infinite without a route) and, per class with a row, what was found:
-    its pairs of zones, their `RouteSet`, and each route's cost, probability and flow.
+    Returns the boardings, the alightings and the riders on to the next call of the lines, per call in the order
+    of the lines' calls (`StopGraph.per_call`, three rows); the cost of transit for every row (the logsum of its
+    pair's routes, with the mode's constant; infinite without a route); and, per class with a row, what was found:
+    its graph of stops (`graph`: its walks avoid the links the class is barred from, `stop_graph_of`), its pairs of
+    zones, their `RouteSet`, and each route's cost, probability and flow.
     """
-    graph = stop_graph_of(network, transit)
-    volume = np.zeros(len(graph.kind))
+    volumes = {}  # per graph of stops: the graph and the volume of each of its arcs
     expected = np.full(len(rows), np.inf)
     found = {}
     for class_id in classes.ids:
         mine = rows[(rows["class_id"] == class_id).to_numpy()]
         if len(mine) == 0:
             continue
+        graph = stop_graph_of(network, transit, classes, class_id)
         coefficients = classes[class_id]["coefficients"]
         pairs = mine.groupby(["origin", "destination"], sort=False).agg(
             origin_node=("origin_node", "first"), destination_node=("destination_node", "first"), trips_per_h=("trips_per_h", "sum")
@@ -325,20 +335,26 @@ def load(network, transit, rows, classes, run):
         route_cost = routes.sum(cost)
         probability, logsum = routes.probabilities(route_cost, run["nest_scale"], coefficients["transit_ln_path_size"])
         flow = probability * pairs["trips_per_h"].to_numpy()[routes.pair]
+        _, volume = volumes.setdefault(id(graph), (graph, np.zeros(len(graph.kind))))
         volume += routes.arc_flows(flow)
         of_pair = pd.Series(logsum + coefficients["is_transit"], index=pairs.index)
         expected[(rows["class_id"] == class_id).to_numpy()] = of_pair.reindex(pd.MultiIndex.from_frame(mine[["origin", "destination"]])).to_numpy()
-        found[class_id] = {"pairs": pairs.reset_index(), "set": routes, "cost": route_cost + coefficients["is_transit"], "probability": probability, "flow": flow}
-    return graph, volume, expected, found
+        found[class_id] = {"graph": graph, "pairs": pairs.reset_index(), "set": routes, "cost": route_cost + coefficients["is_transit"], "probability": probability, "flow": flow}
+    per_call = np.zeros((3, len(transit._line_stops)))
+    for graph, volume in volumes.values():
+        per_call += graph.per_call(volume)
+    return per_call, expected, found
 
 
-def expected_parts(graph, rows, found, wait_factor):
+def expected_parts(rows, found, wait_factor):
     """Each demand row's expected parts of a journey (`transit.SKIM_PARTS`, one column each): the mean over its
     pair's routes, each route's parts weighted by its probability; missing for a row without a route. `found` is
     what `load` found for those rows."""
-    values = graph.parts_of(wait_factor)
-    out = np.full((len(rows), len(values)), np.nan)
+    from openmobinet.transit import SKIM_PARTS  # here, not above: the module of the strategies reads this one
+
+    out = np.full((len(rows), len(SKIM_PARTS)), np.nan)
     for class_id, one in found.items():
+        values = one["graph"].parts_of(wait_factor)
         routes, pairs = one["set"], one["pairs"]
         mine = (rows["class_id"] == class_id).to_numpy()
         at = pd.MultiIndex.from_frame(pairs[["origin", "destination"]]).get_indexer(pd.MultiIndex.from_frame(rows.loc[mine, ["origin", "destination"]]))
@@ -347,13 +363,14 @@ def expected_parts(graph, rows, found, wait_factor):
     return out
 
 
-def routes_table(graph, found, wait_factor):
+def routes_table(found, wait_factor):
     """The result's `routes` table: one row per route of a pair and class, with its rides (`legs`), its minutes
     ridden and its minutes in all (`time_min`: ridden, waited and walked), its cost (the mode's constant
     included), its path size, its probability and its flow."""
-    parts, minutes = [], graph.minutes_of(wait_factor)
+    parts = []
     for class_id, one in found.items():
-        routes, pairs = one["set"], one["pairs"]
+        graph, routes, pairs = one["graph"], one["set"], one["pairs"]
+        minutes = graph.minutes_of(wait_factor)
         parts.append(
             pd.DataFrame(
                 {

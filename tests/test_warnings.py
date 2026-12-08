@@ -85,6 +85,20 @@ def test_rows_of_unknown_zone():
     assert len(made.table) == 1
 
 
+def test_invalid_trips():
+    # Rows of +100 and -40 trips per hour: 1 case, left out; the row of 100 kept.
+    table = demand([("A", "B", "everyone", "car", 100.0), ("A", "B", "everyone", "car", -40.0)])
+    made, record = read(lambda: omn.Demand.from_table(table, network()))
+    assert made.warnings["invalid_trips"] == 1
+    assert len(shown("invalid_trips", record)) == 1
+
+
+def test_invalid_trips_names_the_rows_origin_destination_and_value():
+    table = demand([("A", "B", "everyone", "car", 100.0), ("B", "A", "everyone", "car", -40.0)])
+    _, record = read(lambda: omn.Demand.from_table(table, network()))
+    assert "B to A (-40 trips/h)" in shown("invalid_trips", record)[0]
+
+
 def test_rows_of_unknown_class():
     # The case's classes are the default, one class `everyone`; two rows are of the class `freight`: 2 cases.
     table = demand(

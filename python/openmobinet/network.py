@@ -545,6 +545,14 @@ def _read_zones(source, nodes, points, counts):
         frame[column] = tables.as_number(frame, "zones", column)
     frame = frame.reset_index(drop=True)
     tables.warn_unread(counts, frame, "zones", ZONE_COLUMNS)
+    # Two zones never share a node of the network (a zone naming no node of it gets its own centroid).
+    placed = frame[frame["node_id"].isin(nodes["node_id"])]
+    shared = placed[placed["node_id"].duplicated(keep=False)].groupby("node_id", sort=False)["zone_id"].apply(list)
+    if len(shared) > 0:
+        examples = "; ".join(f"node '{node}' has the zones {', '.join(repr(zone) for zone in zones[:3])}" for node, zones in list(shared.items())[:3])
+        raise ValueError(
+            f"zones: two zones never share a node, and {len(shared)} node(s) have several: {examples}; give each zone a node of its own, or no node and a point (network.connect() gives it a centroid)"
+        )
     lost = frame["zone_id"][~frame["node_id"].isin(nodes["node_id"])]
     about = "zone(s) naming no node of the nodes table (network.connect() gives each a centroid)"
     tables.warn(counts, "zones_without_node", [f"zone '{zone}'" for zone in lost], about)

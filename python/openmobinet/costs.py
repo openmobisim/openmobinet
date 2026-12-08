@@ -130,11 +130,20 @@ def fixed_cost(network, classes, class_id, mode):
             cost += coefficient * np.nan_to_num(tables.as_number(links, "links", column).to_numpy(), nan=0.0)
     if pays_toll_by_money(network, classes, class_id, mode):
         cost += one["coefficients"]["money_eur"] * np.nan_to_num(_column(links, TOLL_COLUMN), nan=0.0)
-    if one["barred"] is not None:
-        if one["barred"] not in links.columns:
-            raise ValueError(f"classes: class '{class_id}' is barred by the column '{one['barred']}', and the links have none")
-        cost[tables.as_flag(links, "links", one["barred"], default=False).to_numpy()] = np.inf
+    cost[barred_links(links, classes, class_id)] = np.inf
     return cost
+
+
+def barred_links(links, classes, class_id):
+    """For each link of the links table `links`, in table order, whether the class is barred from it: true where
+    its `barred` column is true (a missing value is false); all false for a class without one. A column the links
+    lack raises a ValueError."""
+    column = classes[class_id]["barred"]
+    if column is None:
+        return np.zeros(len(links), dtype=bool)
+    if column not in links.columns:
+        raise ValueError(f"classes: class '{class_id}' is barred by the column '{column}', and the links have none")
+    return tables.as_flag(links, "links", column, default=False).to_numpy()
 
 
 def other_cost(network, classes, class_id, mode, needed):

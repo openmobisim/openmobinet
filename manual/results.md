@@ -108,8 +108,9 @@ a trip (connectors included) and, for transit, the boardings.
 
 ## Saving and opening a result
 
-`result.save(folder)` writes each table as `<name>.parquet` and the record as `run_record.toml`;
-`omn.Result.open(folder)` reads them back:
+`result.save(folder)` writes each table as `<name>.parquet` and the record as `run_record.toml` (a result saved
+into a folder that holds another replaces it: the file of a table this result does not hold is removed, and no
+other file of the folder is touched); `omn.Result.open(folder)` reads them back:
 
 ```python
 import openmobinet as omn
@@ -138,7 +139,8 @@ and each loading sends a pair's trips on its shortest route at that loading's co
 destination, class_id=None, mode="car")` finds each pair's routes again, one shortest-route tree per loading, and
 returns the distinct routes with the summed weights of the loadings that took them: the columns `origin`,
 `destination`, `class_id`, `mode`, `route` (0 the route of most weight), `links`, `length_m`, `time_min` and `cost`
-(at the final times), `weight` (a pair's weights add up to 1) and `flow` (the pair's trips times the weight).
+(at the final times, the mode's constant included, as the skims and `omn.shortest_route` give it), `weight` (a pair's
+weights add up to 1) and `flow` (the pair's trips times the weight).
 Without congestion there is one loading, at the final costs. A mode assigned by the logit has its routes in the
 `routes` table instead, and asking `routes_between` for it raises an error that says so. [Assignments](assignments)
 shows it on one pair of DOTNET.

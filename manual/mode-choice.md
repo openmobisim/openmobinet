@@ -56,9 +56,12 @@ The loop works on the mode demands $D$: the trips of each row by each mode.
 1. $D$ = the trips times the shares at free-flow costs.
 2. At iteration $n$: assign each mode its trips $D$ (cars to their own gap); price every mode at the costs found;
    take the target $T$ = the trips times the shares at those costs.
-3. The mode gap is $\sum |D - T| / \sum \text{trips}$, over the rows and their modes: the share of all trips that
-   the shares at the current costs would put in another mode. Stop when it is at most `mode_gap`, after
-   `mode_iterations` iterations, or after `max_seconds` seconds; the iteration that stops takes no step.
+3. The mode gap is $\sum |D - T| / Q$, the sum over the rows and their modes divided by $Q$, the trips that have a
+   choice of mode: those of the rows with at least two modes that have a route (it is 0 when there are none). It
+   counts each trip that would change mode twice, once in the mode it leaves and once in the mode it joins: a gap
+   of 0.005 means that about 0.25 % of the trips that have a choice would change mode. Stop when it is at most
+   `mode_gap`, after `mode_iterations` iterations, or after `max_seconds` seconds; the iteration that stops takes
+   no step.
 4. Move $D \leftarrow D + (T - D)/(n+1)$ and go back to 2.
 
 Bike, walking and transit times do not depend on flow: their costs are found once, and they are assigned once,
@@ -68,7 +71,7 @@ nothing).
 | Setting | Unit | Default | Meaning |
 |---|---|---|---|
 | `routes` | a dict by mode | car `logit` (link-based SUE), bike `logit`, walk `shortest`, transit `strategies` | How each mode is assigned, for example `routes={"car": "shortest"}` for cars at the DUE; the modes not named keep their default. |
-| `mode_gap` | none | 0.005 | The mode gap at which the loop stops (half a percent of the trips). |
+| `mode_gap` | none | 0.005 | The mode gap at which the loop stops (about 0.25 % of the trips that have a choice of mode would change mode). |
 | `mode_iterations` | iterations | 50 | The most iterations of the loop. |
 | `max_seconds` | s | 3 600 | The most seconds of the loop, and of each car equilibrium. |
 
@@ -82,8 +85,8 @@ mode shares little:
 |---|---|---|---|---|
 | DOTNET, defaults | 5 | 0.0041 | 1.06 | 0.024 (transit) |
 | DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | 0.00018 | 13.08 | |
-| Delft, defaults | 1 | 0.0010 | 2.17 | 0.008 (bike and car) |
-| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | 0.000010 | 21.22 | |
+| Delft, defaults | 1 | 0.0032 | 2.17 | 0.008 (bike and car) |
+| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | 0.000031 | 21.22 | |
 
 (Run times on the laptop of [Getting started](getting-started): at the defaults the median of three runs after a
 first one; with 100 iterations one run.)

@@ -55,7 +55,8 @@ paid at each boarding of the line, also at `money_eur`.
   its own; Frank and Wolfe's line search then has no objective to follow, and the car equilibrium is found by
   successive averages whatever `method` asks (the record says which method ran).
 - `barred` names a true/false link column: the links where it is true cost infinity for the class, which never
-  uses them (lorries on residential streets, for example).
+  uses them (lorries on residential streets, for example), by any mode: a link barred to the class is not walked
+  to, between or from transit stops either (steps for travellers in a wheelchair, for example).
 - Under congestion the deterministic user equilibrium needs a coefficient on car time above zero; a part of a
   transit journey may not cost less than zero.
 

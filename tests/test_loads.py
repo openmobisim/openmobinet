@@ -103,6 +103,17 @@ def test_without_congestion_a_pairs_route_is_its_shortest_route_by_networkx():
     assert result.routes_between("P", "U")[["links", "weight", "flow"]].values.tolist() == [[expected, 1.0, 10.0]]
 
 
+@pytest.mark.parametrize("congestion", [False, True], ids=["all_or_nothing", "due"])
+def test_a_routes_cost_holds_the_modes_constant(congestion):
+    # One link of 10 min without a capacity (its time never changes), 1 per minute and a car constant of +3: 13.
+    classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 1.0, "is_car": 3.0}}})
+    case = case_of([("ab", "A", "B", 10.0, np.nan, 0.15, 4.0)], [("A", "B", 100.0)], classes)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(case.network, case.demand, case.classes, mode="car", routes="shortest", congestion=congestion)
+    assert result.routes_between("A", "B")["cost"].tolist() == pytest.approx([13.0], rel=1e-12)
+
+
 def test_a_pair_without_trips_has_no_routes():
     assert len(five_links("frank_wolfe").routes_between("B", "A")) == 0
 

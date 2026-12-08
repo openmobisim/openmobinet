@@ -1,5 +1,6 @@
 """`Demand`: its required columns, its matrix, its summary and its changes, on a hand-made table of three zones."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -86,3 +87,41 @@ def test_the_table_returned_is_a_copy():
     the_table = held.table
     the_table.loc[0, "trips_per_h"] = 0.0
     assert held.table.loc[0, "trips_per_h"] == 10.0
+
+
+def from_a_to_b(*trips, modes="car"):
+    """A table of one row from A to B per value of `trips` (trips per hour), of the default class `everyone`."""
+    rows = [("A", "B", "everyone", modes, value) for value in trips]
+    return pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
+
+
+def test_a_row_of_negative_trips_is_left_out():
+    # Rows of +100 and -40 trips per hour: the demand holds the row of 100 alone.
+    assert omn.Demand.from_table(from_a_to_b(100.0, -40.0), network()).table["trips_per_h"].tolist() == [100.0]
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf], ids=["missing", "infinite", "minus_infinite"])
+def test_a_row_of_missing_or_infinite_trips_is_left_out(value):
+    assert omn.Demand.from_table(from_a_to_b(100.0, value), network()).table["trips_per_h"].tolist() == [100.0]
+
+
+def test_a_row_of_zero_trips_is_kept():
+    assert omn.Demand.from_table(from_a_to_b(100.0, 0.0), network()).table["trips_per_h"].tolist() == [100.0, 0.0]
+
+
+def test_replace_leaves_out_a_row_of_negative_trips():
+    assert demand().replace(from_a_to_b(100.0, -40.0)).table["trips_per_h"].tolist() == [100.0]
+
+
+def walked_with_a_negative_row():
+    """The record of an assignment on foot of +100 and -40 trips per hour from A to B."""
+    kept = omn.Demand.from_table(from_a_to_b(100.0, -40.0, modes="walk"), network())
+    return omn.assign(network(), kept, mode="walk").record
+
+
+def test_an_assignments_record_holds_the_trips_of_the_rows_kept():
+    assert walked_with_a_negative_row()["demand"]["trips_per_h"] == 100.0
+
+
+def test_an_assignment_assigns_the_trips_of_the_rows_kept():
+    assert walked_with_a_negative_row()["found"]["modes"]["walk"]["trips_assigned_per_h"] == 100.0

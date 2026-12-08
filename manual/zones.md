@@ -1,7 +1,8 @@
 # Zones, centroids and connectors
 
 A zone is an area whose trips are counted together: every trip of the demand starts in one zone and ends in
-another. In the network a zone is a single node, where all its trips start and end. That node is one of two
+another. In the network a zone is a single node, where all its trips start and end; two zones never share a node
+(a network whose zones table names one node for two zones is refused when it is read). That node is one of two
 kinds:
 
 - **A network node.** The zone's `node_id` names a node of the street network, and its trips enter the streets

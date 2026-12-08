@@ -109,7 +109,11 @@ def read_case(folder):
 
 def write_case(case, folder):
     """Write `case` into `folder` (made when missing): its four tables as Parquet files and `case.toml`, and its
-    `zone_points` and its transit lines when it has them (of the lines, the stops joined to the network)."""
+    `zone_points` and its transit lines when it has them (of the lines, the stops joined to the network). A case
+    without zone points or without transit lines has no file of them: a `zone_points.parquet`, or a
+    `lines.parquet`, `line_stops.parquet` and `stops.parquet`, that the folder holds from before (a case written
+    there earlier) are removed, so that the folder reads back as this case. No other file of the folder is
+    touched."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     case.network.nodes.to_parquet(folder / "nodes.parquet", index=False)
@@ -118,11 +122,16 @@ def write_case(case, folder):
     case.demand.table.to_parquet(folder / "demand.parquet", index=False)
     if case.zone_points is not None:
         case.zone_points.to_parquet(folder / "zone_points.parquet", index=False)
+    else:
+        (folder / "zone_points.parquet").unlink(missing_ok=True)
     if case.transit is not None:
         case.transit.lines.to_parquet(folder / "lines.parquet", index=False)
         case.transit.line_stops.to_parquet(folder / "line_stops.parquet", index=False)
         # A stop's node and the gap to it are found again when the case is read.
         case.transit.stops.drop(columns=["node_id", "gap_m"]).to_parquet(folder / "stops.parquet", index=False)
+    else:
+        for table in TRANSIT_TABLES:
+            (folder / f"{table}.parquet").unlink(missing_ok=True)
     limits = {} if case.transit is None else {"stop_gap_max": case.transit.stop_gap_max}
     document = {
         "format": FORMAT,

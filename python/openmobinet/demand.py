@@ -1,5 +1,6 @@
 """The demand: trips per hour from zone to zone, per class of travellers and set of modes they may use."""
 
+import numpy as np
 import pandas as pd
 
 from openmobinet import tables
@@ -23,8 +24,10 @@ class Demand:
     def from_table(cls, table, network):
         """The demand of `table` (a DataFrame or the path of a Parquet or CSV file) on the zones of `network`.
 
-        A row from or to a zone the network does not have is left out (warning `rows_of_unknown_zone`); a row from
-        a zone to itself is kept, never assigned, and counted (warning `intrazonal_trips`).
+        A row from or to a zone the network does not have is left out (warning `rows_of_unknown_zone`); so is a
+        row whose trips per hour are negative, missing or not finite (warning `invalid_trips`), while a row of
+        zero trips is kept; a row from a zone to itself is kept, never assigned, and counted (warning
+        `intrazonal_trips`).
         """
         return cls(table, network)
 
@@ -62,13 +65,14 @@ class Demand:
         return matrix
 
     def scale(self, factor):
-        """A new demand with every row's trips per hour multiplied by `factor`."""
+        """A new demand with every row's trips per hour multiplied by `factor` (read as `from_table` reads a
+        table)."""
         table = self._table.copy()
         table["trips_per_h"] = table["trips_per_h"] * factor
         return Demand(table, self.network)
 
     def replace(self, table):
-        """A new demand on the same network from another table."""
+        """A new demand on the same network from another table (read as `from_table` reads a table)."""
         return Demand(table, self.network)
 
     def unknown_classes(self, class_ids):
@@ -94,6 +98,12 @@ def _read_demand(source, network, counts):
     about = "demand row(s) from or to a zone the network does not have, left out"
     tables.warn(counts, "rows_of_unknown_zone", unknown, about)
     frame = frame[known].reset_index(drop=True)
+    trips = frame["trips_per_h"].to_numpy(dtype=float)
+    valid = np.isfinite(trips) & (trips >= 0)
+    invalid = [f"{o} to {d} ({value:g} trips/h)" for o, d, value in zip(frame["origin"][~valid], frame["destination"][~valid], trips[~valid])]
+    about = "demand row(s) whose trips per hour are negative, missing or not finite, left out"
+    tables.warn(counts, "invalid_trips", invalid, about)
+    frame = frame[valid].reset_index(drop=True)
     inside = frame[(frame["origin"] == frame["destination"]) & (frame["trips_per_h"] > 0)]
     about = "demand row(s) with trips from a zone to itself, kept but never assigned"
     tables.warn(counts, "intrazonal_trips", [f"zone '{zone}'" for zone in inside["origin"]], about)

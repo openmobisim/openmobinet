@@ -73,9 +73,10 @@ Figure saved: file:///.../dotnet_mode_shares.png
 Of the 39 919 trips per hour of DOTNET, 17 627 go by car (44.2 %), 12 482 by bike (31.3 %), 135 on foot (0.3 %)
 and 9 675 by transit (24.2 %). The hours travelled per hour are the vehicle hours (for walkers the person hours)
 spent on the links in one hour; the mean time of a trip is in minutes. The gap of cars is the residual of the car
-route flows when the last car assignment stopped (0.000026, under the default 0.0001); the mode gap is the share
-of the trips that the mode loop would still move to another mode (0.004089, under the default 0.005); the loop
-stopped after 5 iterations because it reached that gap. [Reading results](results) explains every row.
+route flows when the last car assignment stopped (0.000026, under the default 0.0001); the mode gap is the sum over
+the demand rows and their modes of the trips the mode loop would still move, divided by the trips that have a choice
+of mode, so that each trip that would change mode counts twice (0.004089, under the default 0.005: about 0.2 % of
+those trips would change mode); the loop stopped after 5 iterations because it reached that gap. [Reading results](results) explains every row.
 
 As an example of the time it takes: on the laptop named above, the run itself took 1.1 seconds and the whole script, with the import, the map and the figure, 2.5 seconds.
 

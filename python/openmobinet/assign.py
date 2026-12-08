@@ -87,9 +87,9 @@ def settings_of(mode, given, counts=None):
     `search_routes` cheapest routes at the costs of an iteration when they are new: whenever the residual on the present
     sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow)
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
-    SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and every pair
-    keeps its cheapest route (all-or-nothing). `threads` is 0 for one per core, and a run never uses more threads than
-    the machine has cores, whatever is asked."""
+    SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
+    keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). `threads` is
+    0 for one per core, and a run never uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -105,7 +105,7 @@ def settings_of(mode, given, counts=None):
     if run["route_set"] is None:  # a set grows only under congestion
         run["route_set"] = "grown" if run["congestion"] else "fixed"
     elif run["routes"] == "logit" and run["route_set"] == "grown" and not run["congestion"]:
-        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so every pair keeps its cheapest route (all-or-nothing)"
+        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so each pair keeps the routes its set starts with (its cheapest route at free-flow times, or its `search_routes` cheapest, or the `seed_routes` routes of the route-set search), loaded by the logit; at the defaults that is one route, all-or-nothing"
         tables.warn(counts, "grown_without_congestion", [mode], about)
     for name, words in CHOICES.items():
         if run[name] not in words:
@@ -729,21 +729,22 @@ def assign(network, demand, classes=None, mode="car", **settings):
         routes=routes,
     )
     result.network = network
-    result.loads = loads_of(network, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
+    result.loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
     result.record["seconds"] = time.perf_counter() - started
     return result
 
 
-def loads_of(network, mode, graph, rows, run, mix, class_costs, time_min, chosen):
+def loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, chosen):
     """What the routes behind an assignment are found again from (`openmobinet.loads`; for `Result.routes_between`,
     the choice of mode and the map): under the logit its route sets (`chosen`); else the loads of its equilibrium
-    (`mix`), or its one loading at the classes' final costs."""
+    (`mix`), or its one loading at the classes' final costs, with each class's constant of the mode."""
     if run["routes"] == "logit":
         return {mode: SetRoutes(network, graph, chosen, class_costs, time_min, run["max_routes"], run["gap"])}
+    constants = {c: costs.mode_constant(classes, c, mode) for c in classes.ids}
     if not run["congestion"]:
-        return {mode: Loads.one(network, graph, rows, class_costs, time_min, run["max_routes"], run["gap"])}
+        return {mode: Loads.one(network, graph, rows, class_costs, time_min, run["max_routes"], run["gap"], constants)}
     kind = "system optimum" if run["objective"] == "system" else "user equilibrium"
-    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind, run["max_routes"], run["gap"])}
+    return {mode: Loads(network, graph, rows, mix, class_costs, time_min, kind, run["max_routes"], run["gap"], constants)}
 
 
 def link_costs(network, classes, mode, time_min, with_trips):

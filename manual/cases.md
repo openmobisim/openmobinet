@@ -87,7 +87,9 @@ print(again)
 
 The folder holds `nodes.parquet`, `links.parquet`, `zones.parquet`, `demand.parquet` and `case.toml`; the transit
 lines as `stops.parquet`, `lines.parquet` and `line_stops.parquet` (the three together); and `zone_points.parquet`
-when the case has them. Other files of the folder, such as a licence, are not read. `case.toml` holds:
+when the case has them. Other files of the folder, such as a licence, are not read. A case written into a folder
+that holds another case replaces it: the zone points or transit tables of the earlier case are removed when this
+case has none, and no other file of the folder is touched. `case.toml` holds:
 
 | Entry | Meaning |
 |---|---|
