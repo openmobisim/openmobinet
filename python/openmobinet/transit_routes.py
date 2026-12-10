@@ -216,7 +216,7 @@ class StopGraph:
         return np.array(arc_from, dtype=int), np.array(arc_to, dtype=int), np.array(kind, dtype=int), np.array(amount), np.array(headway_of)
 
     def parts_of(self, wait_factor):
-        """The parts of a journey of `transit.SKIM_PARTS`, as a value per arc (for the expected minutes of the record
+        """The parts of a journey of `transit.TRIP_PARTS`, as a value per arc (for the expected minutes of the record
         under the logit, `expected_parts`): the minutes ridden, the minutes waited (`wait_factor` times the headway
         of the line boarded), the minutes walked (the stops' gaps among them), and one transfer on each boarding
         after the first."""
@@ -368,13 +368,13 @@ def load(network, transit, rows, classes, run):
 
 
 def expected_parts(rows, found, wait_factor):
-    """Each demand row's expected parts of a journey (`transit.SKIM_PARTS`, one column each): the mean over its
+    """Each demand row's expected parts of a journey (`transit.TRIP_PARTS`, one column each): the mean over its
     pair's routes, each route's parts weighted by its probability; missing for a row without a route. `found` is
     what `load` found for those rows. (The record's mean time of a trip under the logit, `mean_trip_time_min`, is
     over these expected minutes; the skims give the parts along the cheapest route.)"""
-    from openmobinet.transit import SKIM_PARTS  # here, not above: the module of the strategies reads this one
+    from openmobinet.transit import TRIP_PARTS  # here, not above: the module of the strategies reads this one
 
-    out = np.full((len(rows), len(SKIM_PARTS)), np.nan)
+    out = np.full((len(rows), len(TRIP_PARTS)), np.nan)
     for class_id, one in found.items():
         values = one["graph"].parts_of(wait_factor)
         routes, pairs = one["set"], one["pairs"]

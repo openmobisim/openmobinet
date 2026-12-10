@@ -43,7 +43,7 @@ of the link at the final times, in its cost units).
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
 | other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the pair's cheapest route. |
 | `access_walk_min`, `first_wait_min`, `in_vehicle_min`, `transfer_walk_min`, `transfer_wait_min`, `transfers`, `egress_walk_min`, `fare_eur` | min, min, min, min, min, transfers, min, euros | Transit only: the parts of a journey along the cheapest transit route (see [Skims](skims)). |
-| `strategy_cost`, `strategy_in_vehicle_min`, `strategy_wait_min`, `strategy_walk_min`, `strategy_transfers`, `strategy_time_min` | cost units, min, min, min, transfers, min | Transit only: the optimal strategy's expected cost and parts (see [Transit](transit)). |
+| `strategy_cost`, `strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`, `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`, `strategy_fare_eur`, `strategy_time_min` | cost units, min, min, min, min, min, transfers, min, euros, min | Transit only: the optimal strategy's expected cost, its expected parts (the same parts as the cheapest route's; the cost is each part times its coefficient) and its expected minutes walked, waited and ridden (see [Transit](transit)). |
 
 The skims of a model hold the pairs with demand of the mode, or every pair with `skim_pairs="all"`.
 `omn.skim(network, classes, mode, link_times=None, transit=None)` gives the skims of every pair of zones (transit

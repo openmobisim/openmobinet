@@ -46,7 +46,9 @@ openmobinet gives skims in two ways:
 | `length_m` | m | The metres along the least-cost path; missing for transit. |
 | other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, or `toll_eur`), summed along the least-cost path. |
 | `access_walk_min`, `first_wait_min`, `in_vehicle_min`, `transfer_walk_min`, `transfer_wait_min`, `transfers`, `egress_walk_min`, `fare_eur` | min, min, min, min, min, transfers, min, euros | Transit only: the parts of a journey along the cheapest transit route, each priced by its own coefficient (see [Transit](transit)): `cost` is the sum of each part times its coefficient. |
-| `strategy_cost`, `strategy_in_vehicle_min`, `strategy_wait_min`, `strategy_walk_min`, `strategy_transfers`, `strategy_time_min` | cost units, min, min, min, transfers, min | Transit only: the optimal strategy's expected cost and parts (see [Transit](transit)), what travellers who follow it pay and spend on average. |
+| `strategy_cost` | cost units | Transit only: the optimal strategy's expected cost (see [Transit](transit)), what travellers who follow it pay on average. |
+| `strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`, `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`, `strategy_fare_eur` | min, min, min, min, min, transfers, min, euros | Transit only: the optimal strategy's expected parts, the same parts as the cheapest route's, what travellers who follow it spend on average: `strategy_cost` is the sum of each part times its coefficient. |
+| `strategy_time_min` | min | Transit only: the optimal strategy's expected minutes walked, waited and ridden. |
 
 A model's skims are made when they are first read (`result.skims`, or when the result is saved): a run that only
 needs its choice of mode does not make them.

@@ -1,6 +1,7 @@
-"""The parts of a transit journey in the skims: the optimal strategy's expected parts (`strategy_in_vehicle_min`,
-`strategy_wait_min`, `strategy_walk_min`, `strategy_transfers`, and `strategy_time_min`, their minutes added) and the
-parts along the pair's cheapest route (its waits and walks each added here): hand values on the
+"""The parts of a transit journey in the skims: the optimal strategy's expected parts (`strategy_access_walk_min`,
+`strategy_first_wait_min`, `strategy_in_vehicle_min`, `strategy_transfer_walk_min`, `strategy_transfer_wait_min`,
+`strategy_transfers`, `strategy_egress_walk_min`, `strategy_fare_eur`, and `strategy_time_min`, their minutes added)
+and the parts along the pair's cheapest route (of both, the waits and the walks each added here): hand values on the
 small networks of test_transit.py, and properties on DOTNET (each pair's cost is the sum of its parts at their
 coefficients; the expected minutes ridden and the transfers are those the lines' volumes give). (The validation
 test on the network of Spiess and Florian's paper is in test_transit_parts_validation.py.)
@@ -29,17 +30,16 @@ def skim(result, column):
     return result.skims[column].tolist()
 
 
-#: The parts of the cheapest route that make each of `PARTS`.
+#: The parts of a journey (of the cheapest route, and of the strategy as `strategy_<part>`) that make each of `PARTS`.
 ROUTE = {"wait_min": ["first_wait_min", "transfer_wait_min"], "walk_min": ["access_walk_min", "transfer_walk_min", "egress_walk_min"]}
 
 
 def part(result, column, routes="strategies"):
     """A part of `PARTS` of each pair: under optimal strategies the strategy's expected value, under the logit that
-    along the cheapest route (its waits added, its walks added)."""
+    along the cheapest route (of both, the waits added, the walks added)."""
     skims = result.skims
-    if routes == "strategies":
-        return skims[f"strategy_{column}"].tolist()
-    return skims[ROUTE.get(column, [column])].sum(axis=1, min_count=1).tolist()
+    prefix = "strategy_" if routes == "strategies" else ""
+    return skims[[prefix + name for name in ROUTE.get(column, [column])]].sum(axis=1, min_count=1).tolist()
 
 
 # The journey with one transfer of test_transit.py, by hand: line A rides 10 min and line B 8 (18 min in vehicles);
@@ -137,12 +137,55 @@ def test_a_pair_without_a_journey_has_no_parts(routes):
     network = network_of({"n1": 0, "n2": 240, "n3": 9000}, [("n1", "n2", True), ("n2", "n3", False)], {"O": "n1", "D": "n2"})
     transit = transit_of(network, {"S2": 240, "S3": 9000}, {"A": (10.0, 0.0, ["S2", "S3"], [8.0])})
     skims = run(network, transit, JOURNEY, PRICED, routes=routes).skims
-    columns = [f"strategy_{c}" for c in PARTS] + ["access_walk_min", "first_wait_min", "in_vehicle_min", "transfer_walk_min", "transfer_wait_min", "transfers", "egress_walk_min", "fare_eur", "time_min"]
+    names = ["access_walk_min", "first_wait_min", "in_vehicle_min", "transfer_walk_min", "transfer_wait_min", "transfers", "egress_walk_min", "fare_eur", "time_min"]
+    columns = [f"strategy_{name}" for name in names] + names
     assert np.isnan(skims[columns].to_numpy()).all()
 
 
 def test_the_record_gives_the_mean_time_of_a_transit_trip():
     assert run(*one_transfer(), JOURNEY, PRICED).record["found"]["modes"]["transit"]["mean_trip_time_min"] == pytest.approx(41.0, rel=1e-12)
+
+
+# Every part of a journey, each at its own price (PRICED), with fares. Zone O is 240 m (3 min on foot) before stop S1.
+# From S1 lines A1 (every 10 min, 2 euros, riding 10 min) and A2 (every 20 min, 1 euro, riding 12 min) go to S2; from
+# S2 it is 240 m (3 min) on foot to S3, where line B leaves every 20 min (1.5 euros) for S4 in 8 min; from S4 it is
+# 400 m (5 min) to zone D. At S1, waiting for A1 alone would cost 1.5 x 0.5 x 10 + 10 + 0.6 x 2 = 18.7 before S2;
+# A2's ride and fare, 12 + 0.6 x 1 = 12.6, are below that, so the strategy boards the first of the two to come: a
+# combined frequency of 1/10 + 1/20 = 3/20 per min, A1 two thirds of the boardings and A2 one third. By hand:
+#   access walk 3 min                         first wait 0.5 / (3/20) = 10/3 min
+#   in vehicles 2/3 x 10 + 1/3 x 12 + 8 = 56/3 min                transfer walk 3 min
+#   transfer wait 0.5 x 20 = 10 min            transfers 1                  egress walk 5 min
+#   fares 2/3 x 2 + 1/3 x 1 + 1.5 = 19/6 euros                    in all 3 + 10/3 + 56/3 + 3 + 10 + 5 = 43 min
+EACH_PART = {
+    "access_walk_min": 3.0, "first_wait_min": 10 / 3, "in_vehicle_min": 56 / 3, "transfer_walk_min": 3.0, "transfer_wait_min": 10.0,
+    "transfers": 1.0, "egress_walk_min": 5.0, "fare_eur": 19 / 6, "time_min": 43.0,
+}  # fmt: skip
+
+
+def priced_journey():
+    points = {"n0": -240, "n1": 0, "n2": 5000, "n3": 5240, "n4": 9000, "n5": 9400}
+    network = network_of(points, [("n0", "n1", False), ("n1", "n2", False), ("n2", "n3", False), ("n4", "n5", False)], {"O": "n0", "D": "n5"})
+    lines = {"A1": (10.0, 2.0, ["S1", "S2"], [10.0]), "A2": (20.0, 1.0, ["S1", "S2"], [12.0]), "B": (20.0, 1.5, ["S3", "S4"], [8.0])}
+    transit = transit_of(network, {"S1": 0, "S2": 5000, "S3": 5240, "S4": 9000}, lines)
+    return run(network, transit, JOURNEY, PRICED).skims
+
+
+@pytest.mark.parametrize("column", list(EACH_PART))
+def test_each_expected_part_of_a_strategy_over_common_lines_with_fares_by_hand(column):
+    assert priced_journey()[f"strategy_{column}"].tolist() == pytest.approx([EACH_PART[column]], rel=1e-12)
+
+
+def test_the_strategys_cost_is_its_eight_parts_each_at_its_own_coefficient():
+    """Every coefficient of PRICED differs from the others, so a part counted under another's coefficient shows; the
+    fares are paid at `money_eur`."""
+    skims = priced_journey()
+    coefficient = {
+        "access_walk_min": "transit_access_min", "first_wait_min": "transit_first_wait_min", "in_vehicle_min": "transit_in_vehicle_min",
+        "transfer_walk_min": "transit_transfer_walk_min", "transfer_wait_min": "transit_transfer_wait_min", "transfers": "transit_transfers",
+        "egress_walk_min": "transit_egress_min", "fare_eur": "money_eur",
+    }  # fmt: skip
+    by_parts = sum(PRICED[name] * skims[f"strategy_{column}"] for column, name in coefficient.items())
+    assert by_parts.tolist() == pytest.approx(skims["strategy_cost"].tolist(), rel=1e-12)
 
 
 @pytest.fixture(scope="module")
@@ -172,8 +215,9 @@ def test_every_pairs_cost_is_its_parts_at_their_coefficients_without_the_asc(dot
         warnings.simplefilter("ignore", omn.TableWarning)
         skims = omn.assign_transit(dotnet.network, dotnet.transit, dotnet.demand, classes, routes=routes, max_routes=1).skims
     c = SHARED
-    parts = c["transit_in_vehicle_min"] * skims["strategy_in_vehicle_min"] + c["transit_first_wait_min"] * skims["strategy_wait_min"]
-    parts += c["transit_access_min"] * skims["strategy_walk_min"] + c["transit_transfers"] * skims["strategy_transfers"]
+    parts = c["transit_in_vehicle_min"] * skims["strategy_in_vehicle_min"] + c["transit_transfers"] * skims["strategy_transfers"]
+    parts += c["transit_first_wait_min"] * (skims["strategy_first_wait_min"] + skims["strategy_transfer_wait_min"])
+    parts += c["transit_access_min"] * (skims["strategy_access_walk_min"] + skims["strategy_transfer_walk_min"] + skims["strategy_egress_walk_min"])
     assert len(skims) > 1000 and parts.to_numpy() == pytest.approx(skims["strategy_cost"].to_numpy(), rel=1e-12)
 
 

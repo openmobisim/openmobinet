@@ -41,8 +41,11 @@ a set of attractive lines, and the rule to board the first vehicle of them to co
 together shortens the wait: the combined wait at a stop is `wait_factor` over the sum of the attractive lines'
 frequencies, and each line takes a share of the boardings in proportion to its frequency. Among all strategies the
 one of least expected cost is found for every destination, and the trips follow it: their flows on the lines are
-its expected flows. The skims give the strategy's expected cost and parts as `strategy_cost`, `strategy_in_vehicle_min`,
-`strategy_wait_min`, `strategy_walk_min`, `strategy_transfers` and `strategy_time_min` (see [Skims](skims)).
+its expected flows. The skims give the strategy's expected cost as `strategy_cost`, its expected parts split as its
+cost is, the same parts as a route's (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
+`strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`,
+`strategy_fare_eur`: the cost is each part times its coefficient), and its expected minutes walked, waited and ridden
+as `strategy_time_min` (see [Skims](skims)).
 
 The example network of the paper shows how. Four lines join four stops: line 1 from O to D in 25 minutes; line 2
 from O by X to Y (7 and 6 minutes); line 3 from X by Y to D (4 and 4 minutes); line 4 from Y to D (10 minutes);
