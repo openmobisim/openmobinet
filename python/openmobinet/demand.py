@@ -1,5 +1,7 @@
 """The demand: trips per hour from zone to zone, per class of travellers and set of modes they may use."""
 
+import copy
+
 import numpy as np
 import pandas as pd
 
@@ -65,11 +67,20 @@ class Demand:
         return matrix
 
     def scale(self, factor):
-        """A new demand with every row's trips per hour multiplied by `factor` (read as `from_table` reads a
-        table)."""
-        table = self._table.copy()
-        table["trips_per_h"] = table["trips_per_h"] * factor
-        return Demand(table, self.network)
+        """A new demand with every row's trips per hour multiplied by `factor`. Its rows are the original's, already
+        read: with a factor of zero or more it keeps the counts of the original's warnings and does not show them
+        again. Any other factor gives rows that are not trips per hour, so the table is read again, as `from_table`
+        reads one (warning `invalid_trips`)."""
+        factor = float(factor)
+        if not (np.isfinite(factor) and factor >= 0):
+            table = self._table.copy()
+            table["trips_per_h"] = table["trips_per_h"] * factor
+            return Demand(table, self.network)
+        scaled = copy.copy(self)
+        scaled.warnings = dict(self.warnings)
+        scaled._table = self.table  # a copy
+        scaled._table["trips_per_h"] *= factor
+        return scaled
 
     def replace(self, table):
         """A new demand on the same network from another table (read as `from_table` reads a table)."""
