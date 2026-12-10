@@ -97,5 +97,5 @@ over them, so that every mode is priced over at most `max_routes` routes and the
 draws them, each with its trips, and says on the pair's card when the assignment used more. **Walking** always
 takes its shortest path (asked by the logit, it is warned of and replaced), so it always has that one route.
 
-The skims give both the least-cost path's `cost` and the `logsum` over these routes, the one the choice of mode
-takes (see [Skims](skims)).
+The skims give both the `cost` of the cheapest of these routes and the `logsum` over them, the one the choice of
+mode takes (see [Skims](skims)).

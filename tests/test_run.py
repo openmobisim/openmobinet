@@ -381,6 +381,66 @@ def test_trips_inside_one_zone_go_to_no_mode_and_are_counted_once():
     assert result.record["found"]["trips_inside_one_zone_per_h"] == 50.0
 
 
+def three_zones():
+    """Zones A, B and C on nodes A, B (3 km east of A) and C (2 km west of A): car links of 10 min each way between A
+    and B and of 15 min between A and C; bike links of 3 km (12 min at 15 km/h) between A and B and of 2 km (8 min)
+    between A and C."""
+    nodes = pd.DataFrame({"node_id": ["A", "B", "C"], "x_m": [0.0, 3000.0, -2000.0], "y_m": 0.0})
+    links = [car("ab", 10.0), car("ba", 10.0, up="B", down="A"), car("ac", 15.0, up="A", down="C"), car("ca", 15.0, up="C", down="A")]
+    links += [bike("bab", 3000.0), bike("bba", 3000.0, "B", "A"), bike("bac", 2000.0, "A", "C"), bike("bca", 2000.0, "C", "A")]
+    return omn.Network.from_tables(nodes, pd.DataFrame(links), pd.DataFrame({"zone_id": ["A", "B", "C"], "node_id": ["A", "B", "C"]}))
+
+
+#: 100 trips inside zone A and 50 from A to B, by car or bike.
+INSIDE_AND_BETWEEN = [("A", "A", "c", "car;bike", 100.0), ("A", "B", "c", "car;bike", 50.0)]
+
+
+# With `skim_pairs = "demand_and_inside"` a trip inside zone A is chosen at `intrazonal_share` (0.5) times each mode's
+# cost to the zone nearest by that mode: the car's nearest is B (10 min, cost 1.0), the bike's C (8 min, 0.8). So the
+# car costs 0.5 and the bike 0.4: P_car = exp(-0.5) / (exp(-0.5) + exp(-0.4)).
+def test_a_trip_inside_one_zone_takes_the_logit_shares_at_each_modes_nearest_zone():
+    result = run(three_zones(), [("A", "A", "c", "car;bike", 100.0)], skim_pairs="demand_and_inside")
+    assert share_of(result, "car", "A", "A") == pytest.approx(math.exp(-0.5) / (math.exp(-0.5) + math.exp(-0.4)), rel=1e-12)
+
+
+@pytest.mark.parametrize("skim_pairs", ["demand_and_inside", "all"])
+def test_with_the_trips_inside_one_zone_chosen_every_trip_of_the_demand_is_in_the_shares(skim_pairs):
+    result = run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs=skim_pairs)
+    assert result.modes["trips_per_h"].sum() == pytest.approx(150.0, rel=1e-12)
+
+
+def test_with_the_trips_inside_one_zone_chosen_the_record_counts_them_among_the_trips_of_the_run():
+    assert run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="demand_and_inside").record["found"]["trips_per_h"] == pytest.approx(150.0, rel=1e-12)
+
+
+def test_with_the_trips_inside_one_zone_chosen_the_skims_hold_each_modes_zone_to_itself():
+    skims = run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="demand_and_inside").skims
+    assert sorted(skims.loc[skims["origin"] == skims["destination"], ["origin", "mode"]].itertuples(index=False, name=None)) == [("A", "bike"), ("A", "car")]
+
+
+def test_no_link_carries_a_trip_inside_one_zone():
+    # Each trip from A to B takes one link (by car or by bike): the links carry the 50 of them and nothing more.
+    result = run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="demand_and_inside")
+    assert result.links["flow"].sum() == pytest.approx(50.0, rel=1e-12)
+
+
+# Under congestion a trip inside zone A takes the car's cost to its nearest zone at the final times. Car against bike
+# from A to B as above (one car link of 10 min and 1 000 veh/h), and 100 trips inside A: they load no link, so the
+# A to B fixed point is unchanged, the car link then takes t(2 000 s) min (11.618), and the car's logsum of A to
+# itself is 0.5 x 0.1 x t(2 000 s) = 0.58090, not the 0.5 of free flow. (Successive averages near it as one over the
+# mode iterations: the run is within 7.2e-5 of it after 100, 2.9e-5 after 200 and 8.6e-6 after 500, relatively.)
+def test_under_congestion_a_trip_inside_one_zone_takes_the_cars_cost_at_the_final_times():
+    network = network_of([car("car", 10.0, 1000.0), bike("bike", 3000.0)])
+    rows = [("A", "B", "c", "car;bike", 2000.0), ("A", "A", "c", "car;bike", 100.0)]
+    modes = run(network, rows, skim_pairs="demand_and_inside", mode_iterations=200, mode_gap=0.0).modes
+    inside = modes[(modes["origin"] == "A") & (modes["destination"] == "A") & (modes["mode"] == "car")]
+    assert float(inside["logsum"].iloc[0]) == pytest.approx(0.5 * 0.1 * bpr(10.0, 2000.0 * fixed_point(), 1000.0), rel=1e-4)
+
+
+def test_by_default_the_shares_hold_only_the_trips_between_two_zones():
+    assert run(three_zones(), INSIDE_AND_BETWEEN).modes["trips_per_h"].sum() == pytest.approx(50.0, rel=1e-12)
+
+
 @pytest.mark.filterwarnings("error::RuntimeWarning")
 def test_a_row_that_no_mode_joins_is_counted_and_not_assigned():
     # The links run from A to B only: from B to A neither car nor bike has a route.

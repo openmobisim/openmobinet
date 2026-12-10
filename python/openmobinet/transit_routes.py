@@ -37,6 +37,11 @@ ACCESS, EGRESS, TRANSFER, BOARD_FIRST, BOARD_AGAIN, CHANGE, RIDE, ALIGHT, ON_BOA
 KEPT_COSTS = 16
 #: The mark of an arc that reaches no stop, as the routes kernel takes it.
 NO_STOP = 2**32 - 1
+#: The parts of a journey along a transit route, in the order of its cost (`StopGraph.route_parts_of`), as the skims
+#: give them along a pair's cheapest route: the minutes walked to the first stop, waited for the first line, ridden,
+#: walked between rides, waited for later lines; the boardings after the first; the minutes walked from the last stop;
+#: the fares paid (euros).
+ROUTE_PARTS = ("access_walk_min", "first_wait_min", "in_vehicle_min", "transfer_walk_min", "transfer_wait_min", "transfers", "egress_walk_min", "fare_eur")
 #: The coefficients a transit journey is paid by; `money_eur` only where a line has a fare.
 PARTS = (
     "transit_access_min",
@@ -211,15 +216,16 @@ class StopGraph:
         return np.array(arc_from, dtype=int), np.array(arc_to, dtype=int), np.array(kind, dtype=int), np.array(amount), np.array(headway_of)
 
     def parts_of(self, wait_factor):
-        """The parts of a journey the skims give, as a value per arc, in the order of `transit.SKIM_PARTS`: the
-        minutes ridden, the minutes waited (`wait_factor` times the headway of the line boarded), the minutes
-        walked (the stops' gaps among them), and one transfer on each boarding after the first."""
+        """The parts of a journey of `transit.TRIP_PARTS`, as a value per arc (for the expected minutes of the record
+        under the logit, `expected_parts`): the minutes ridden, the minutes waited (`wait_factor` times the headway
+        of the line boarded), the minutes walked (the stops' gaps among them), and one transfer on each boarding
+        after the first."""
         boarding, later = np.isin(self.kind, (BOARD_FIRST, BOARD_AGAIN, CHANGE)), np.isin(self.kind, (BOARD_AGAIN, CHANGE))
         walking = np.where(np.isin(self.kind, (ACCESS, EGRESS, TRANSFER)), self.amount, 0.0)
         return [self.riding_minutes, np.where(boarding, wait_factor * self.headway, 0.0), walking, later.astype(float)]
 
     def route_parts_of(self, wait_factor):
-        """The parts of a journey as its cost counts them, in the order of `transit.ROUTE_PARTS`, each as a value per
+        """The parts of a journey as its cost counts them, in the order of `ROUTE_PARTS`, each as a value per
         arc: the minutes walked to the first stop, waited for the first line (`wait_factor` times its headway),
         ridden, walked between rides, waited for later lines, the boardings after the first, the minutes walked from
         the last stop, and the fares paid. A route's cost is the sum of each part times the class's coefficient."""
@@ -250,9 +256,10 @@ class StopGraph:
         cost[later] += c["transit_transfers"] + wait_factor * c["transit_transfer_wait_min"] * self.headway[later]
         return cost
 
-    def routes(self, cost, origin_nodes, destination_nodes, k, threads=0):
+    def routes(self, cost, origin_nodes, destination_nodes, k, threads=0, joined=None):
         """The `k` cheapest routes of each pair of zone nodes at the arcs' costs `cost`, as a `RouteSet` whose
-        lengths are riding minutes; a pair with fewer routes has those it has.
+        lengths are riding minutes; a pair with fewer routes has those it has, and a pair not `joined` (true or
+        false per pair, default true: false for a zone to itself) none.
 
         A route is never at one stop twice: riding past a stop and coming back to it by another ride is no
         route. The routes kernel grows the ways from the origin cheapest first and never takes an arc that
@@ -265,7 +272,8 @@ class StopGraph:
         while len(self._kept) > KEPT_COSTS:
             self._kept.popitem(last=False)
         pairs = list(zip(np.asarray(origin_nodes, dtype=int).tolist(), np.asarray(destination_nodes, dtype=int).tolist()))
-        missing = sorted({pair for pair in pairs if pair not in kept})
+        joined = [True] * len(pairs) if joined is None else np.asarray(joined, dtype=bool).tolist()
+        missing = sorted({pair for pair, one in zip(pairs, joined) if one and pair not in kept})
         if missing:
             starts = np.searchsorted(self.zone_nodes, [o for o, _ in missing])
             ends = self.n_zone_nodes + np.searchsorted(self.zone_nodes, [d for _, d in missing])
@@ -278,7 +286,7 @@ class StopGraph:
             last = np.cumsum(per_pair)
             for pair, start, end in zip(missing, last - per_pair, last):
                 kept[pair] = found[start:end]
-        return RouteSet(len(self.kind), [kept[pair] for pair in pairs], self.riding_minutes)
+        return RouteSet(len(self.kind), [kept[pair] if one else [] for pair, one in zip(pairs, joined)], self.riding_minutes)
 
     def per_call(self, volume):
         """From the volume of every arc: the boardings, the alightings and the riders on to the next call, per
@@ -321,14 +329,15 @@ def stop_graph_of(network, transit, classes=None, class_id=None):
     return graph
 
 
-def route_sets(network, transit, classes, class_id, origin_nodes, destination_nodes, run):
-    """The transit routes of each pair of zone nodes (origin_nodes[i], destination_nodes[i]) of one class: the one
-    place the loading, the choice of mode and the skims take them from: its `max_routes` cheapest routes
-    (`StopGraph.routes`) at the class's costs (`StopGraph.costs_of`, each line with its own wait). Returns the
-    class's graph of stops (its walks avoid the links it is barred from), the `RouteSet` and each route's cost."""
+def route_sets(network, transit, classes, class_id, origin_nodes, destination_nodes, run, joined=None):
+    """The transit routes of each pair of zone nodes (origin_nodes[i], destination_nodes[i]) of one class, as
+    `loads.RouteSource` takes them for the loading, the choice of mode and the skims: its `max_routes` cheapest
+    routes (`StopGraph.routes`; none for a pair not `joined`, a zone to itself) at the class's costs
+    (`StopGraph.costs_of`, each line with its own wait). Returns the class's graph of stops (its walks avoid the
+    links it is barred from), the `RouteSet` and each route's cost."""
     graph = stop_graph_of(network, transit, classes, class_id)
     cost = graph.costs_of(classes, class_id, run["wait_factor"])
-    routes = graph.routes(cost, origin_nodes, destination_nodes, run["max_routes"], run["threads"])
+    routes = graph.routes(cost, origin_nodes, destination_nodes, run["max_routes"], run["threads"], joined)
     return graph, routes, routes.sum(cost)
 
 
@@ -339,40 +348,33 @@ def load(network, transit, rows, classes, run):
     of the lines' calls (`StopGraph.per_call`, three rows); the cost of transit for every row (the logsum of its
     pair's routes, without the ASC; infinite without a route); and, per class with a row, what was found:
     its graph of stops (`graph`: its walks avoid the links the class is barred from, `stop_graph_of`), its pairs of
-    zones, their `RouteSet`, and each route's cost, probability and flow.
+    zones, their `RouteSet`, and each route's cost, probability and flow. The routes, their probabilities and the
+    logsums are those of `loads.RouteSource`.
     """
+    from openmobinet.loads import RouteSource  # here: the module of the route sources reads this one
+
+    sets, logsum = RouteSource(network, classes, "transit", run, transit=transit).of_rows(rows)
     volumes = {}  # per graph of stops: the graph and the volume of each of its arcs
-    expected = np.full(len(rows), np.inf)
     found = {}
-    for class_id in classes.ids:
-        mine = rows[(rows["class_id"] == class_id).to_numpy()]
-        if len(mine) == 0:
-            continue
-        coefficients = classes[class_id]["coefficients"]
-        pairs = mine.groupby(["origin", "destination"], sort=False).agg(
-            origin_node=("origin_node", "first"), destination_node=("destination_node", "first"), trips_per_h=("trips_per_h", "sum")
-        )
-        graph, routes, route_cost = route_sets(network, transit, classes, class_id, pairs["origin_node"], pairs["destination_node"], run)
-        probability, logsum = routes.probabilities(route_cost, run["nest_scale"], coefficients["transit_ln_path_size"])
-        flow = probability * pairs["trips_per_h"].to_numpy()[routes.pair]
-        _, volume = volumes.setdefault(id(graph), (graph, np.zeros(len(graph.kind))))
-        volume += routes.arc_flows(flow)
-        of_pair = pd.Series(logsum, index=pairs.index)
-        expected[(rows["class_id"] == class_id).to_numpy()] = of_pair.reindex(pd.MultiIndex.from_frame(mine[["origin", "destination"]])).to_numpy()
-        found[class_id] = {"graph": graph, "pairs": pairs.reset_index(), "set": routes, "cost": route_cost, "probability": probability, "flow": flow}
+    for class_id, one in sets.items():
+        flow = one.probability * one.pairs["trips_per_h"].to_numpy()[one.routes.pair]
+        _, volume = volumes.setdefault(id(one.graph), (one.graph, np.zeros(len(one.graph.kind))))
+        volume += one.routes.arc_flows(flow)
+        found[class_id] = {"graph": one.graph, "pairs": one.pairs, "set": one.routes, "cost": one.cost, "probability": one.probability, "flow": flow}
     per_call = np.zeros((3, len(transit._line_stops)))
     for graph, volume in volumes.values():
         per_call += graph.per_call(volume)
-    return per_call, expected, found
+    return per_call, logsum, found
 
 
 def expected_parts(rows, found, wait_factor):
-    """Each demand row's expected parts of a journey (`transit.SKIM_PARTS`, one column each): the mean over its
+    """Each demand row's expected parts of a journey (`transit.TRIP_PARTS`, one column each): the mean over its
     pair's routes, each route's parts weighted by its probability; missing for a row without a route. `found` is
-    what `load` found for those rows."""
-    from openmobinet.transit import SKIM_PARTS  # here, not above: the module of the strategies reads this one
+    what `load` found for those rows. (The record's mean time of a trip under the logit, `mean_trip_time_min`, is
+    over these expected minutes; the skims give the parts along the cheapest route.)"""
+    from openmobinet.transit import TRIP_PARTS  # here, not above: the module of the strategies reads this one
 
-    out = np.full((len(rows), len(SKIM_PARTS)), np.nan)
+    out = np.full((len(rows), len(TRIP_PARTS)), np.nan)
     for class_id, one in found.items():
         values = one["graph"].parts_of(wait_factor)
         routes, pairs = one["set"], one["pairs"]

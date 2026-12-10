@@ -293,3 +293,13 @@ def test_the_convergence_line_of_a_mode_takes_its_mode_colour():
 def test_a_new_figure_is_drawn_on_openmobisims_surface():
     network, _ = case()
     assert omn.plot.network(network).figure.get_facecolor() == rgba(SURFACE)
+
+
+def test_the_theme_gives_matplotlibs_figures_the_papers_surface_and_colours():
+    # The paper theme's surface #fbfcfd and its first colour #2a78d6 (openmobisim's light theme).
+    with matplotlib.rc_context():
+        omn.plot.theme()
+        figure, ax = plt.subplots()
+        line = ax.plot([0, 1], [0, 1])[0]
+        assert (matplotlib.colors.to_hex(figure.get_facecolor()), matplotlib.colors.to_hex(line.get_color())) == ("#fbfcfd", "#2a78d6")
+        plt.close(figure)

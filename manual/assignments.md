@@ -166,8 +166,8 @@ their own; the times reported are the real ones.
 
 **Use.** It is the benchmark the DUE is compared with: the difference is the cost of each traveller choosing for
 themselves (on DOTNET, cars alone, the system optimum's vehicle hours are 0.4 % below the DUE's; on Delft 2.4 %).
-Its skims still hold each pair's least cost at the real times, which is not what its travellers pay: they are
-spread so that the total is least. There is no system optimum under logit routes.
+It is not meant for skims or logsums. Its skims are still made as for every assignment, from the routes it used at
+the real times, but they are not what its travellers pay. There is no system optimum under logit routes.
 
 ## Stochastic user equilibrium (SUE)
 

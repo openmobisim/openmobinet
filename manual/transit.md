@@ -41,7 +41,11 @@ a set of attractive lines, and the rule to board the first vehicle of them to co
 together shortens the wait: the combined wait at a stop is `wait_factor` over the sum of the attractive lines'
 frequencies, and each line takes a share of the boardings in proportion to its frequency. Among all strategies the
 one of least expected cost is found for every destination, and the trips follow it: their flows on the lines are
-its expected flows. The skim's `cost` is the strategy's expected cost.
+its expected flows. The skims give the strategy's expected cost as `strategy_cost`, its expected parts split as its
+cost is, the same parts as a route's (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
+`strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`,
+`strategy_fare_eur`: the cost is each part times its coefficient), and its expected minutes walked, waited and ridden
+as `strategy_time_min` (see [Skims](skims)).
 
 The example network of the paper shows how. Four lines join four stops: line 1 from O to D in 25 minutes; line 2
 from O by X to Y (7 and 6 minutes); line 3 from X by Y to D (4 and 4 minutes); line 4 from Y to D (10 minutes);
@@ -84,15 +88,17 @@ expected time, 27.75 minutes, and the volumes are the paper's and openmobinet's 
 :alt: Step 2 of the optimal strategy: on the graph, each arc's share of the trips from O to D (1/2 on line 1, 1/2 on line 2 to Y, 1/12 on line 3 and 5/12 on line 4 from Y); beside it, the lines with each segment as wide as its volume per traveller.
 ```
 
-**Settings.** `routes="strategies"`, `wait_factor` (0.5), `threads`.
+**Settings.** `routes="strategies"`, `wait_factor` (0.5), `threads`; and those its skims read: `max_routes` (6) and
+`nest_scale` (0.5) for the logsum over the cheapest routes, `skim_pairs` and `intrazonal_share`.
 
 **Advantages.** It is the classical assignment of frequency-based transit, it accounts for common lines (a
-traveller served by two lines waits for whichever comes first), and it is fast: 0.01 seconds for DOTNET, 0.60
+traveller served by two lines waits for whichever comes first), and it is fast: 0.02 seconds for DOTNET, 0.52
 seconds for Delft (every demand row naming transit).
 
 **Disadvantages.** Every traveller of a pair follows the one strategy of least expected cost: no trips spread to a
 dearer itinerary, even one nearly as good. There are no routes to list, so the choice of mode prices transit by its
-routes (below), and the interactive map draws those routes.
+routes (below), and the interactive map of a run draws those routes (that of `omn.assign_transit` by optimal
+strategies draws none).
 
 ## Logit transit routes
 
@@ -105,7 +111,7 @@ $$P_r \propto \exp(-\mu\, c_r - b\,\ln PS_r),$$
 
 with $\mu$ the scale of [the choice of route](classes-and-costs.md#the-choice-of-route) (the setting `nest_scale`
 is $1/\mu$), $b$ the class's `transit_ln_path_size` (0, the plain logit, on the built-in cases) and
-$PS_r$ the route's path size by riding minutes. The skim's `cost` is the logsum of the routes.
+$PS_r$ the route's path size by riding minutes. The skims give the logsum of the routes as `logsum`.
 
 **Settings.** `routes="logit"`, `max_routes` (6), `nest_scale` (0.5), `wait_factor`, `threads`.
 
@@ -114,9 +120,9 @@ $PS_r$ the route's path size by riding minutes. The skim's `cost` is the logsum 
 their ride (the same line boarded one stop earlier) count as nearly one.
 
 **Disadvantages.** Each line is waited for on its own, so the common-lines effect of the strategies is lost and
-waits are longer. With $b = -1$ the cost of transit can lie above the cost of its cheapest route, and rise with
+waits are longer. With $b = -1$ transit's logsum can lie above the cost of its cheapest route, and rise with
 `max_routes`, because a poor route that shares a good route's ride lowers the good route's path size. On DOTNET it
-took 0.24 seconds, on Delft 0.27 seconds.
+took 0.20 seconds, on Delft 0.12 seconds.
 
 ## The two compared
 
@@ -125,10 +131,10 @@ Delft between two different zones), on the laptop of [Getting started](getting-s
 
 | Case | Assignment | Run time (s) | Boardings per hour | Mean time of a trip, ridden, waited and walked (min) |
 |---|---|---|---|---|
-| DOTNET | Optimal strategies | 0.01 | 71 015 | 25.88 |
-| DOTNET | Logit transit routes | 0.24 | 75 507 | 27.11 |
-| Delft | Optimal strategies | 0.60 | 21 528 | 30.30 |
-| Delft | Logit transit routes | 0.27 | 21 354 | 33.56 |
+| DOTNET | Optimal strategies | 0.02 | 71 015 | 25.88 |
+| DOTNET | Logit transit routes | 0.20 | 75 507 | 27.11 |
+| Delft | Optimal strategies | 0.52 | 21 528 | 30.30 |
+| Delft | Logit transit routes | 0.12 | 21 354 | 33.56 |
 
 For one pair of DOTNET, from zone `z037` to zone `z026`:
 
@@ -139,7 +145,8 @@ dotnet = omn.case("dotnet")
 for routes in ("strategies", "logit"):
     result = omn.assign_transit(dotnet.network, dotnet.transit, dotnet.demand, dotnet.classes, routes=routes)
     skims = result.skims
-    print(skims[(skims["origin"] == "z037") & (skims["destination"] == "z026")].round(3).head(1).to_string(index=False))
+    pair = skims[(skims["origin"] == "z037") & (skims["destination"] == "z026")]
+    print(pair[["class_id", "cost", "logsum", "time_min", "strategy_cost", "strategy_time_min"]].round(3).head(1).to_string(index=False))
     if routes == "logit":
         mine = result.routes[(result.routes["origin"] == "z037") & (result.routes["destination"] == "z026")
                              & (result.routes["class_id"] == "car_and_bike")]
@@ -147,10 +154,10 @@ for routes in ("strategies", "logit"):
 ```
 
 ```
-origin destination  class_id    mode  cost  time_min  length_m  in_vehicle_min  wait_min  walk_min  transfers
-  z037        z026 bike_only transit 7.662      50.0       NaN             7.5       5.0      37.5        0.0
-origin destination  class_id    mode  cost  time_min  length_m  in_vehicle_min  wait_min  walk_min  transfers
-  z037        z026 bike_only transit  7.23    50.836       NaN           7.801     5.535      37.5      0.159
+  class_id  cost  logsum  time_min  strategy_cost  strategy_time_min
+bike_only 7.662    7.23      50.0          7.662               50.0
+  class_id  cost  logsum  time_min  strategy_cost  strategy_time_min
+bike_only 7.662    7.23      50.0          7.662               50.0
  route                  legs  in_vehicle_min  time_min  cost  probability
      0            B4:2:40>29             7.5      50.0 7.662        0.421
      1            B2:2:36>34             7.5      50.0 7.662        0.421
@@ -160,20 +167,22 @@ origin destination  class_id    mode  cost  time_min  length_m  in_vehicle_min  
      5 B2:2:36>35;B4:2:35>29             7.5      55.0 8.888        0.036
 ```
 
-The strategy of this pair walks 37.5 minutes, waits 5 minutes for a bus that comes every 10 and rides 7.5
-minutes, at a cost of 7.662. The logit spreads the trips over six routes: the two best (two buses from different
-stops, 50 minutes each) take 42.1 % each, and the others the rest; its expected parts are the mean over the routes,
-each weighted by its probability, so its expected transfers (0.159) are not a whole number. Its cost, the logsum
-7.23, lies below the cost of its cheapest route, as a logsum does when $b = 0$. A route's `legs` are its rides,
-`line:stop boarded>stop left`, joined by `;`.
+The skims are the same whichever way transit is assigned: the cheapest route (`cost`, 7.662, and its parts), the
+logsum over the six cheapest routes (7.23) and the optimal strategy's expected cost (7.662). The strategy of this
+pair walks 37.5 minutes, waits 5 minutes for a bus that comes every 10 and rides 7.5 minutes. The logit spreads the
+trips over six routes: the two best (two buses from different stops, 50 minutes each) take 42.1 % each, and the
+others the rest. Its logsum, 7.23, lies below the cost of its cheapest route, as a logsum does when $b = 0$. A
+route's `legs` are its rides, `line:stop boarded>stop left`, joined by `;`.
 
 ## What a transit assignment returns
 
 - `lines`: per line and call (`line_id`, `sequence`, `stop_id`), the `boardings` and `alightings` per hour and the
   `flow` of riders per hour on to the next stop.
-- `skims`: per pair with demand and class, the `cost` (the strategy's expected cost, or the logsum of the routes),
-  and the expected parts: `in_vehicle_min`, `wait_min`, `walk_min`, `transfers` (boardings after the first) and
-  `time_min` (the minutes ridden, waited and walked); `length_m` is missing.
+- `skims` (made when read; see [Skims](skims)): per pair with demand and class (also each zone to itself with
+  trips with `skim_pairs="demand_and_inside"`; every pair with `skim_pairs="all"`), the cheapest route's `cost` and parts (`access_walk_min`, `first_wait_min`, `in_vehicle_min`,
+  `transfer_walk_min`, `transfer_wait_min`, `transfers`, `egress_walk_min`, `fare_eur`) and its `time_min`; the
+  `logsum` over the `max_routes` cheapest routes; the optimal strategy's `strategy_cost` and its expected parts and
+  minutes; `length_m` is missing.
 - `routes` (logit only): per route its `legs`, `in_vehicle_min`, `time_min`, `cost`,
   `path_size`, `probability` and `flow`.
 - The record: the boardings per hour and the mean time of a trip, among the rest. A pair that no journey with at
@@ -184,7 +193,6 @@ each weighted by its probability, so its expected transfers (0.159) are not a wh
 In `omn.run`, transit is priced in the choice of mode by the logsum over each pair's `max_routes` cheapest transit
 routes, to which the choice adds its ASC `is_transit`, whichever way it is assigned: so every mode is priced by the logsum of at most
 `max_routes` routes. Under optimal strategies its flows on the lines are still those of the strategies. Its skims
-keep the assignment's own meaning: under strategies the skim's cost is the strategy's expected cost, which differs
-from transit's logsum in the choice of mode: in the default runs of the built-in cases, the skim's cost minus that
-logsum is, over every pair and class, from -0.35 to +0.69 cost units on DOTNET and from -0.96 to +0.80
+give both the strategy's expected cost (`strategy_cost`) and the logsum the choice of mode takes (`logsum`), which
+differ: in the default runs of the built-in cases, `strategy_cost` minus `logsum` is, over every pair and class with transit trips, from -0.35 to +0.69 cost units on DOTNET and from -0.96 to +0.80
 on Delft; for the pair above it is 7.662 - 7.23 = +0.43.

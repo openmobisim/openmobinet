@@ -14,10 +14,14 @@ pytestmark = pytest.mark.validation
 # 6 min, a wait of 3 min). Half ride line 1 to D, 25 min. Half ride line 2 to X (7 min) and on to Y (6 min), alight
 # and board the first of lines 3 and 4 to come (every 30 and 6 min: a combined frequency of 1/30 + 1/6 = 1/5 per min,
 # a wait of 2.5 min); a sixth of them ride line 3 to D, 4 min, and five sixths line 4, 10 min: 9 min from Y.
-#   ridden:  0.5 x 25 + 0.5 x (7 + 6 + 9) = 23.5 min            waited:  3 + 0.5 x 2.5 = 4.25 min
+#   ridden:  0.5 x 25 + 0.5 x (7 + 6 + 9) = 23.5 min
+#   waited:  for the first line 3 min; for a later line half the travellers 2.5 min, 1.25 min (4.25 min in all)
 #   walked:  nothing (the zones are on the stops' nodes)        transfers: half the travellers change once, 0.5
-#   in all:  23.5 + 4.25 = 27.75 min, the paper's expected time
-PAPER = {"in_vehicle_min": 23.5, "wait_min": 4.25, "walk_min": 0.0, "transfers": 0.5, "time_min": 27.75}
+#   fares:   none                                               in all:  23.5 + 4.25 = 27.75 min, the paper's expected time
+PAPER = {
+    "access_walk_min": 0.0, "first_wait_min": 3.0, "in_vehicle_min": 23.5, "transfer_walk_min": 0.0, "transfer_wait_min": 1.25,
+    "transfers": 0.5, "egress_walk_min": 0.0, "fare_eur": 0.0, "time_min": 27.75,
+}  # fmt: skip
 
 
 @pytest.mark.parametrize("column", list(PAPER))

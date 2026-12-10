@@ -21,10 +21,10 @@ from openmobinet import _core, costs, tables, transit_routes
 from openmobinet.assign import demand_rows
 from openmobinet.classes import Classes
 from openmobinet.graph import _indices, _values, mode_graph, thread_count
+from openmobinet.loads import RouteSource
 from openmobinet.network import DEGREES, EARTH_RADIUS_M, distance_m
 from openmobinet.result import Result
-from openmobinet.loads import logsums
-from openmobinet.skim import every_pair, inside_zones
+from openmobinet.skim import skim_pairs, skims_of
 
 #: The settings of a transit assignment and their defaults.
 DEFAULTS = {"routes": "strategies", "wait_factor": 0.5, "max_routes": 6, "nest_scale": 0.5, "skim_pairs": "demand", "intrazonal_share": 0.5, "threads": 0}
@@ -38,17 +38,22 @@ BOARD_FIRST, BOARD_AGAIN, RIDE, ALIGHT, TO_TRANSFER, TO_EGRESS, STAY, ON_BOARD =
 NO_FREQUENCY = np.inf
 #: The arcs walked: the walks of the three layers and the gaps between a stop and its node.
 WALKS = (WALK_ACCESS, WALK_TRANSFER, WALK_EGRESS, TO_FIRST_PLATFORM, TO_PLATFORM, TO_TRANSFER, TO_EGRESS)
-#: The expected parts of a journey in the skims: minutes in vehicles, minutes waited (first and later waits),
-#: minutes walked (access, transfer and egress walks, the stops' gaps among them), boardings after the first.
-SKIM_PARTS = ("in_vehicle_min", "wait_min", "walk_min", "transfers")
-#: The optimal strategy's expected parts in the skims: `SKIM_PARTS`, named apart from the cheapest route's, and its
-#: expected minutes ridden, waited and walked.
-STRATEGY_PARTS = tuple(f"strategy_{name}" for name in SKIM_PARTS)
+#: The expected parts of a journey the record's mean time of a trip is made of: minutes in vehicles, minutes waited
+#: (first and later waits), minutes walked (access, transfer and egress walks, the stops' gaps among them), and the
+#: boardings after the first; the mean time is over the strategies' minutes (`CARRIED`), or under the logit over each
+#: pair's routes by their probabilities (`transit_routes.expected_parts`).
+TRIP_PARTS = ("in_vehicle_min", "wait_min", "walk_min", "transfers")
+#: The optimal strategy's expected parts in the skims: the parts of a journey as its cost counts them, the same as
+#: those along a pair's cheapest transit route (`transit_routes.ROUTE_PARTS`), named apart; then its expected minutes
+#: ridden, waited and walked.
+STRATEGY_PARTS = tuple(f"strategy_{name}" for name in transit_routes.ROUTE_PARTS)
 STRATEGY_COLUMNS = ("strategy_cost", *STRATEGY_PARTS, "strategy_time_min")
-#: The parts of a journey in the skims, along a pair's cheapest transit route, in the order of its cost: the minutes
-#: walked to the first stop, waited for the first line, ridden, walked between rides, waited for later lines; the
-#: boardings after the first; the minutes walked from the last stop; the fares paid (euros).
-ROUTE_PARTS = ("access_walk_min", "first_wait_min", "in_vehicle_min", "transfer_walk_min", "transfer_wait_min", "transfers", "egress_walk_min", "fare_eur")
+#: What the strategies kernel carries along a strategy beside its cost (`Layers.parts_of`): the parts of
+#: `ROUTE_PARTS`, then the minutes waited and the minutes walked in all, which the minutes ridden are added to for the
+#: strategy's minutes (`strategy_time_min`, the record's mean time of a trip).
+CARRIED = (*transit_routes.ROUTE_PARTS, "wait_min", "walk_min")
+#: The places in `CARRIED` of the minutes ridden, waited and walked.
+MINUTES = tuple(CARRIED.index(name) for name in ("in_vehicle_min", "wait_min", "walk_min"))
 
 
 class Transit:
@@ -337,17 +342,29 @@ class Layers:
         return boarded, alighted, riding
 
     def parts_of(self, wait_factor):
-        """The parts of a journey the skims give (`SKIM_PARTS`), each as a value per arc and a value per node (a
-        node's taken as its waiting constant is: over the combined frequency of the lines boarded there): the
-        minutes ridden, the minutes waited (`wait_factor` at each platform), the minutes walked, and one transfer
-        on each boarding after the first (from a stop's platform for later boardings)."""
-        riding = np.where(self.kind == RIDE, self.amount, 0.0)
-        walking = np.where(np.isin(self.kind, WALKS), self.amount, 0.0)
-        transfers = (self.kind == BOARD_AGAIN).astype(float)
-        wait, none = np.zeros(self.n_nodes), np.zeros(self.n_nodes)
-        wait[self.first_platforms] = wait_factor
-        wait[self.later_platforms] = wait_factor
-        return [riding, np.zeros(len(self.kind)), walking, transfers], [none, wait, none, none]
+        """What a strategy carries (`CARRIED`), each as a value per arc and a value per node (a node's taken as its
+        waiting constant is: over the combined frequency of the lines boarded there), split as `costs_of` prices
+        it: the minutes walked to the first stop (the access walks and the gaps to a first platform), waited for the
+        first line (`wait_factor` at each first platform), ridden, walked between rides (the transfer walks and the
+        gaps from an alighting and to a later platform), waited for later lines (`wait_factor` at each later
+        platform), one transfer on each boarding after the first, the minutes walked from the last stop (the egress
+        walks and the gaps from an alighting), the fares paid at each boarding; then the minutes waited at every
+        platform and the minutes walked on every walk."""
+        def on(kinds):
+            return np.where(np.isin(self.kind, kinds), self.amount, 0.0)
+
+        arc_none, node_none = np.zeros(len(self.kind)), np.zeros(self.n_nodes)
+        first_wait, later_wait, wait = np.zeros(self.n_nodes), np.zeros(self.n_nodes), np.zeros(self.n_nodes)
+        first_wait[self.first_platforms] = wait[self.first_platforms] = wait_factor
+        later_wait[self.later_platforms] = wait[self.later_platforms] = wait_factor
+        arcs = {
+            "access_walk_min": on((WALK_ACCESS, TO_FIRST_PLATFORM)), "first_wait_min": arc_none, "in_vehicle_min": on((RIDE,)),
+            "transfer_walk_min": on((WALK_TRANSFER, TO_PLATFORM, TO_TRANSFER)), "transfer_wait_min": arc_none,
+            "transfers": (self.kind == BOARD_AGAIN).astype(float), "egress_walk_min": on((WALK_EGRESS, TO_EGRESS)),
+            "fare_eur": on((BOARD_FIRST, BOARD_AGAIN)), "wait_min": arc_none, "walk_min": on(WALKS),
+        }  # fmt: skip
+        nodes = {"first_wait_min": first_wait, "transfer_wait_min": later_wait, "wait_min": wait}
+        return [arcs[name] for name in CARRIED], [nodes.get(name, node_none) for name in CARRIED]
 
     def costs_of(self, classes, class_id, wait_factor):
         """A class's cost of every arc and the waiting constant of every node: each part of a journey times the
@@ -395,7 +412,8 @@ def settings_of(given):
     """The settings of a transit assignment: `routes` (`"strategies"`: optimal strategies; `"logit"`: the logit among
     each pair's `max_routes` cheapest routes, with `nest_scale` the inverse of their scale), `wait_factor` (the wait for
     vehicles that come every h minutes is this times h: 0.5 for regular intervals), `skim_pairs` (`"demand"`: the
-    skims of the pairs with demand; `"all"`: of every pair of zones), `intrazonal_share` (a zone to itself in the
+    skims of the pairs with demand; `"demand_and_inside"`: also of each zone to itself with trips; `"all"`: of every
+    pair of zones), `intrazonal_share` (a zone to itself in the
     skims takes this share of its nearest zone's values) and `threads` (0: one per core). The record keeps the
     settings the run read."""
     unknown = set(given) - set(DEFAULTS)
@@ -416,8 +434,8 @@ def settings_of(given):
     if run["max_routes"] != int(run["max_routes"]) or run["max_routes"] < 1:
         raise ValueError(f"settings: max_routes is {run['max_routes']!r}; it is a whole number of 1 or more")
     run["max_routes"] = int(run["max_routes"])
-    if run["skim_pairs"] not in ("demand", "all"):
-        raise ValueError(f"settings: skim_pairs is {run['skim_pairs']!r}; it is one of demand, all")
+    if run["skim_pairs"] not in ("demand", "demand_and_inside", "all"):
+        raise ValueError(f"settings: skim_pairs is {run['skim_pairs']!r}; it is one of demand, demand_and_inside, all")
     share = run["intrazonal_share"]
     if isinstance(share, (bool, str)) or not (float(share) >= 0 and np.isfinite(float(share))):
         raise ValueError(f"settings: intrazonal_share is {share!r}; it is a number, zero or more")
@@ -428,18 +446,18 @@ def settings_of(given):
 
 def settings_used(run):
     """The settings the run read: the skims read `max_routes` and `nest_scale` (their logsum), and `intrazonal_share`
-    when they hold every pair."""
-    names = ["routes", "wait_factor", "max_routes", "nest_scale", "skim_pairs"] + (["intrazonal_share"] if run["skim_pairs"] == "all" else [])
+    when they hold a zone to itself."""
+    names = ["routes", "wait_factor", "max_routes", "nest_scale", "skim_pairs"] + (["intrazonal_share"] if run["skim_pairs"] != "demand" else [])
     return {name: run[name] for name in [*names, "threads"]}
 
 
 def by_strategies(network, transit, rows, classes, run):
     """The optimal strategies of the demand `rows` (as `assign.demand_rows` gives them), class by class. Returns
     the layered graph, the volume of every arc, each row's expected cost (without the ASC; infinite without a
-    journey) and each row's expected parts (`SKIM_PARTS`, one column each; missing without a journey)."""
+    journey) and each row's expected parts (`CARRIED`, one column each; missing without a journey)."""
     layers = layers_of(network, transit)
     volume = np.zeros(len(layers.kind))
-    expected, parts = np.full(len(rows), np.inf), np.full((len(rows), len(SKIM_PARTS)), np.nan)
+    expected, parts = np.full(len(rows), np.inf), np.full((len(rows), len(CARRIED)), np.nan)
     arc_parts, node_parts = layers.parts_of(run["wait_factor"])
     arc_parts, node_parts = [_values(values) for values in arc_parts], [_values(values) for values in node_parts]
     for class_id in classes.ids:
@@ -460,79 +478,72 @@ def by_strategies(network, transit, rows, classes, run):
     return layers, volume, expected, parts
 
 
-def transit_skims(network, transit, classes, pairs_by_class, run, strategy=None):
-    """The skims of transit for the pairs of each class (`pairs_by_class`: a table of `origin` and `destination` per
-    class id), from each pair's transit routes (`transit_routes.route_sets`, as the loading and the choice of mode
-    take them): `cost` and the parts of a journey (`ROUTE_PARTS`) along its cheapest route (`RouteSet.cheapest`),
-    `time_min` (the minutes walked, waited and ridden along it), `logsum` over its routes (`loads.logsums`), and the
-    optimal strategy's expected cost, parts and minutes (`STRATEGY_COLUMNS`; `strategy`: those known already,
-    by origin, destination and class, as `by_strategies` gives them). Without the ASC. A pair that no journey with a
-    ride joins has infinite costs and missing parts; a zone to itself: `inside_zones`."""
-    strategy = {} if strategy is None else strategy
+def strategy_columns(network, transit, classes, run, known=None):
+    """The skims' columns of the optimal strategy (`STRATEGY_COLUMNS`), the hook of `skim.skims_of` for transit: a
+    function of a class and its pairs' origins and destinations that gives each pair's strategy's expected cost
+    and parts (`STRATEGY_PARTS`, split as its cost is: the cost is each part times the class's coefficient for it;
+    those `known`, by origin, destination and class as `by_strategies` gives them, or found here; none for a zone
+    to itself) and its expected minutes ridden, waited and walked (`strategy_time_min`). Without the ASC."""
+    known = {} if known is None else known
     zone_node = mode_graph(network, "walk").zone_node
-    made = []
-    for class_id, pairs in pairs_by_class.items():
-        if len(pairs) == 0:
-            continue
-        origin, destination = pairs["origin"].to_numpy(dtype=object), pairs["destination"].to_numpy(dtype=object)
-        at = np.flatnonzero(origin != destination)  # a zone to itself has no route
-        cost, logsum = np.full(len(origin), np.inf), np.full(len(origin), np.inf)
-        part = np.full((len(origin), len(ROUTE_PARTS)), np.nan)
-        if len(at):
-            graph, routes, route_cost = transit_routes.route_sets(
-                network, transit, classes, class_id, [zone_node[z] for z in origin[at]], [zone_node[z] for z in destination[at]], run
-            )
-            logsum[at] = logsums(classes, class_id, "transit", routes, route_cost, run)
-            cheapest = routes.cheapest(route_cost)
-            reached = cheapest >= 0
-            cost[at[reached]] = route_cost[cheapest[reached]]
-            of_route = np.column_stack([routes.sum(values) for values in graph.route_parts_of(run["wait_factor"])])
-            part[at[reached]] = of_route[cheapest[reached]]
-        expected = np.array([strategy.get((o, d, class_id), [np.nan] * (1 + len(STRATEGY_PARTS))) for o, d in zip(origin, destination)], dtype=float)
+
+    def columns(class_id, origin, destination):
+        expected = np.array([known.get((o, d, class_id), [np.nan] * (1 + len(CARRIED))) for o, d in zip(origin, destination)], dtype=float)
         missing = np.isnan(expected[:, 0]) & (origin != destination)
         if missing.any():
             rows = pd.DataFrame({"class_id": class_id, "origin_node": [zone_node[z] for z in origin[missing]], "destination_node": [zone_node[z] for z in destination[missing]], "trips_per_h": 1.0})
             _, _, strategy_cost, strategy_parts = by_strategies(network, transit, rows, classes, run)
             expected[missing] = np.column_stack([strategy_cost, strategy_parts])
-        table = pd.DataFrame({"origin": origin, "destination": destination, "class_id": class_id, "mode": "transit", "cost": cost, "logsum": logsum})
-        table["time_min"] = part[:, [0, 1, 2, 3, 4, 6]].sum(axis=1)
-        table["length_m"] = np.nan
-        for name, values in zip(ROUTE_PARTS, part.T):
-            table[name] = values
-        for name, values in zip(("strategy_cost", *STRATEGY_PARTS), expected.T):
-            table[name] = values
-        table["strategy_time_min"] = expected[:, 1:4].sum(axis=1)
-        made.append(inside_zones(table, run["intrazonal_share"]))
-    if not made:
-        return pd.DataFrame(columns=["origin", "destination", "class_id", "mode", "cost", "logsum", "time_min", "length_m", *ROUTE_PARTS, *STRATEGY_COLUMNS])
-    return pd.concat(made, ignore_index=True)
+        found = dict(zip(("strategy_cost", *STRATEGY_PARTS), expected[:, : 1 + len(STRATEGY_PARTS)].T))
+        ridden, waited, walked = (expected[:, 1 + at] for at in MINUTES)
+        found["strategy_time_min"] = ridden + waited + walked
+        return found
+
+    return columns
+
+
+def transit_skims(network, transit, classes, pairs_by_class, run, known=None, logsums=None):
+    """The skims of transit for the pairs of each class (`pairs_by_class`), by `skim.skims_of` from its route source
+    (`loads.RouteSource`, with the `logsums` known already): `cost` and the parts of a journey
+    (`transit_routes.ROUTE_PARTS`) along each pair's cheapest transit route, its `time_min`, `logsum` over its
+    `max_routes` cheapest routes, and the optimal strategy's expected cost, parts and minutes (`strategy_columns`,
+    `known` those found already)."""
+    source = RouteSource(network, classes, "transit", run, transit=transit, logsums=logsums)
+    return skims_of(source, pairs_by_class, strategy_columns(network, transit, classes, run, known), STRATEGY_COLUMNS)
+
 
 def assign_transit(network, transit, demand, classes=None, **settings):
     """Assign the demand rows naming `transit` to the lines: by optimal strategies (`routes = "strategies"`, the
     default) or by the logit among each pair's cheapest routes (`routes = "logit"`).
 
     Returns a `Result` with the tables `lines` (per line and stop: `boardings`, `alightings` and the `flow` of
-    riders per hour on to the next stop), `skims` (per pair with demand and class: the `cost` of transit, without
-    the ASC: the expected cost of the strategy, or the logsum of the routes; and the expected
-    parts of a journey: `in_vehicle_min`, `wait_min`, `walk_min`, `transfers` (the boardings after the first), and
-    `time_min`, the minutes ridden, waited and walked: along the strategy, or over the routes by their
-    probabilities), `routes` (under the logit: each route's rides, minutes ridden and in all, cost, path size,
-    probability and flow), `iterations` (one row) and the record. A pair that no journey with at least one ride
-    joins has an infinite cost and no parts, is not assigned, and is counted (`trips_without_route`).
+    riders per hour on to the next stop), `skims` (per pair with demand and class, also each zone to itself with
+    trips with `skim_pairs = "demand_and_inside"`, or every pair with `skim_pairs = "all"`, made when first read,
+    whichever way transit is assigned: the `cost` of the pair's cheapest transit route, the parts of a journey along
+    it (`transit_routes.ROUTE_PARTS`) and its `time_min`, the minutes walked, waited and ridden; the `logsum` over its
+    `max_routes` cheapest transit routes; and the optimal strategy's expected cost `strategy_cost`, its expected parts
+    split as its cost is (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
+    `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`,
+    `strategy_fare_eur`) and its minutes ridden, waited and walked, `strategy_time_min`; all without the ASC),
+    `routes` (under the logit: each route's rides, minutes ridden and in all, cost, path size, probability and flow),
+    `iterations` (one row) and the record. A pair that no journey with at least one ride joins has an infinite cost
+    and no parts, is not assigned, and is counted (`trips_without_route`).
     """
     started = time.perf_counter()
     classes = Classes() if classes is None else classes
     run = settings_of(settings)
     counts = dict(transit.warnings)
-    rows, lost, intrazonal_trips = demand_rows(demand, classes, "transit", mode_graph(network, "walk"), counts)
+    rows, lost, inside = demand_rows(demand, classes, "transit", mode_graph(network, "walk"), counts)
     routes = None
     if run["routes"] == "logit":
         per_call, expected, found = transit_routes.load(network, transit, rows, classes, run)
         routes = transit_routes.routes_table(found, run["wait_factor"])
-        parts = transit_routes.expected_parts(rows, found, run["wait_factor"])
+        parts = transit_routes.expected_parts(rows, found, run["wait_factor"])  # for the record's mean time of a trip
+        minutes = parts[:, :3]  # ridden, waited, walked (`TRIP_PARTS`)
     else:
         layers, volume, expected, parts = by_strategies(network, transit, rows, classes, run)
         per_call = layers.per_call(volume)
+        minutes = parts[:, list(MINUTES)]
     routed = np.isfinite(expected)
     without_route = [f"{o} to {d}" for o, d in zip(rows["origin"][~routed], rows["destination"][~routed])]
     without_route += [f"{o} to {d}" for o, d in zip(lost["origin"], lost["destination"])]
@@ -540,11 +551,6 @@ def assign_transit(network, transit, demand, classes=None, **settings):
 
     lines = transit._line_stops[["line_id", "sequence", "stop_id"]].reset_index(drop=True)
     lines["boardings"], lines["alightings"], lines["flow"] = per_call
-    if run["skim_pairs"] == "all":
-        every = every_pair(mode_graph(network, "walk").zone_node)
-        by_class = {class_id: every for class_id in classes.ids}
-    else:
-        by_class = {class_id: rows[rows["class_id"] == class_id][["origin", "destination"]].drop_duplicates() for class_id in classes.ids}
     # Under optimal strategies the strategies' expected costs and parts of the rows are known already.
     known = {} if run["routes"] == "logit" else dict(zip(zip(rows["origin"], rows["destination"], rows["class_id"]), np.column_stack([expected, parts]).tolist()))
     seconds = time.perf_counter() - started
@@ -557,11 +563,11 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         warnings[name] = warnings.get(name, 0) + count
     of_mode = {
         "trips_assigned_per_h": float(rows["trips_per_h"][routed].sum()),
-        "trips_inside_one_zone_per_h": intrazonal_trips,
+        "trips_inside_one_zone_per_h": float(inside["trips_per_h"].sum()),
         "trips_without_route_per_h": float(rows["trips_per_h"][~routed].sum() + lost["trips_per_h"].sum()),
         "boardings_per_h": float(lines["boardings"].sum()),
     }
-    trips, minutes = rows["trips_per_h"].to_numpy(dtype=float)[routed], np.asarray(parts, dtype=float)[routed, :3].sum(axis=1)
+    trips, minutes = rows["trips_per_h"].to_numpy(dtype=float)[routed], np.asarray(minutes, dtype=float)[routed].sum(axis=1)
     if trips.sum() > 0:  # the minutes ridden, waited and walked, over the trips assigned
         of_mode["mean_trip_time_min"] = float((trips * minutes).sum() / trips.sum())
     table = demand._table
@@ -579,6 +585,9 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         "found": {"iterations": 1, "modes": {"transit": of_mode}},
         "seconds": time.perf_counter() - started,
     }
-    result = Result(record, lines=lines, skims=lambda: transit_skims(network, transit, classes, by_class, run, known), iterations=iterations, routes=routes)
+    # The skims are made when read, their warnings counted in the record then.
+    skims = lambda: transit_skims(network, transit, classes, skim_pairs(network, classes, "transit", rows, run["skim_pairs"], record["warnings"], inside), run, known, result._logsums)  # noqa: E731
+    result = Result(record, lines=lines, skims=skims, iterations=iterations, routes=routes)
     result.network, result.transit = network, transit
+    result._assigned = rows.loc[routed, ["origin", "destination", "class_id", "modes", "trips_per_h"]].assign(mode="transit").reset_index(drop=True)
     return result

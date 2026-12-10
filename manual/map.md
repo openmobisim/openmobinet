@@ -60,7 +60,9 @@ The panel on the right has four parts.
 
 ## Which routes it draws
 
-The map holds the `max_pairs` busiest pairs of zones (2 000 by default), with every mode's routes between them:
+The map holds the `max_pairs` busiest pairs of zones (2 000 by default), with every mode's routes between them.
+The pairs and their trips are those of a run (its `modes` table), or of an assignment (`omn.assign`,
+`omn.assign_transit`): the demand rows it assigned, with the logsum and time of its skims.
 
 - **A road mode**: of the routes its assignment used, the pair's `max_routes` routes of lowest cost at the final
   times, each with its trips; the card says when the assignment used more. For a DUE (or a system optimum) the
@@ -68,11 +70,12 @@ The map holds the `max_pairs` busiest pairs of zones (2 000 by default), with ev
   route set. Walking, on its shortest path, has that one route.
 - **Transit**: under the logit, its routes; under optimal strategies, the cheapest routes whose logsum is transit's
   logsum in the choice of mode, each with its logit share (the lines' flows are the strategies'). Rides are drawn
-  along their lines' stops, walks dotted.
+  along their lines' stops, walks dotted. The map of `omn.assign_transit` by optimal strategies draws no transit
+  route: a strategy is a rule at each stop, not one route.
 
 A result opened from a folder keeps no loadings: its map needs the network (`opened.map("map.html", network,
 transit)`), draws a logit's routes from the `routes` table, and says on the card of a DUE that its routes are not
-kept.
+kept. An assignment opened from a folder holds no pairs.
 
 ## Exports and views
 

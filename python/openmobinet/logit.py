@@ -110,13 +110,28 @@ class RouteSet:
 
     def expected(self, probability, route_values):
         """The expected value of a route's value over the routes of each pair, each route weighted by its
-        probability; missing for a pair without a route."""
+        probability; missing for a pair without a route. (For the record's mean time of a trip of transit under the
+        logit, `transit_routes.expected_parts`.)"""
         summed = np.bincount(self.pair, weights=probability * route_values, minlength=self.n_pairs)
         return np.where(np.bincount(self.pair, minlength=self.n_pairs) > 0, summed, np.nan)
 
     def links_of(self, route):
         """The links of one route, in order."""
         return self.arcs[self.first_entry[route] : self.first_entry[route + 1]]
+
+    def of_pairs(self, which):
+        """The routes of the pairs `which` (a boolean per pair) as a set of their own, those pairs in their order and
+        each pair's routes in theirs, and the place in this set of each of its routes."""
+        which = np.asarray(which, dtype=bool)
+        taken = np.flatnonzero(which[self.pair])
+        renumbered = np.full(self.n_routes, -1)
+        renumbered[taken] = np.arange(len(taken))
+        entries = which[self.pair[self.route]]
+        part = RouteSet(self.n_arcs, [], self.arc_length)
+        part.n_pairs, part.pair = int(which.sum()), (np.cumsum(which) - 1)[self.pair[taken]]
+        part.arcs, part.route = self.arcs[entries], renumbered[self.route[entries]]
+        part._measure()
+        return part, taken
 
     def _path_sizes(self, arc_length):
         """PS_r = sum over the route's links of (link length / route length) / (the number of the pair's routes
@@ -305,6 +320,6 @@ def routes(network, origin, destination, mode="car", k=6, classes=None, class_id
     arc_cost = coefficients[costs.TIME_COEFFICIENT[mode]] * times + other
     found = route_set(network, graph, arc_cost, pairs["origin_node"], pairs["destination_node"], k, threads, penalty=(link_penalty, path_size_penalty))
     route_cost = found.sum(np.where(np.isfinite(arc_cost), arc_cost, 0.0))
-    probability, logsum = found.probabilities(route_cost, float(nest_scale), coefficients[f"{mode}_ln_path_size"])
-    one = {"set": found, "pairs": pairs, "flow": np.full(found.n_routes, np.nan), "probability": probability, "logsum": logsum}
+    probability = found.probabilities(route_cost, float(nest_scale), coefficients[f"{mode}_ln_path_size"])[0]
+    one = {"set": found, "pairs": pairs, "flow": np.full(found.n_routes, np.nan), "probability": probability}
     return routes_table(network, Classes({class_id: classes[class_id]}), graph, {class_id: one}, times)

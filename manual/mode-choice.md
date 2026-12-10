@@ -50,6 +50,17 @@ consistent with travellers who each choose the option of highest utility.
 
 So every mode is priced by the logsum of at most `max_routes` routes, and the modes compare fairly.
 
+## Trips inside one zone
+
+A demand row from a zone to itself has no route. By default (`skim_pairs="demand"`) its trips are left out of the
+choice of mode, the `modes` and `skims` tables and every assignment, and counted in the record
+(`trips_inside_one_zone_per_h`). With `skim_pairs="demand_and_inside"` (or `"all"`) their mode is chosen: each mode's
+logsum of a zone to itself is as its skim gives it, `intrazonal_share` (0.5) times the cost of the zone nearest by
+the mode's cost (see [Skims](skims)); the car's follows the times of each mode iteration. Their trips then count in
+the shares and the `modes` table, and their zone to itself has its row in the skims, but no mode assigns them: they
+load no link. In the record, the run's `trips_per_h` then includes `trips_inside_one_zone_per_h`, each mode's
+`share` counts them, and each mode's `trips_assigned_per_h` leaves them out.
+
 ## The mode loop
 
 The loop works on the mode demands $D$: the trips of each row by each mode.
@@ -134,11 +145,11 @@ trips and the bike for 29.4 %; those of `bike_only` ride for 99.7 %.
 
 ## Skims and the logsum in the choice of mode
 
-For car, bike and walk, a skim holds both: its `cost`, the least-cost path at the final times, and its `logsum`,
+Every mode's skim holds both: its `cost`, that of the pair's cheapest route at the final times, and its `logsum`,
 which for a pair with demand is the logsum the choice of mode takes (see [Skims](skims)). The two differ wherever
 the assignment used several routes for a pair. In a run of DOTNET with its cars at the DUE
 (`routes={"car": "shortest"}`, 1.28 seconds), 987 of the 3 196 pairs and classes used several routes, and their
 logsum lies below their cost by up to 0.58 cost units (5.8 minutes of driving).
 
-**Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's expected cost is 7.662
+**Transit by optimal strategies**: see [Transit](transit); for the pair above, the skim's `strategy_cost` is 7.662
 and transit's logsum in the choice of mode 7.230.

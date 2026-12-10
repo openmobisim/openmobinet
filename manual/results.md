@@ -7,7 +7,7 @@ its `record`, a dict of the settings used and of what the run found.
 |---|---|---|
 | `links` | `omn.assign`, `omn.run` | link and mode |
 | `link_classes` | `omn.assign`, `omn.run` | link, mode and class |
-| `skims` | every model | pair of zones with demand, class and mode |
+| `skims` | every model, made when read | pair of zones with demand (also each zone to itself with trips, `skim_pairs="demand_and_inside"`; or every pair, `skim_pairs="all"`), class and mode |
 | `routes` | a logit assignment (road or transit) | route of a pair, class and mode |
 | `lines` | `omn.assign_transit`, `omn.run` with transit | line and call at a stop |
 | `modes` | `omn.run` | demand row and mode it may use |
@@ -37,15 +37,18 @@ of the link at the final times, in its cost units).
 | Column | Unit | Meaning |
 |---|---|---|
 | `origin`, `destination`, `class_id`, `mode` | text | The pair, the class and the mode. |
-| `cost` | cost units | Car, bike, walk: the cost of the least-cost path at the final times, whatever the assignment. Transit: the strategy's expected cost, or the logsum of its routes. |
-| `logsum` | cost units | Car, bike, walk: the logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs; walking: its cost (see [Skims](skims)). |
-| `time_min` | min | Along the least-cost path; transit: the minutes ridden, waited and walked. |
+| `cost` | cost units | Car, bike, walk: the cost of the cheapest of the pair's routes at the final times (those the assignment used; for a pair without demand, those of the route-set search). Transit: the cost of its cheapest transit route, each line with its own wait, whichever way transit is assigned (the optimal strategy's expected cost is `strategy_cost`). |
+| `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs; walking: its cost; transit: over its cheapest transit routes (see [Skims](skims)). |
+| `time_min` | min | Along the pair's cheapest route (that of `cost`); transit: the minutes ridden, waited and walked along it. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
-| other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the least-cost path. |
-| `in_vehicle_min`, `wait_min`, `walk_min`, `transfers` | min, min, min, transfers | Transit only: the expected parts of a journey (see [Transit](transit)). |
+| other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the pair's cheapest route. |
+| `access_walk_min`, `first_wait_min`, `in_vehicle_min`, `transfer_walk_min`, `transfer_wait_min`, `transfers`, `egress_walk_min`, `fare_eur` | min, min, min, min, min, transfers, min, euros | Transit only: the parts of a journey along the cheapest transit route (see [Skims](skims)). |
+| `strategy_cost`, `strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`, `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`, `strategy_fare_eur`, `strategy_time_min` | cost units, min, min, min, min, min, transfers, min, euros, min | Transit only: the optimal strategy's expected cost, its expected parts (the same parts as the cheapest route's; the cost is each part times its coefficient) and its expected minutes walked, waited and ridden (see [Transit](transit)). |
 
-The skims of a model hold the pairs with demand of the mode, or every pair with `skim_pairs="all"`.
-`omn.skim(network, classes, mode, link_times=None)` gives the skims of every pair of zones, at free-flow times or at the times given (a Series of minutes by
+The skims of a model hold the pairs with demand of the mode, also each zone to itself with trips with
+`skim_pairs="demand_and_inside"`, or every pair with `skim_pairs="all"`.
+`omn.skim(network, classes, mode, link_times=None, transit=None)` gives the skims of every pair of zones (transit
+with its lines), at free-flow times or at the times given (a Series of minutes by
 `link_id`, such as a result's car times); `omn.shortest_route(network, origin, destination, ...)` gives the
 cheapest route of one pair:
 
@@ -128,16 +131,12 @@ print(opened)
 Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes (24357 rows), skims (18680 rows), modes (18680 rows), lines (102 rows))
 ```
 
-A folder saved by openmobinet 0.1.0 opens too. Its costs held each mode's alternative-specific constant, which no
-cost holds now: on opening, the class's `is_<mode>` (from the record) is taken out of the `cost` of `skims` and
-`routes`, and the `modes` table's `cost` is split into `logsum` and `asc`, with one warning,
-`result_of_version_0_1`.
-
-A result keeps three things in memory only, so that a result opened from a folder has none of them: the `network`
+A result keeps four things in memory only, so that a result opened from a folder has none of them: the `network`
 and the `transit` lines it ran on (the map of an opened result needs them: `opened.map("map.html", network,
-transit)`), and its `loads`: per road mode the routes its assignment used, from which they are found again (the
+transit)`); its `loads`: per road mode the routes its assignment used, from which they are found again (the
 loadings of an assignment to shortest routes, the route sets of a logit), and after `omn.run` with transit lines
-the transit routes of the choice of mode.
+the transit routes of the choice of mode; and, of `omn.assign` and `omn.assign_transit`, the demand rows it
+assigned, from which its map takes its pairs of zones.
 
 ## The routes behind an assignment to shortest routes
 
