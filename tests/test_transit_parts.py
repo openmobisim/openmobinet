@@ -149,14 +149,15 @@ SHARED = {
 
 
 @pytest.mark.parametrize("routes", ["strategies", "logit"])
-def test_every_pairs_cost_is_its_constant_and_its_parts_at_their_coefficients(dotnet, routes):
-    """DOTNET's lines have no fares; under the logit each pair has one route, so its logsum is that route's cost."""
+def test_every_pairs_cost_is_its_parts_at_their_coefficients_without_the_asc(dotnet, routes):
+    """DOTNET's lines have no fares; under the logit each pair has one route, so its logsum is that route's cost. The
+    ASC of 0.25 is part of no cost."""
     classes = omn.Classes({class_id: {"coefficients": SHARED} for class_id in dotnet.classes.ids})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         skims = omn.assign_transit(dotnet.network, dotnet.transit, dotnet.demand, classes, routes=routes, max_routes=1).skims
     c = SHARED
-    parts = c["is_transit"] + c["transit_in_vehicle_min"] * skims["in_vehicle_min"] + c["transit_first_wait_min"] * skims["wait_min"]
+    parts = c["transit_in_vehicle_min"] * skims["in_vehicle_min"] + c["transit_first_wait_min"] * skims["wait_min"]
     parts += c["transit_access_min"] * skims["walk_min"] + c["transit_transfers"] * skims["transfers"]
     assert len(skims) > 1000 and parts.to_numpy() == pytest.approx(skims["cost"].to_numpy(), rel=1e-12)
 

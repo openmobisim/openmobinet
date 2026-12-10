@@ -212,7 +212,7 @@ function optionTitle(o) {
   const same = pairOptions(OPT_PAIR[o]).filter((q) => A.om[q] === A.om[o]);
   return label(o) + (same.length > 1 ? " " + modeRank(o) : "");
 }
-// The pair's card: its trips per mode (each a chip that draws the mode's journeys or not, with its share and cost),
+// The pair's card: its trips per mode (each a chip that draws the mode's journeys or not, with its share and logsum),
 // then each journey on one line: its colour, its name, its share of the pair's trips and its time.
 function tripPanel() {
   const box = $("tripcard");
@@ -223,14 +223,14 @@ function tripPanel() {
   let h = '<div class="od"><span class="mk">A</span><b>' + escHtml(placeName(p, 0)) + '</b> → <span class="mk">B</span><b>' + escHtml(placeName(p, 1)) + "</b></div>";
   h += '<div class="odsub">' + num(total) + " trips/h · " + pairKm(p).toFixed(1) + " km apart</div>";
   const modes = [...byMode.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
-  const costOf = (m) => { const o = opts.find((q) => A.om[q] === m); return o === undefined || !isFinite(A.oc[o]) ? "" : ", cost " + num(A.oc[o]); };
+  const costOf = (m) => { const o = opts.find((q) => A.om[q] === m); return o === undefined || !isFinite(A.oc[o]) ? "" : ", logsum " + num(A.oc[o]); };
   h += '<div class="chips">' + modes.map(([m, n]) => '<label class="chip' + (S.hidden.has(m) ? " off" : "") + '" title="Draw this mode\'s journeys on the map, or not' + escHtml(costOf(m) + (HOW[MODES[m]] ? "; assigned by " + HOW[MODES[m]][1] : "")) + '"><input type="checkbox" data-m="' + m + '"' + (S.hidden.has(m) ? "" : " checked") + "> " + MODES[m] + (HOW[MODES[m]] ? ' <span class="how">' + escHtml(HOW[MODES[m]][0]) + "</span>" : "") + " " + (100 * n / all).toFixed(1) + "%</label>").join("") + "</div>";
   if (!S.modesChosen && modes.length > 1) h += '<div class="more">Drawn: the mode with the most trips. Tick a mode to draw its journeys too.</div>';
   h += '<div class="opthead"><span>Journey</span><span title="The share of the route\'s length on its mode\'s route 1">on 1st</span><span>share</span><span>time</span></div>';
   for (const o of opts) {
     if (!listedOption(o)) continue;
     const n = A.on[o], drawn = !S.hidden.has(A.om[o]) && isDrawn(o);
-    const more = MODES[A.om[o]] + " · " + num(n) + " trips/h" + (isFinite(A.oc[o]) ? " · the mode's cost " + num(A.oc[o]) : "") + (isDrawn(o) ? (drawn ? "" : " · not drawn") : " · not drawn: " + (ROUTE_NOTES[MODES[A.om[o]]] || "no routes"));
+    const more = MODES[A.om[o]] + " · " + num(n) + " trips/h" + (isFinite(A.oc[o]) ? " · the mode's logsum " + num(A.oc[o]) : "") + (isDrawn(o) ? (drawn ? "" : " · not drawn") : " · not drawn: " + (ROUTE_NOTES[MODES[A.om[o]]] || "no routes"));
     h += '<div class="opt' + (drawn ? "" : " off") + (S.hoverOpt === o ? " hl" : "") + '" data-o="' + o + '" title="' + escHtml(more) + '"><i class="dot" style="background:' + journeyColour(o) + '"></i><b>' + escHtml(optionTitle(o)) + "</b>" +
       '<span class="on">' + (isFinite(onFirst(o)) ? Math.round(100 * onFirst(o)) + "%" : "") + '</span><span class="pc">' + (n / all * 100).toFixed(n / all < 0.1 ? 1 : 0) + '%</span><span class="t">' + (isFinite(A.ot[o]) ? minutes(A.ot[o]) : "") + "</span></div>";
   }

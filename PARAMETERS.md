@@ -32,8 +32,9 @@ Every parameter of openmobinet, with its unit, its default value, where that val
 
 ## The coefficients of a class
 
-A class's cost of a route is the sum over its links of coefficient times attribute, plus the mode's constant (see
-the manual's page Classes and costs); positive is worse. A class that gives no coefficient at all is time-only:
+A class's cost of a route is the sum over its links of coefficient times attribute (see the manual's page Classes
+and costs); positive is worse. The mode's alternative-specific constant (`is_<mode>`) is part of no cost: only the
+choice of mode adds it. A class that gives no coefficient at all is time-only:
 1 on each time coefficient below and 0 on every other, so its cost is minutes. A class that gives some coefficients
 has 0 on those it leaves out. The names and the time-only default are openmobisim's; the built-in cases give every
 class the values of the last column but one, openmobisim's values for its example cases.
@@ -55,7 +56,7 @@ class the values of the last column but one, openmobisim's values for its exampl
 | bike_ln_path_size | none | 0 | 0 | b in the choice of bike routes | tests/test_classes.py, tests/test_logit.py |
 | walk_ln_path_size | none | 0 | 0 | b in the choice of walking routes (walkers take their shortest path in `run`) | tests/test_classes.py |
 | transit_ln_path_size | none | 0 | 0 | b in the choice of transit routes, the path size by riding minutes | tests/test_classes.py, tests/test_transit_routes.py |
-| is_car | cost | 0 | 0 | the car's alternative-specific constant (ASC), added to its cost in the choice of mode | tests/test_classes.py, tests/test_classes_complete.py |
+| is_car | cost | 0 | 0 | the car's alternative-specific constant (ASC), part of no cost: the choice of mode adds it to the car's logsum | tests/test_classes.py, tests/test_classes_complete.py |
 | is_bike | cost | 0 | 0 | the bike's alternative-specific constant | tests/test_classes.py, tests/test_logit.py |
 | is_walk | cost | 0 | 0.5 | walking's alternative-specific constant | tests/test_classes.py, tests/test_run.py |
 | is_transit | cost | 0 | 0.25 | transit's alternative-specific constant | tests/test_classes.py, tests/test_run.py |

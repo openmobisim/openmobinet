@@ -29,7 +29,7 @@ latitude), y = R · Δlatitude, R = 6 371 008.8 m). The arrays (4 294 967 295 in
 | `ta`, `tb` (u32), `tk` (u8), `tl`, `tv` (f64) | hop | from stop, to stop, kind, riders per hour (NaN before a run), vehicles per hour |
 | `hs`, `hl` (u32) | hop + 1, line | the lines of each hop, as their place in `meta.lines` |
 | `qo`, `qd` (u32), `qn`, `qr` (f64), `qs` (u32), `qm` (u8) | pair | its zones, its trips per hour, of them on rows naming one mode, its first journey, the modes its demand rows name (1 car + 2 bike + 4 walk + 8 transit) |
-| `om` (u8), `on`, `ot`, `oc` (f64), `ol`, `os` (u32) | journey, + 1 for `ol`, `os` | mode (0 car, 1 bike, 2 walk, 3 transit), trips per hour, time (min), the mode's cost, first link in `pl`, first point in `xs` |
+| `om` (u8), `on`, `ot`, `oc` (f64), `ol`, `os` (u32) | journey, + 1 for `ol`, `os` | mode (0 car, 1 bike, 2 walk, 3 transit), trips per hour, time (min), the mode's logsum (without the ASC), first link in `pl`, first point in `xs` |
 | `pl` (u32) | — | the journeys' links in order |
 | `xs`, `xl` (u32), `xr` (u8) | point of a transit journey | its stop; 1 when ridden to from the point before (on the line `xl`), 0 when walked to (from the origin's point, for the first) |
 """
@@ -355,8 +355,8 @@ def _add_results(blob, network, result):
 
 def _pair_tables(result):
     """From a run's `modes` table: the trips per hour of each pair of zones (all classes) and of its rows naming
-    one mode, and its trips, cost and time per mode; the cost and time each the trip-weighted mean over classes
-    (the time from the skims)."""
+    one mode, and its trips, logsum and time per mode (the logsum without the ASC); the logsum and time each the
+    trip-weighted mean over classes (the time from the skims)."""
     modes = result.modes
     pairs = modes.groupby(["origin", "destination"], sort=False)["trips_per_h"].sum().rename("trips").to_frame()
     alone = modes[~modes["modes"].astype(str).str.contains(";")].drop_duplicates(["origin", "destination", "class_id", "modes"])
@@ -367,10 +367,10 @@ def _pair_tables(result):
         weighted = weighted.merge(skims[["origin", "destination", "class_id", "mode", "time_min"]], on=["origin", "destination", "class_id", "mode"], how="left")
     else:
         weighted["time_min"] = np.nan
-    weighted = weighted.assign(wc=weighted["weight"] * weighted["cost"].where(np.isfinite(weighted["cost"])), wt=weighted["weight"] * weighted["time_min"])
+    weighted = weighted.assign(wc=weighted["weight"] * weighted["logsum"].where(np.isfinite(weighted["logsum"])), wt=weighted["weight"] * weighted["time_min"])
     by_mode = weighted.groupby(["origin", "destination", "mode"], sort=False).agg(trips=("trips_per_h", "sum"), weight=("weight", "sum"), wc=("wc", "sum"), wt=("wt", lambda t: t.sum(min_count=1)))
-    by_mode["cost"], by_mode["time"] = by_mode["wc"] / by_mode["weight"], by_mode["wt"] / by_mode["weight"]
-    return pairs, by_mode[["trips", "cost", "time"]]
+    by_mode["logsum"], by_mode["time"] = by_mode["wc"] / by_mode["weight"], by_mode["wt"] / by_mode["weight"]
+    return pairs, by_mode[["trips", "logsum", "time"]]
 
 
 def _road_journeys(found, max_routes, gap, mode):
@@ -472,7 +472,7 @@ NOTES = {
     "system optimum": "{Mode}: the routes of the system optimum, each the shortest route of one or more of its iterations (at the time a vehicle adds to all), carrying the weight of those iterations in the pair's trips; of them the {routes} cheapest at the final times.",
     "all-or-nothing": "{Mode}: the pair's shortest route, carrying all its trips.",
     "logit": "{Mode}: the routes of the pair's route set, each with its logit share of the pair's trips; of them the {routes} cheapest at the final times.",
-    "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's cost in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
+    "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
     "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips. Rides along their lines; walks dotted.",
     "not kept": "{Mode}: its routes are not kept (a result opened from a folder keeps none): not drawn.",
     "no lines": "Transit: its routes are not drawn without the transit lines.",
@@ -547,10 +547,10 @@ def _add_pairs(blob, network, transit, result, most):
             if of_mode is None:
                 continue
             for rows, n, time, points in drawn_of.get((origin, destination, mode)) or [(None, of_mode["trips"], of_mode["time"], None)]:
-                journeys.append((-of_mode["trips"], m, -n, rows, points, n, time, of_mode["cost"]))
+                journeys.append((-of_mode["trips"], m, -n, rows, points, n, time, of_mode["logsum"]))
         journeys.sort(key=lambda j: j[:3])
-        for _, m, _, rows, points, n, time, cost in journeys:
-            arrays["om"].append(m), arrays["on"].append(n), arrays["ot"].append(time), arrays["oc"].append(cost)
+        for _, m, _, rows, points, n, time, logsum in journeys:
+            arrays["om"].append(m), arrays["on"].append(n), arrays["ot"].append(time), arrays["oc"].append(logsum)
             arrays["pl"].extend([] if rows is None else rows)
             arrays["ol"].append(len(arrays["pl"]))
             for stop, ridden, line in points or []:

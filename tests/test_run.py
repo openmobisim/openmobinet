@@ -12,7 +12,7 @@ import pytest
 import openmobinet as omn
 
 DEMAND_COLUMNS = ["origin", "destination", "class_id", "modes", "trips_per_h"]
-MODES_COLUMNS = ["origin", "destination", "class_id", "modes", "mode", "cost", "share", "trips_per_h"]
+MODES_COLUMNS = ["origin", "destination", "class_id", "modes", "mode", "logsum", "asc", "share", "trips_per_h"]
 #: Ten minutes cost 1 by car and by bike (openmobisim's coefficients); the others are 0 unless a test gives them.
 TENTH = {"car_drive_min": 0.1, "bike_ride_min": 0.1}
 
@@ -52,8 +52,8 @@ def share_of(result, mode, origin="A", destination="B"):
     return float(modes[(modes["mode"] == mode) & (modes["origin"] == origin) & (modes["destination"] == destination)]["share"].iloc[0])
 
 
-def cost_of(result, mode):
-    return float(result.modes[result.modes["mode"] == mode]["cost"].iloc[0])
+def logsum_of(result, mode):
+    return float(result.modes[result.modes["mode"] == mode]["logsum"].iloc[0])
 
 
 def bpr(minutes, flow, capacity):
@@ -220,7 +220,7 @@ def test_a_car_at_due_is_costed_by_the_routes_its_due_used_at_the_final_costs():
     network = omn.Network.from_tables(nodes, pd.DataFrame(links), zones)
     rows = [("A", "B", "c", "car", 3000.0), ("C", "B", "c", "car", 10.0)]
     modes = run(network, rows, {**TENTH, "car_ln_path_size": 0.0}, routes={"car": "shortest"}, max_routes=2).modes
-    assert float(modes[modes["origin"] == "C"]["cost"].iloc[0]) == pytest.approx(1.5, rel=1e-12)
+    assert float(modes[modes["origin"] == "C"]["logsum"].iloc[0]) == pytest.approx(1.5, rel=1e-12)
 
 
 # Cars by logit routes in the loop: the stochastic equilibrium of two links side by side, 10 and 12 min, 1 000 veh/h
@@ -242,7 +242,7 @@ def logit_cars_by_hand():
 def test_cars_by_logit_routes_are_costed_by_the_logsum_at_their_equilibrium():
     network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)])
     result = run(network, [("A", "B", "c", "car", 1500.0)], {**TENTH, "car_ln_path_size": 0.0}, routes={"car": "logit"}, gap=1e-10, max_iterations=100000)
-    assert cost_of(result, "car") == pytest.approx(logit_cars_by_hand(), rel=1e-6)
+    assert logsum_of(result, "car") == pytest.approx(logit_cars_by_hand(), rel=1e-6)
 
 
 # Two modes with one route each, without congestion: the plain logit of their costs, car 1.0 and bike 1.2.
@@ -278,7 +278,7 @@ def test_the_nested_logit_shares_the_modes_by_the_logsum_of_their_routes(nest_sc
 def test_two_car_routes_of_equal_equilibrium_cost_have_the_logsum_least_cost_minus_nest_scale_ln_2():
     network = network_of([car("one", 10.0, 1000.0), car("two", 10.0, 1000.0)])
     result = run(network, [("A", "B", "c", "car", 2000.0)], {**TENTH, "car_ln_path_size": 0.0})
-    assert cost_of(result, "car") == pytest.approx(1.15 - 0.5 * math.log(2.0), rel=1e-9)
+    assert logsum_of(result, "car") == pytest.approx(1.15 - 0.5 * math.log(2.0), rel=1e-9)
 
 
 # The path-size term in a mode's cost. Three bike routes of 6 km (those of test_logit.py): two share their first 2 km
@@ -291,13 +291,13 @@ def test_a_modes_cost_holds_the_path_size_term():
         points={"A": 0.0, "M": 2000.0, "B": 6000.0},
     )
     result = run(network, [("A", "B", "c", "bike", 10.0)], {**TENTH, "bike_ln_path_size": -1.0})
-    assert cost_of(result, "bike") == pytest.approx(2.4 - 0.5 * math.log(8.0 / 3.0), rel=1e-12)
+    assert logsum_of(result, "bike") == pytest.approx(2.4 - 0.5 * math.log(8.0 / 3.0), rel=1e-12)
 
 
-# One route per mode (`max_routes` 1): every mode's cost is its least cost plus its constant. Car: links of 10 and 12 min (0.1 per minute): 1.0. Bike: 3 and 3.5 km, 12 and 14 min:
-# 1.2. Walk: 3 km, 37.5 min at 4.8 km/h, 0.165 per minute and a constant of 0.5: 6.6875. Transit: stops on A and
-# B; line L every 10 min in 6 min (a wait of 5 min), line K every 20 min in 5 min (a wait of 10 min), 0.1 per minute
-# riding and waiting, a constant of 0.25: L costs 0.5 + 0.6 + 0.25 = 1.35, K 1.0 + 0.5 + 0.25 = 1.75.
+# One route per mode (`max_routes` 1): every mode's logsum is its least cost, and its ASC is apart. Car: links of 10 and 12 min (0.1 per minute): 1.0. Bike: 3 and 3.5 km, 12 and 14 min: 1.2. Walk: 3 km,
+# 37.5 min at 4.8 km/h, 0.165 per minute: 6.1875, and an ASC of 0.5. Transit: stops on A and B; line L every 10 min
+# in 6 min (a wait of 5 min), line K every 20 min in 5 min (a wait of 10 min), 0.1 per minute riding and waiting:
+# L costs 0.5 + 0.6 = 1.1, K 1.0 + 0.5 = 1.5, and an ASC of 0.25.
 def four_modes():
     links = [car("c10", 10.0), car("c12", 12.0), bike("direct", 3000.0), bike("am", 1000.0, down="M"), bike("mb", 2500.0, up="M")]
     network = network_of(links, points={"A": 0.0, "M": 1000.0, "B": 3000.0}, walk=True)
@@ -313,20 +313,50 @@ def four_modes():
     return network, transit, coefficients
 
 
-def test_with_one_route_every_modes_cost_is_its_least_cost_and_its_constant():
+def test_with_one_route_every_modes_logsum_is_its_least_cost():
     network, transit, coefficients = four_modes()
     result = run(network, [("A", "B", "c", "car;bike;walk;transit", 100.0)], coefficients, transit, max_routes=1)
-    costs = result.modes.set_index("mode")["cost"].to_dict()
-    assert costs == pytest.approx({"car": 1.0, "bike": 1.2, "walk": 37.5 * 0.165 + 0.5, "transit": 1.35}, rel=1e-12)
+    logsums = result.modes.set_index("mode")["logsum"].to_dict()
+    assert logsums == pytest.approx({"car": 1.0, "bike": 1.2, "walk": 37.5 * 0.165, "transit": 1.1}, rel=1e-12)
+
+
+def test_the_modes_table_gives_each_modes_asc_apart():
+    network, transit, coefficients = four_modes()
+    result = run(network, [("A", "B", "c", "car;bike;walk;transit", 100.0)], coefficients, transit, max_routes=1)
+    assert result.modes.set_index("mode")["asc"].to_dict() == {"car": 0.0, "bike": 0.0, "walk": 0.5, "transit": 0.25}
+
+
+# The ASC enters the choice of mode beside the logsum: U_m = -ASC_m - L_m + e_m. Car and bike
+# of one route each, without congestion: car 1.0 with an ASC of 0.5, bike 1.2 with none, so the car's share is
+# exp(-1.5) / (exp(-1.5) + exp(-1.2)).
+def test_the_asc_enters_the_choice_of_mode_beside_the_logsum():
+    network = network_of([car("car", 10.0), bike("bike", 3000.0)])
+    result = run(network, [("A", "B", "c", "car;bike", 100.0)], {**TENTH, "is_car": 0.5})
+    assert share_of(result, "car") == pytest.approx(math.exp(-1.5) / (math.exp(-1.5) + math.exp(-1.2)), rel=1e-12)
+
+
+# Each class adds its own ASCs. Car 1.0 and bike 1.2 for both classes; class one has an ASC of 0.5 by car, class two
+# -0.3 by car and 0.1 by bike: the car's shares are 1 / (1 + exp(1.5 - 1.2)) and 1 / (1 + exp(0.7 - 1.3)).
+def test_each_class_adds_its_own_ascs_in_the_choice_of_mode():
+    network = network_of([car("car", 10.0), bike("bike", 3000.0)])
+    classes = omn.Classes({"one": {"coefficients": {**TENTH, "is_car": 0.5}}, "two": {"coefficients": {**TENTH, "is_car": -0.3, "is_bike": 0.1}}})
+    rows = [("A", "B", "one", "car;bike", 100.0), ("A", "B", "two", "car;bike", 100.0)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        demand = omn.Demand.from_table(pd.DataFrame(rows, columns=DEMAND_COLUMNS), network)
+        modes = omn.run(network, demand, classes).modes
+    shares = modes[modes["mode"] == "car"].set_index("class_id")["share"].to_dict()
+    expected = {"one": 1.0 / (1.0 + math.exp(0.3)), "two": 1.0 / (1.0 + math.exp(-0.6))}
+    assert shares == pytest.approx(expected, rel=1e-12)
 
 
 def test_the_cost_of_transit_is_the_logsum_of_its_routes_when_strategies_assign_it():
     # Under optimal strategies both lines are worth boarding (a combined wait of 1 / (1/10 + 1/20) / 2 = 10/3 min):
-    # their expected cost differs from the logsum of the two routes, which is the mode's cost.
+    # their expected cost differs from the logsum of the two routes, which is the mode's logsum (the ASC apart).
     network, transit, coefficients = four_modes()
     result = run(network, [("A", "B", "c", "transit", 100.0)], coefficients, transit)
-    logsum = -0.5 * math.log(math.exp(-1.1 / 0.5) + math.exp(-1.5 / 0.5)) + 0.25
-    assert cost_of(result, "transit") == pytest.approx(logsum, rel=1e-12)
+    logsum = -0.5 * math.log(math.exp(-1.1 / 0.5) + math.exp(-1.5 / 0.5))
+    assert logsum_of(result, "transit") == pytest.approx(logsum, rel=1e-12)
 
 
 def test_a_row_naming_one_mode_keeps_all_its_trips_in_it():

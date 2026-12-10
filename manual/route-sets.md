@@ -98,5 +98,5 @@ draws them, each with its trips, and says on the pair's card when the assignment
 takes its shortest path (asked by the logit, it is warned of and replaced), so it always has that one route.
 
 The skims keep each assignment's own meaning: a DUE's skim is its least cost, a logit's the logsum over all its
-routes. So when a link-based SUE used more than `max_routes` routes for a pair, its skim and its cost in the choice
+routes. So when a link-based SUE used more than `max_routes` routes for a pair, its skim and its logsum in the choice
 of mode differ (see [The choice of mode](mode-choice)).

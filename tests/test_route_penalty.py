@@ -102,7 +102,7 @@ def test_the_route_set_of_cars_takes_the_penalty_too():
 def test_the_mode_loop_costs_a_mode_by_the_logsum_of_the_set_that_differs(link_penalty, costs):
     case = side_step()
     result = quietly(omn.run, case.network, case.demand, max_routes=2, link_penalty=link_penalty)
-    assert result.modes["cost"].iloc[0] == pytest.approx(logsum(costs))
+    assert result.modes["logsum"].iloc[0] == pytest.approx(logsum(costs))
 
 
 def grid():
@@ -195,7 +195,7 @@ def test_the_mode_loop_costs_cars_at_due_by_the_routes_the_due_used_whatever_the
     case = side_step()
     demand = omn.Demand.from_table(case.demand.table.assign(modes="car"), case.network)
     result = quietly(omn.run, case.network, demand, routes={"car": "shortest"}, max_routes=2, link_penalty=link_penalty)
-    assert result.modes["cost"].iloc[0] == pytest.approx(10.0, abs=1e-6)
+    assert result.modes["logsum"].iloc[0] == pytest.approx(10.0, abs=1e-6)
 
 
 def test_a_run_records_the_route_set_settings_of_cars_and_bikes():
@@ -213,7 +213,7 @@ def test_walking_is_costed_by_its_shortest_path_alone():
     links = {**side_step_links(), "modes": "walk", "walk_speed_km_h": 5.0}
     case = case_of(SIDE_STEP_NODES, links, modes="walk")
     result = quietly(omn.run, case.network, case.demand)
-    assert result.modes["cost"].iloc[0] == pytest.approx(30.0, abs=1e-9)
+    assert result.modes["logsum"].iloc[0] == pytest.approx(30.0, abs=1e-9)
 
 
 def test_walking_asked_by_logit_is_costed_by_its_shortest_path_and_warned_once():
@@ -224,7 +224,7 @@ def test_walking_asked_by_logit_is_costed_by_its_shortest_path_and_warned_once()
     with pytest.warns(omn.TableWarning, match="^walking_by_logit") as caught:
         result = omn.run(case.network, case.demand, routes={"walk": "logit"})
     said = [one for one in caught if str(one.message).startswith("walking_by_logit")]
-    assert (result.modes["cost"].iloc[0], len(said)) == (pytest.approx(30.0, abs=1e-9), 1)
+    assert (result.modes["logsum"].iloc[0], len(said)) == (pytest.approx(30.0, abs=1e-9), 1)
 
 
 @pytest.mark.parametrize("value", [True, "0.2"])

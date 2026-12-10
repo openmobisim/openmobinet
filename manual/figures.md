@@ -23,7 +23,7 @@ red, bike teal, walk gold, transit blue).
 | `transit_lines(transit, result=None, network=None, ...)` | The transit lines, each kind of service in its colour, each stretch between two stops as wide as its riders per hour after a run (before one, its vehicles per hour); stops sized by their boardings. |
 | `od_matrix(table, value=None, mode=None, class_id=None, ...)` | An origin-destination matrix as a coloured grid: the trips of a `Demand`, or a value of a table with `origin` and `destination` such as a run's `skims` (by default `time_min`) or `modes` (by default `trips_per_h`). |
 | `mode_shares(result, by=None, ...)` | The share of the trips of each mode: one bar, or one bar per value of `by` (a column of the `modes` table, such as `class_id` or `origin`). |
-| `choice_tree(result, origin, destination, class_id=None, max_routes=6, ...)` | The choice of one pair of zones as a tree: its trips, split by mode (each with its share and cost), then by route (each with its probability and time), every branch as thick as its trips. |
+| `choice_tree(result, origin, destination, class_id=None, max_routes=6, ...)` | The choice of one pair of zones as a tree: its trips, split by mode (each with its share, its logsum and its ASC when not 0), then by route (each with its probability and time), every branch as thick as its trips. |
 | `convergence(result, ...)` | The gap of a run against its iterations, on a logarithmic axis, one line per model. |
 | `run_convergence(result, ...)` | The convergence of `omn.run`: the mode loop (the mode gap and the car's gap at each mode iteration) beside the car's gap over the iterations of its last assignment, each stopping gap as a dashed line. |
 
@@ -58,7 +58,7 @@ The choice of one pair, from zone `z037` to zone `z026`: of its 149 trips per ho
 routes and 51.3 % by bike over six:
 
 ```{image} _static/figures/plot_choice_tree.png
-:alt: The choice tree of the pair z037 to z026: modes by share and cost, then routes by probability.
+:alt: The choice tree of the pair z037 to z026: modes by share and logsum, then routes by probability.
 ```
 
 The convergence of the run: the mode gap fell under 0.005 at the fifth mode iteration. On the right, the residual

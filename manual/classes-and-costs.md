@@ -8,8 +8,9 @@ mode is the sum, over the attributes of the link, of the class's coefficient tim
 $$c_a = \beta_{\text{time}}\, t_a + \sum_k \beta_k\, z_{a,k},$$
 
 with $t_a$ the mode's time on the link in minutes (for cars, at the current flows), $z_{a,k}$ any other numeric
-column of the link, and $\beta$ the class's coefficients. The cost of a route is the sum of its links' costs plus
-the mode's constant; a positive cost is worse, and utility is minus cost. A class that gives no coefficient at all
+column of the link, and $\beta$ the class's coefficients. The cost of a route is the sum of its links' costs; a
+positive cost is worse, and utility is minus cost. The mode's alternative-specific constant (ASC, the coefficient
+`is_<mode>`) is part of no cost: only the choice of mode adds it (see [The choice of mode](mode-choice)). A class that gives no coefficient at all
 is time-only: its coefficient on every time is 1 and on everything else 0, so that its cost is minutes. The units
 of a cost are those its coefficients make: on the built-in cases one unit is worth 10 minutes of driving (a
 coefficient of 0.1 per minute).
@@ -33,7 +34,7 @@ of the routes and of the modes takes them, and transit sums its parts of a journ
 | `transit_transfers` | each boarding after the first | transfers |
 | `money_eur` | money: tolls on car links (`toll_eur`) and transit fares (`fare_eur`) | euros |
 | `car_ln_path_size`, `bike_ln_path_size`, `walk_ln_path_size`, `transit_ln_path_size` | the natural logarithm of a route's path size, in the logit among a mode's routes (see below) | none |
-| `is_car`, `is_bike`, `is_walk`, `is_transit` | 1: the mode's constant, part of the cost of every route by the mode | none |
+| `is_car`, `is_bike`, `is_walk`, `is_transit` | the mode's alternative-specific constant (ASC): part of no cost; the choice of mode adds it to the mode's logsum | none |
 | `<mode>.<column>` (mode `car`, `bike` or `walk`) | the link column of that name, for example `bike.secondary_m` | the column's own |
 
 The names are openmobisim's (but for the path-size coefficients of bikes, walkers and transit, which are

@@ -67,7 +67,7 @@ The map holds the `max_pairs` busiest pairs of zones (2 000 by default), with ev
   routes are found again from the result's loadings, as `routes_between` finds them; for a logit, they are its
   route set. Walking, on its shortest path, has that one route.
 - **Transit**: under the logit, its routes; under optimal strategies, the cheapest routes whose logsum is transit's
-  cost in the choice of mode, each with its logit share (the lines' flows are the strategies'). Rides are drawn
+  logsum in the choice of mode, each with its logit share (the lines' flows are the strategies'). Rides are drawn
   along their lines' stops, walks dotted.
 
 A result opened from a folder keeps no loadings: its map needs the network (`opened.map("map.html", network,

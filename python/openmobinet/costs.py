@@ -165,7 +165,8 @@ def class_cost(network, classes, class_id, mode, time_min):
 
 
 def mode_constant(classes, class_id, mode):
-    """The class's constant of `mode`, its coefficient `is_<mode>`: part of the cost of every route by the mode."""
+    """The class's alternative-specific constant (ASC) of `mode`, its coefficient `is_<mode>`. It is part of no cost
+    and no logsum: only the choice of mode adds it, to the mode's logsum (`run`)."""
     return classes[class_id]["coefficients"][f"is_{mode}"]
 
 

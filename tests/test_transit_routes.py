@@ -88,18 +88,20 @@ def test_a_fare_is_paid_at_each_boarding_of_a_route():
     assert cost(run(network, transit, JOURNEY, PRICED, routes="logit", max_routes=1)) == pytest.approx([87.5], rel=1e-12)
 
 
-def test_the_modes_constant_is_part_of_the_logsum():
+def test_the_modes_asc_is_part_of_no_logsum():
+    # 84.5 without it; the ASC of 5 is part of no logsum.
     network, transit = one_transfer()
     with_constant = run(network, transit, JOURNEY, {**PRICED, "is_transit": 5.0}, routes="logit", max_routes=1)
-    assert cost(with_constant) == pytest.approx([89.5], rel=1e-12)
+    assert cost(with_constant) == pytest.approx([84.5], rel=1e-12)
 
 
-def test_the_routes_table_gives_each_routes_cost_with_the_modes_constant():
+def test_the_routes_table_gives_each_routes_cost_without_the_modes_asc():
+    # Line A: 10 min riding and a wait of 5; line B: 12 and 10. The ASC of 5 is part of no cost.
     network = network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
     transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0]), "B": (20.0, 0.0, ["S1", "S2"], [12.0])})
     time_only = {name: 1.0 for name in PRICED if name.endswith("_min")}
     result = run(network, transit, ROW, {**time_only, "is_transit": 5.0}, routes="logit", max_routes=2)
-    assert result.routes["cost"].tolist() == pytest.approx([20.0, 27.0], rel=1e-12)
+    assert result.routes["cost"].tolist() == pytest.approx([15.0, 22.0], rel=1e-12)
 
 
 def test_a_fare_is_paid_at_a_change_at_one_stop():
@@ -525,10 +527,9 @@ def test_the_cheapest_route_costs_what_networkx_finds_on_the_layered_graph(dotne
             graph.add_edge(a, b, weight=float(value))
     node = pd.Series(np.arange(len(case.network.nodes)), index=case.network.nodes["node_id"].to_numpy())
     zone_node = case.network.zones.set_index("zone_id")["node_id"]
-    constant = case.classes["no_vehicle"]["coefficients"]["is_transit"]
     picked = result.skims.sample(40, random_state=1)
     expected = [
-        nx.dijkstra_path_length(graph, int(node[zone_node[o]]), 2 * layers.n_network_nodes + int(node[zone_node[d]])) + constant
+        nx.dijkstra_path_length(graph, int(node[zone_node[o]]), 2 * layers.n_network_nodes + int(node[zone_node[d]]))
         for o, d in zip(picked["origin"], picked["destination"])
     ]
     assert picked["cost"].to_numpy() == pytest.approx(expected, rel=1e-9)

@@ -416,8 +416,8 @@ def settings_used(run):
 
 def by_strategies(network, transit, rows, classes, run):
     """The optimal strategies of the demand `rows` (as `assign.demand_rows` gives them), class by class. Returns
-    the layered graph, the volume of every arc, each row's expected cost (with the mode's constant; infinite
-    without a journey) and each row's expected parts (`SKIM_PARTS`, one column each; missing without a journey)."""
+    the layered graph, the volume of every arc, each row's expected cost (without the ASC; infinite without a
+    journey) and each row's expected parts (`SKIM_PARTS`, one column each; missing without a journey)."""
     layers = layers_of(network, transit)
     volume = np.zeros(len(layers.kind))
     expected, parts = np.full(len(rows), np.inf), np.full((len(rows), len(SKIM_PARTS)), np.nan)
@@ -436,7 +436,7 @@ def by_strategies(network, transit, rows, classes, run):
             extras=arc_parts, extra_waits=node_parts,
         )  # fmt: skip
         volume += np.frombuffer(class_volume, "<f8")
-        expected[mine] = np.frombuffer(class_expected, "<f8") + classes[class_id]["coefficients"]["is_transit"]
+        expected[mine] = np.frombuffer(class_expected, "<f8")
         parts[mine] = np.column_stack([np.frombuffer(part, "<f8") for part in class_parts])
     return layers, volume, expected, parts
 
@@ -458,8 +458,8 @@ def assign_transit(network, transit, demand, classes=None, **settings):
     default) or by the logit among each pair's cheapest routes (`routes = "logit"`).
 
     Returns a `Result` with the tables `lines` (per line and stop: `boardings`, `alightings` and the `flow` of
-    riders per hour on to the next stop), `skims` (per pair with demand and class: the `cost` of transit, the
-    mode's constant included: the expected cost of the strategy, or the logsum of the routes; and the expected
+    riders per hour on to the next stop), `skims` (per pair with demand and class: the `cost` of transit, without
+    the ASC: the expected cost of the strategy, or the logsum of the routes; and the expected
     parts of a journey: `in_vehicle_min`, `wait_min`, `walk_min`, `transfers` (the boardings after the first), and
     `time_min`, the minutes ridden, waited and walked: along the strategy, or over the routes by their
     probabilities), `routes` (under the logit: each route's rides, minutes ridden and in all, cost, path size,

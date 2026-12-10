@@ -102,8 +102,9 @@ def test_the_wait_follows_the_wait_factor():
     assert cost(run(*one_transfer(), JOURNEY, PRICED, wait_factor=1.0)) == pytest.approx([117.0], rel=1e-12)
 
 
-def test_the_modes_constant_is_part_of_the_cost():
-    assert cost(run(*one_transfer(), JOURNEY, {**PRICED, "is_transit": 0.25})) == pytest.approx([84.75], rel=1e-12)
+def test_the_modes_asc_is_part_of_no_cost():
+    # 84.5 without it; the ASC of 0.25 is part of no cost.
+    assert cost(run(*one_transfer(), JOURNEY, {**PRICED, "is_transit": 0.25})) == pytest.approx([84.5], rel=1e-12)
 
 
 def test_the_lines_table_counts_the_boardings_alightings_and_riders_of_each_call():
@@ -446,7 +447,7 @@ def test_in_a_run_transit_costs_a_class_barred_from_the_only_walk_to_the_stop_in
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         modes = omn.run(network, demand, STEPS_CLASSES, transit).modes
-    assert modes[(modes["class_id"] == "c") & (modes["mode"] == "transit")]["cost"].tolist() == [np.inf]
+    assert modes[(modes["class_id"] == "c") & (modes["mode"] == "transit")]["logsum"].tolist() == [np.inf]
 
 
 def test_a_class_barred_from_the_only_walk_has_no_walk_either():

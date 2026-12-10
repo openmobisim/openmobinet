@@ -3,13 +3,18 @@
 import tomllib
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
+from openmobinet import tables as checks
 from openmobinet.cases import to_toml
 
 #: The tables a result can hold; a model fills those it makes.
 TABLES = ("links", "link_classes", "iterations", "routes", "skims", "modes", "lines")
 RECORD_FILE = "run_record.toml"
+#: The form of a saved result, written into its record: 2 since no cost holds the mode's alternative-specific
+#: constant (ASC). A folder whose record has none was saved by openmobinet 0.1.0, whose costs held it.
+FORMAT = 2
 #: What `Result.summary` shows of each mode: the record's name, then the quantity, its unit and a factor (or None).
 SUMMARY_OF_MODE = {
     "trips_assigned_per_h": ("trips", "trips/h", None),
@@ -92,7 +97,7 @@ class Result:
         are returned with the summed weights of the loads that took them. Without congestion there is one load,
         at the final costs. Columns: `origin`, `destination`, `class_id`, `mode`, `route` (0 the route of most
         weight), `links` (ids joined by `;`), `length_m`, `time_min` and `cost` (the class's cost at the final
-        times, the mode's constant included, as `omn.shortest_route` and the skims give it), `weight` (a pair's
+        times, without the ASC, as `omn.shortest_route` and the skims give it), `weight` (a pair's
         weights add up to 1) and `flow` (the pair's trips times the weight; they add up to the pair's trips). A pair
         without trips of the mode has no rows.
 
@@ -119,7 +124,7 @@ class Result:
         assignment used (a DUE's found again from the result's `loads`, as `routes_between` finds them; a logit's
         route set), the pair's `max_routes` of lowest cost at the final times, each with its trips, the pair's card
         saying when the assignment used more; and transit's: under the logit its routes, under optimal strategies
-        the cheapest routes whose logsum is transit's cost in the choice of mode, each ride along its line's stops.
+        the cheapest routes whose logsum is transit's in the choice of mode, each ride along its line's stops.
         A result opened from a folder keeps no loads (a logit's routes are in its `routes` table): the page says
         so. The footer shows the network's `credit` unless `source` is given.
         """
@@ -144,13 +149,46 @@ class Result:
                 table.to_parquet(path, index=False)
             else:
                 path.unlink(missing_ok=True)
-        (folder / RECORD_FILE).write_text(to_toml(self.record), encoding="utf-8")
+        (folder / RECORD_FILE).write_text(to_toml({**self.record, "format": FORMAT}), encoding="utf-8")
 
     @classmethod
     def open(cls, folder):
-        """The result saved in `folder`."""
+        """The result saved in `folder`. A result saved by openmobinet 0.1.0, whose costs held the mode's ASC, is
+        read as this version gives it (`without_asc`), with a warning."""
         folder = Path(folder)
         with open(folder / RECORD_FILE, "rb") as file:
             record = tomllib.load(file)
         tables = {name: pd.read_parquet(folder / f"{name}.parquet") for name in TABLES if (folder / f"{name}.parquet").exists()}
+        if record.pop("format", None) is None:  # the form of the files, not part of the run's record
+            tables = without_asc(record, tables)
+            about = "result folder(s) saved by openmobinet 0.1.0, whose costs held the mode's ASC: it is taken out on reading"
+            checks.warn({}, "result_of_version_0_1", [str(folder)], about)
         return cls(record, **tables)
+
+
+def without_asc(record, tables):
+    """The tables of a result saved by openmobinet 0.1.0, as this version gives them: the class's ASC of the mode
+    (`is_<mode>`, from the record's classes) taken out of the `cost` of `skims` and `routes`, and the `modes`
+    table's `cost` split into `logsum` (without the ASC) and `asc`."""
+    classes = record.get("classes", {})
+
+    def asc_of(table):
+        return np.array(
+            [classes.get(str(c), {}).get("coefficients", {}).get(f"is_{m}", 0.0) for c, m in zip(table["class_id"], table["mode"])], dtype=float
+        )
+
+    tables = dict(tables)
+    for name in ("skims", "routes"):
+        table = tables.get(name)
+        if table is not None and {"cost", "class_id", "mode"} <= set(table.columns):
+            tables[name] = table.assign(cost=table["cost"].to_numpy(dtype=float) - asc_of(table))
+    modes = tables.get("modes")
+    if modes is not None and "cost" in modes.columns and "logsum" not in modes.columns:
+        asc = asc_of(modes)
+        at = modes.columns.get_loc("cost")
+        logsum = modes["cost"].to_numpy(dtype=float) - asc
+        modes = modes.drop(columns="cost")
+        modes.insert(at, "logsum", logsum)
+        modes.insert(at + 1, "asc", asc)
+        tables["modes"] = modes
+    return tables

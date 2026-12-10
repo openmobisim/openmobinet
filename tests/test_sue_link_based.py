@@ -297,7 +297,7 @@ def test_a_row_whose_pair_cars_cannot_join_costs_car_infinity_in_the_mode_loop()
     rows = [("O", "D", "everyone", "car;walk", 2000.0), ("O", "W", "everyone", "car;walk", 100.0)]
     demand = omn.Demand.from_table(pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"]), network)
     modes = run_all(omn.Case("walk zone", network, demand)).modes.set_index(["destination", "mode"])
-    assert modes.loc[("W", "car"), "cost"] == np.inf
+    assert modes.loc[("W", "car"), "logsum"] == np.inf
 
 
 def test_the_mode_loop_costs_a_link_based_sue_by_the_logsum_of_its_cheapest_routes():
@@ -305,7 +305,7 @@ def test_the_mode_loop_costs_a_link_based_sue_by_the_logsum_of_its_cheapest_rout
     # table. The cost of car: -nest_scale * ln of the sum over them of exp(-cost / nest_scale), nest_scale = 1.
     result = run_all(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2)
     logsum = -math.log(sum(math.exp(-cost) for cost in sorted(result.routes["cost"])[:2]))
-    assert result.modes.set_index("mode").loc["car", "cost"] == pytest.approx(logsum, rel=1e-12)
+    assert result.modes.set_index("mode").loc["car", "logsum"] == pytest.approx(logsum, rel=1e-12)
 
 
 def test_the_map_draws_a_pairs_cheapest_routes_and_counts_those_the_assignment_used(tmp_path):

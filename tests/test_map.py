@@ -206,7 +206,7 @@ def pairs_result(car_trips=(60.0, 20.0), named=("car;bike", "car;bike")):
     modes = pd.DataFrame(
         {
             "origin": ["S"] * 4, "destination": ["T"] * 4, "class_id": ["a", "a", "b", "b"], "modes": [named[0], named[0], named[1], named[1]],
-            "mode": ["car", "bike", "car", "bike"], "cost": [1.0, 2.0, 1.0, 2.0], "share": [0.8, 0.2, 0.8, 0.2], "trips_per_h": [car_trips[0], 15.0, car_trips[1], 5.0],
+            "mode": ["car", "bike", "car", "bike"], "logsum": [1.0, 2.0, 1.0, 2.0], "asc": [0.0] * 4, "share": [0.8, 0.2, 0.8, 0.2], "trips_per_h": [car_trips[0], 15.0, car_trips[1], 5.0],
         }
     )  # fmt: skip
     routes = pd.DataFrame(
