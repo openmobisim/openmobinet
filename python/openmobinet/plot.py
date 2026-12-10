@@ -569,7 +569,7 @@ def mode_shares(result, by=None, ax=None, path=None):
 
 def _tree_rows(result, origin, destination, class_id):
     """The pair's trips per mode (trips, the trip-weighted logsum and time, the time from the skims; the ASC where it
-    is the same for every class) and, per mode with routes, its routes (trips, probability within the mode, time; a
+    is the same for every class, else `asc_differs`) and, per mode with routes, its routes (trips, probability within the mode, time; a
     transit route is its rides), the classes added unless `class_id` names one."""
     modes = result.modes
     mine = modes[(modes["origin"] == str(origin)) & (modes["destination"] == str(destination))]
@@ -592,9 +592,11 @@ def _tree_rows(result, origin, destination, class_id):
         trips=("trips_per_h", "sum"), weighted=("weighted", "sum"), asc_weighted=("asc_weighted", "sum"), timed=("timed", lambda t: t.sum(min_count=1))
     )
     by_mode["logsum"] = by_mode["weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)
-    # The ASC is shown only where every class added has the same one: a mean of different ASCs explains no share.
-    same = mine.groupby("mode", sort=False)["asc"].nunique() == 1
-    by_mode["asc"] = (by_mode["asc_weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)).where(same.reindex(by_mode.index, fill_value=False))
+    # The ASC is shown only where every class added has the same one: a mean of different ASCs explains no share,
+    # so the tree says that they differ.
+    same = (mine.groupby("mode", sort=False)["asc"].nunique() == 1).reindex(by_mode.index, fill_value=False)
+    by_mode["asc"] = (by_mode["asc_weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)).where(same)
+    by_mode["asc_differs"] = mine.groupby("mode", sort=False)["asc"].nunique().reindex(by_mode.index, fill_value=0) > 1
     by_mode["time"] = by_mode["timed"] / by_mode["trips"].where(by_mode["trips"] > 0)
     by_mode = by_mode.reindex([m for m in MODES if m in by_mode.index] + sorted(set(by_mode.index) - set(MODES)))
     routes, of_mode = getattr(result, "routes", None), {}
@@ -615,7 +617,8 @@ def _tree_rows(result, origin, destination, class_id):
 
 def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=None, path=None):
     """The choice of one pair of zones as a tree: its trips per hour, split by mode (each mode's share of the trips
-    and its logsum, and its ASC when it is not 0 and the same for every class, from the `modes` table), then, for the modes with routes in the
+    and its logsum, and its ASC when it is not 0 and the same for every class, "ASC differs by class" when the classes
+    added have different ones, from the `modes` table), then, for the modes with routes in the
     `routes` table, by route (each route's probability within its mode and its time; the `max_routes` likeliest,
     the others together). A mode without routes there shows its time from the `skims` (for transit by optimal
     strategies, the strategy's expected minutes ridden, waited and walked). The classes are added (the logsum and the
@@ -652,7 +655,10 @@ def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=Non
     for mode, row in by_mode.iterrows():
         branch(0.0, root, 1.5, at[mode], row["trips"], colors[mode])
         cost = "" if not np.isfinite(row["logsum"]) else f" · logsum {row['logsum']:.2f}"
-        cost += f" · ASC {row['asc']:.2f}" if np.isfinite(row["asc"]) and row["asc"] != 0 else ""
+        if row["asc_differs"]:
+            cost += " · ASC differs by class"
+        elif np.isfinite(row["asc"]) and row["asc"] != 0:
+            cost += f" · ASC {row['asc']:.2f}"
         cost += f" · {row['time']:.1f} min" if not len(of_mode.get(mode, [])) and np.isfinite(row["time"]) else ""
         ax.text(1.5, at[mode], f"{mode}: {row['trips'] / max(total, 1e-12):.1%}{cost}", ha="center", va="center", fontsize=8.5, color=INK, bbox={**box, "edgecolor": colors[mode]}, zorder=3)
         for (key_mode, text), (leaf, trips) in [(k, v) for k, v in at.items() if isinstance(k, tuple) and k[0] == mode]:
