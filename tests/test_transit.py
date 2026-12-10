@@ -59,7 +59,8 @@ def run(network, transit, rows, coefficients=None, **settings):
 
 
 def cost(result):
-    return result.skims["cost"].tolist()
+    """The expected cost of the optimal strategy of each pair, as the skims give it."""
+    return result.skims["strategy_cost"].tolist()
 
 
 # One transfer. Zone O sits on node n1, where stop S1 is. Line A runs every 10 min from S1 to S2 in 10 min. From S2

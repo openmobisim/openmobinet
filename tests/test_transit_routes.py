@@ -13,7 +13,17 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 import pytest
-from test_transit import DEMAND_COLUMNS, JOURNEY, PRICED, cost, network_of, one_transfer, run, transit_of
+from test_transit import DEMAND_COLUMNS, JOURNEY, PRICED, network_of, one_transfer, run, transit_of
+
+
+def cost(result):
+    """The cost of each pair's cheapest transit route, as the skims give it."""
+    return result.skims["cost"].tolist()
+
+
+def logsum_of(result):
+    """The logsum over each pair's transit routes, as the skims give it."""
+    return result.skims["logsum"].tolist()
 
 import openmobinet as omn
 from openmobinet import transit as layered
@@ -39,7 +49,7 @@ def test_two_lines_share_the_travellers_by_the_logit_of_their_costs(nest_scale):
 @pytest.mark.parametrize("nest_scale", [0.5, 4.0])
 def test_the_cost_of_transit_is_the_logsum_of_the_routes(nest_scale):
     logsum = -nest_scale * math.log(math.exp(-15.0 / nest_scale) + math.exp(-22.0 / nest_scale))
-    assert cost(two_lines(nest_scale=nest_scale)) == pytest.approx([logsum], rel=1e-12)
+    assert logsum_of(two_lines(nest_scale=nest_scale)) == pytest.approx([logsum], rel=1e-12)
 
 
 def test_each_route_costs_its_wait_and_its_ride():
@@ -169,13 +179,13 @@ TIME_ONLY = {name: 1.0 for name in PRICED if name.endswith("_min")}
 def test_by_default_the_logsum_is_the_plain_logits():
     # Each route: waits of 5 + 5 min and rides of 15 min: 25. Two routes of equal cost: 25 - nest_scale * ln 2,
     # nest_scale 0.5.
-    assert cost(shared_ride()) == pytest.approx([25.0 - 0.5 * math.log(2)], rel=1e-12)
+    assert logsum_of(shared_ride()) == pytest.approx([25.0 - 0.5 * math.log(2)], rel=1e-12)
 
 
 def test_with_the_path_size_on_the_logsum_counts_routes_that_share_a_ride_as_less_than_two():
     # With the class's `transit_ln_path_size` at -1: 25 - nest_scale * ln(2 * 2 / 3).
     result = shared_ride({**TIME_ONLY, "transit_ln_path_size": -1.0})
-    assert cost(result) == pytest.approx([25.0 - 0.5 * math.log(4 / 3)], rel=1e-12)
+    assert logsum_of(result) == pytest.approx([25.0 - 0.5 * math.log(4 / 3)], rel=1e-12)
 
 
 # What is no route.
@@ -555,9 +565,10 @@ def test_a_scale_of_zero_is_refused():
         run(network, transit, JOURNEY, routes="logit", nest_scale=0.0)
 
 
-def test_the_record_of_a_run_by_strategies_holds_no_setting_of_the_routes():
+def test_the_record_of_a_run_by_strategies_holds_the_settings_its_skims_read():
+    # The skims give the cheapest routes and their logsum: they read max_routes and nest_scale.
     network, transit = one_transfer()
-    assert sorted(run(network, transit, JOURNEY).record["settings"]) == ["routes", "threads", "wait_factor"]
+    assert sorted(run(network, transit, JOURNEY).record["settings"]) == ["max_routes", "nest_scale", "routes", "skim_pairs", "threads", "wait_factor"]
 
 
 def test_the_record_of_a_run_by_routes_holds_their_number_and_scale():

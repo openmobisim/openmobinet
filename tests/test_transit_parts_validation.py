@@ -22,4 +22,4 @@ PAPER = {"in_vehicle_min": 23.5, "wait_min": 4.25, "walk_min": 0.0, "transfers":
 
 @pytest.mark.parametrize("column", list(PAPER))
 def test_each_expected_part_of_the_papers_strategy_by_hand(paper, column):  # noqa: F811
-    assert paper.skims[column].tolist() == pytest.approx([PAPER[column]], rel=1e-12, abs=1e-12)
+    assert paper.skims[f"strategy_{column}"].tolist() == pytest.approx([PAPER[column]], rel=1e-12, abs=1e-12)

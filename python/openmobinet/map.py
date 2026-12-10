@@ -48,6 +48,7 @@ from openmobinet import _core, tables
 from openmobinet.assign import DEFAULTS
 from openmobinet.loads import picked
 from openmobinet.network import DEGREES, EARTH_RADIUS_M
+from openmobinet.skim import shown_minutes
 
 NONE = 4_294_967_295
 MODES = ("car", "bike", "walk", "transit")
@@ -364,7 +365,8 @@ def _pair_tables(result):
     weighted = modes.assign(weight=modes["trips_per_h"].clip(lower=0.0) + 1e-12)
     skims = getattr(result, "skims", None)
     if skims is not None and "time_min" in skims.columns:
-        weighted = weighted.merge(skims[["origin", "destination", "class_id", "mode", "time_min"]], on=["origin", "destination", "class_id", "mode"], how="left")
+        shown = skims[["origin", "destination", "class_id", "mode"]].assign(time_min=shown_minutes(skims))
+        weighted = weighted.merge(shown, on=["origin", "destination", "class_id", "mode"], how="left")
     else:
         weighted["time_min"] = np.nan
     weighted = weighted.assign(wc=weighted["weight"] * weighted["logsum"].where(np.isfinite(weighted["logsum"])), wt=weighted["weight"] * weighted["time_min"])
