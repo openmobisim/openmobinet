@@ -87,7 +87,8 @@ def long_walks(request):
     reached = np.isfinite(transit["cost"]) & (transit["origin"] != transit["destination"])
     rows = transit[reached].merge(straight, on=["origin", "destination", "class_id"])
     walked = rows["access_walk_min"] + rows["transfer_walk_min"] + rows["egress_walk_min"]
-    return case, rows[walked >= rows["straight_min"]]
+    # Within rounding: on a regular grid such a route walks exactly as long as walking straight.
+    return case, rows[walked >= rows["straight_min"] * (1 - 1e-9)]
 
 
 def test_the_cases_have_rows_whose_cheapest_transit_route_walks_as_long_as_walking_straight(long_walks):
