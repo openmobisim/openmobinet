@@ -173,7 +173,7 @@ def test_the_record_of_an_equilibrium_holds_the_settings_of_the_congestion():
     settings = run(two_links(), max_iterations=7, threads=1).record["settings"]
     assert settings == {
         "routes": "shortest", "congestion": True, "method": "biconjugate_frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
-        "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "max_seconds": 3600.0, "threads": 1,
+        "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "max_seconds": 3600.0, "skim_pairs": "demand", "threads": 1,
     }  # fmt: skip
 
 

@@ -89,14 +89,14 @@ def test_the_links_carry_the_flows_of_the_routes_that_use_them():
     assert flows == pytest.approx({"oa": 64.0, "ad1": 32.0, "ad2": 32.0, "od": 32.0}, rel=1e-12)
 
 
-def test_the_cost_of_a_pair_under_logit_routes_is_the_logsum():
+def test_the_logsum_of_a_pair_under_logit_routes_is_over_its_routes():
     # Three routes of 24 min (6 km at 15 km/h) at nest_scale = 0.5: -0.5 * ln(3 * exp(-24 / 0.5)) = 24 - 0.5 * ln 3.
-    assert run(three_routes(), "bike").skims["cost"].tolist() == pytest.approx([24 - 0.5 * math.log(3)], rel=1e-12)
+    assert run(three_routes(), "bike").skims["logsum"].tolist() == pytest.approx([24 - 0.5 * math.log(3)], rel=1e-12)
 
 
 def test_the_logsum_holds_the_path_size_term():
     # Path-size logit at nest_scale = 0.5: -0.5 * ln((5/6 + 5/6 + 1) * exp(-48)) = 24 - 0.5 * ln(8 / 3).
-    assert run(three_routes(PATH_SIZE_LOGIT), "bike").skims["cost"].tolist() == pytest.approx([24 - 0.5 * math.log(8 / 3)], rel=1e-12)
+    assert run(three_routes(PATH_SIZE_LOGIT), "bike").skims["logsum"].tolist() == pytest.approx([24 - 0.5 * math.log(8 / 3)], rel=1e-12)
 
 
 def test_the_path_size_counts_a_links_routes_within_the_pair_only():
@@ -133,28 +133,27 @@ def test_routes_of_equal_cost_are_listed_by_their_links_order_in_the_table():
     assert listed == sorted(listed, key=lambda links: ["oa", "ad1", "ad2", "od"].index(links.split(";")[0]))
 
 
-def test_the_cost_of_a_pair_under_logit_routes_leaves_out_the_modes_asc():
+def test_the_logsum_of_a_pair_under_logit_routes_leaves_out_the_modes_asc():
     # The logsum 24 - 0.5 * ln 3; the bike's ASC of 2 is part of no logsum.
     classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 1.0, "is_bike": 2.0}}})
-    assert run(three_routes(classes), "bike").skims["cost"].tolist() == pytest.approx([24 - 0.5 * math.log(3)], rel=1e-12)
+    assert run(three_routes(classes), "bike").skims["logsum"].tolist() == pytest.approx([24 - 0.5 * math.log(3)], rel=1e-12)
 
 
-def test_the_time_of_a_pair_under_logit_routes_is_the_expected_time_over_its_routes():
-    # Routes of 10 and 13 min at nest_scale = 1: P = 1 / (1 + exp(-3)) on the first; 10 P + 13 (1 - P) min.
-    share = 1 / (1 + math.exp(-3.0))
+def test_the_time_of_a_pair_under_logit_routes_is_along_its_least_cost_path():
+    # Routes of 10 and 13 min: the least-cost path takes 10 min, whatever the shares.
     skims = run(two_routes(), "car", routes="logit", congestion=False, nest_scale=1.0).skims
-    assert skims["time_min"].tolist() == pytest.approx([10 * share + 13 * (1 - share)], rel=1e-12)
+    assert skims["time_min"].tolist() == pytest.approx([10.0], rel=1e-12)
 
 
-def test_a_skim_under_logit_routes_holds_the_expected_value_of_a_cost_attribute():
-    # Link two has 600 m of stress; the class pays 0.005 per metre of it: costs 10 and 13 + 3 = 16 at nest_scale = 1,
-    # P(two) = 1 / (1 + exp(6)); the expected stress is 600 m times that.
+def test_a_skim_under_logit_routes_holds_a_cost_attribute_along_the_least_cost_path():
+    # Link one has 600 m of stress; the class pays 0.001 per metre of it: costs 10 + 0.6 = 10.6 and 13, so the
+    # least-cost path is link one, with its 600 m.
     case = two_routes()
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.stress_m": 0.005}}})
-    network = case.network.with_column("stress_m", [0.0, 600.0])
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.stress_m": 0.001}}})
+    network = case.network.with_column("stress_m", [600.0, 0.0])
     table = pd.DataFrame([("O", "D", "c", "car", 2000.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
     skims = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", route_set="fixed", congestion=False, nest_scale=1.0).skims
-    assert skims["stress_m"].tolist() == pytest.approx([600.0 / (1 + math.exp(6.0))], rel=1e-12)
+    assert skims["stress_m"].tolist() == pytest.approx([600.0], rel=1e-12)
 
 
 def test_the_route_set_is_made_at_the_classs_own_cost():
@@ -458,16 +457,15 @@ def test_the_system_optimum_asked_for_a_logit_loading_without_congestion_is_pass
 
 
 def test_a_link_column_called_cost_does_not_replace_a_pairs_cost_in_the_skims():
-    # A class paying 0.1 per unit of a link column named `cost` (0 on link one, 30 on link two): the pair's cost is
-    # still the logsum, and the attribute's expected value is in `link_cost`.
+    # A class paying 0.1 per unit of a link column named `cost` (20 on link one, 0 on link two): link one costs
+    # 10 + 2 = 12 and link two 13, so the pair's cost is 12, and the column's 20 along that path is in `link_cost`.
     case = two_routes()
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.cost": 0.1}}})
-    network = case.network.with_column("cost", [0.0, 30.0])
+    network = case.network.with_column("cost", [20.0, 0.0])
     table = pd.DataFrame([("O", "D", "c", "car", 2000.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
     skims = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", route_set="fixed", congestion=False, nest_scale=1.0).skims
-    # Costs 10 and 13 + 3 = 16: P(two) = 1 / (1 + exp(6)); logsum = 10 - ln(1 + exp(-6)).
-    assert skims["cost"].tolist() == pytest.approx([10 - math.log(1 + math.exp(-6.0))], rel=1e-12)
-    assert skims["link_cost"].tolist() == pytest.approx([30.0 / (1 + math.exp(6.0))], rel=1e-12)
+    assert skims["cost"].tolist() == pytest.approx([12.0], rel=1e-12)
+    assert skims["link_cost"].tolist() == pytest.approx([20.0], rel=1e-12)
 
 
 def test_routes_of_a_pair_without_a_route_is_an_empty_table():
@@ -515,7 +513,7 @@ def test_the_record_of_a_logit_loading_holds_the_settings_of_the_logit():
     settings = run(three_routes(), "bike", threads=1).record["settings"]
     assert settings == {
         "routes": "logit", "congestion": False, "nest_scale": 0.5, "max_routes": 6, "link_penalty": 0.2, "path_size_penalty": 0.0,
-        "threads": 1,
+        "skim_pairs": "demand", "threads": 1,
     }  # fmt: skip
 
 
@@ -524,7 +522,7 @@ def test_the_record_of_a_stochastic_equilibrium_holds_its_settings():
     assert settings == {
         "routes": "logit", "congestion": True, "nest_scale": 1.0, "max_routes": 6, "link_penalty": 0.2, "path_size_penalty": 0.0,
         "bpr_alpha": 0.15, "bpr_beta": 4.0, "max_iterations": 3, "gap": 0.0, "max_seconds": 3600.0, "step_exponent": 0.75,
-        "threads": 1,
+        "skim_pairs": "demand", "threads": 1,
     }  # fmt: skip
 
 

@@ -129,6 +129,15 @@ class RouteSet:
         summed = np.bincount(self.route, weights=share, minlength=self.n_routes)
         return np.where(self.length_m > 0, summed / np.where(self.length_m > 0, self.length_m, 1.0), 1.0)
 
+    def cheapest(self, route_cost):
+        """Each pair's cheapest route at the costs `route_cost` (its place among the routes; of equal cost the one
+        that comes first), or -1 for a pair without a route: the route a skim's cost and sums are along."""
+        out = np.full(self.n_pairs, -1)
+        order = np.lexsort((np.arange(self.n_routes), np.asarray(route_cost, dtype=float), self.pair))
+        first = np.r_[True, self.pair[order][1:] != self.pair[order][:-1]] if len(order) else np.zeros(0, dtype=bool)
+        out[self.pair[order][first]] = order[first]
+        return out
+
     def probabilities(self, route_cost, nest_scale, path_size_coefficient):
         """Each route's probability within its pair, P_r proportional to exp(-c_r / nest_scale - b * ln PS_r) (the
         manual's mu is 1 / nest_scale), and each pair's logsum, -nest_scale * ln of the sum of those exponentials: the
@@ -147,8 +156,14 @@ class RouteSet:
 
 
 def route_set(network, graph, arc_cost, origins, destinations, k, threads=0, store=None, penalty=(0.0, 0.0)):
+    """The routes of `searched_routes` as a `RouteSet`."""
+    lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
+    return RouteSet(len(graph.link_rows), searched_routes(network, graph, arc_cost, origins, destinations, k, threads, store, penalty), lengths)
+
+
+def searched_routes(network, graph, arc_cost, origins, destinations, k, threads=0, store=None, penalty=(0.0, 0.0)):
     """The `k` cheapest loopless routes of each pair of nodes at the link costs `arc_cost` (one per link of the
-    mode), as a `RouteSet`. The routes found are kept with the network, by mode, `k`, penalty and cost: a loop
+    mode), per pair a list of routes, each the array of its links' places in `graph.link_rows`. The routes found are kept with the network, by mode, `k`, penalty and cost: a loop
     does not make them again, classes with the same costs share them, and a changed network (a new network) has
     its own. `store` is a dict to keep them in instead, for costs that are not met again (those of one iteration).
 
@@ -190,7 +205,7 @@ def route_set(network, graph, arc_cost, origins, destinations, k, threads=0, sto
         ends = np.cumsum(per_pair)
         for pair, start, end in zip(missing, ends - per_pair, ends):
             kept[pair] = routes[start:end]
-    return RouteSet(len(graph.link_rows), [kept[pair] for pair in pairs], lengths)
+    return [kept[pair] for pair in pairs]
 
 
 def class_pairs(rows, class_id):
@@ -240,35 +255,6 @@ def routes_table(network, classes, graph, found, times):
                 }
             )
         )
-    return pd.concat(parts, ignore_index=True)
-
-
-def skims_table(network, classes, graph, found, times):
-    """The result's `skims` table under logit routes: per pair with demand and class, the `cost` of the route set
-    as travellers perceive it (the logsum, without the ASC), and the expected values over its routes,
-    each route weighted by its probability, of `time_min`, `length_m` and the class's other cost attributes. A
-    pair without a route has an infinite cost and missing expectations."""
-    links = network._links.iloc[graph.link_rows]
-    parts = []
-    for class_id, one in found.items():
-        routes, pairs = one["set"], one["pairs"]
-        table = pd.DataFrame(
-            {
-                "origin": pairs["origin"].to_numpy(),
-                "destination": pairs["destination"].to_numpy(),
-                "class_id": class_id,
-                "mode": graph.mode,
-                "cost": one["logsum"],
-                "time_min": routes.expected(one["probability"], routes.sum(times)),
-                "length_m": routes.expected(one["probability"], routes.length_m),
-            }
-        )
-        for column in costs.attribute_columns(network, classes, class_id, graph.mode):
-            if column not in links.columns:  # only a class without a trip can name a column the links lack
-                continue
-            of_routes = routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0))
-            table[costs.skim_column(column, table.columns)] = routes.expected(one["probability"], of_routes)
-        parts.append(table)
     return pd.concat(parts, ignore_index=True)
 
 

@@ -1,5 +1,6 @@
-"""Zone-to-zone costs: for each pair of zones the least cost of a class by a mode, and the time, the length and
-the other attributes summed along that cheapest route. Also the shortest route of one pair.
+"""Zone-to-zone costs (skims): for each pair of zones, class and mode, the cost of the least-cost path and the
+time, the length and the other attributes summed along it, and the logsum over the pair's routes. Also the shortest
+route of one pair.
 """
 
 import numpy as np
@@ -8,6 +9,7 @@ import pandas as pd
 from openmobinet import costs, tables
 from openmobinet.classes import Classes
 from openmobinet.graph import mode_graph
+from openmobinet.loads import logsums, route_sets, used_routes
 
 
 def mode_times(network, mode, given=None):
@@ -23,59 +25,126 @@ def mode_times(network, mode, given=None):
     return np.where(np.isnan(named) | np.isnan(time), time, named)
 
 
-def zone_costs(network, classes, class_id, mode, time_min, origins, destinations, threads=0):
-    """For one class: the least cost from each zone of `origins` to each zone of `destinations` as a matrix (the
-    sum over the route's links, without the ASC), and a dict of matrices of what is summed along those
-    routes: `time_min`, `length_m`, then one per link column that enters the class's cost (its `<mode>.<column>`
-    coefficients; `toll_eur`). Zones are zone ids with a node."""
-    graph = mode_graph(network, mode)
-    links = network._links
-    attributes = costs.attribute_columns(network, classes, class_id, mode)
-    base = ("origin", "destination", "class_id", "mode", "cost", "time_min", "length_m")
-    names = ["time_min", "length_m", *(costs.skim_column(name, base) for name in attributes)]
-    extras = [np.nan_to_num(time_min, nan=0.0), np.nan_to_num(links["length_m"].to_numpy(dtype=float), nan=0.0)]
-    extras += [np.nan_to_num(links[name].to_numpy(dtype=float), nan=0.0) for name in attributes]
-    cost = costs.class_cost(network, classes, class_id, mode, time_min)
-    matrix, sums = graph.costs(
-        cost, [graph.zone_node[zone] for zone in origins], [graph.zone_node[zone] for zone in destinations], extras, threads
-    )
-    return matrix, dict(zip(names, sums))
+def final_times(network, mode, result):
+    """The link times at which the assignment `result` of `mode` ended, in the links table's order (`mode_times`)."""
+    return mode_times(network, mode, result.links[result.links["mode"] == mode].set_index("link_id")["time_min"])
 
 
-def pairs_table(class_id, mode, origins, destinations, matrix, sums, rows, columns):
-    """The skims table of the pairs (`origins[rows[i]]`, `destinations[columns[i]]`) read from the matrices."""
-    table = pd.DataFrame(
-        {
-            "origin": np.asarray(origins, dtype=object)[rows],
-            "destination": np.asarray(destinations, dtype=object)[columns],
-            "class_id": class_id,
-            "mode": mode,
-            "cost": matrix[rows, columns],
-        }
-    )
-    for name, one in sums.items():
-        table[name] = one[rows, columns]
+def every_pair(zones):
+    """Every pair of the zones `zones`, each zone to itself among them, origin by origin: `origin`, `destination`."""
+    zones = np.asarray(list(zones), dtype=object)
+    return pd.DataFrame({"origin": np.repeat(zones, len(zones)), "destination": np.tile(zones, len(zones))})
+
+
+def inside_zones(table, share):
+    """One class's skims of one mode with the rows of a zone to itself filled: each value (`cost` and every column
+    after it) is `share` times that of the zone nearest by `cost` (the least finite cost from it to another zone of
+    the table), and its `logsum` is its `cost` (one notional route). A zone that reaches no other zone has an
+    infinite cost and missing values."""
+    inside = (table["origin"] == table["destination"]).to_numpy()
+    if not inside.any():
+        return table
+    values = list(table.columns[table.columns.get_loc("cost") :])
+    reached = table[~inside & np.isfinite(table["cost"].to_numpy(dtype=float))]
+    nearest = reached.loc[reached.groupby("origin", sort=False)["cost"].idxmin()].set_index("origin")[values]
+    filled = share * nearest.reindex(table["origin"][inside]).to_numpy(dtype=float)
+    filled[:, 0] = np.where(np.isnan(filled[:, 0]), np.inf, filled[:, 0])
+    table.loc[inside, values] = filled
+    table.loc[inside, "logsum"] = table.loc[inside, "cost"]
     return table
 
 
-def skim(network, classes=None, mode="car", link_times=None, threads=0):
-    """The zone-to-zone table of `mode`: one row per origin zone, destination zone and class, with the least
-    `cost` (the sum over the route's links of coefficient times attribute; the ASC is no cost), and
-    `time_min`, `length_m` and the class's other cost attributes summed along that cheapest route.
-
-    `link_times` (a Series of minutes by `link_id`) replaces the free-flow times, for congested costs. A pair
-    without a route has an infinite cost and missing sums; a zone to itself has no link, so it costs 0. Zones without a node are left out. `threads`: 0 for one per core.
-    """
-    classes = Classes() if classes is None else classes
+def road_skims(network, classes, mode, time_min, pairs_by_class, run, loads=None):
+    """The skims of the road mode `mode` at the link times `time_min` for the pairs of each class (`pairs_by_class`:
+    a table of `origin` and `destination` per class id), all from each pair's route set (`loads.route_sets`: the
+    routes the assignment `loads` used where it has them, else those of the fixed search at those times): `cost`,
+    the cost of the pair's cheapest route (`RouteSet.cheapest`: the least-cost path found so far), `logsum` over its
+    routes (`loads.logsums`, as the choice of mode takes it), and `time_min`, `length_m` and the class's other cost
+    attributes summed along the cheapest route. A zone to itself: `inside_zones` at `intrazonal_share`."""
     graph = mode_graph(network, mode)
-    time_min = mode_times(network, mode, link_times)
-    zones = list(graph.zone_node)
-    rows, columns = (index.ravel() for index in np.indices((len(zones), len(zones))))
-    parts = []
-    for class_id in classes.ids:
-        matrix, sums = zone_costs(network, classes, class_id, mode, time_min, zones, zones, threads)
-        parts.append(pairs_table(class_id, mode, zones, zones, matrix, sums, rows, columns))
+    links = network._links.iloc[graph.link_rows]
+    minutes = np.nan_to_num(np.asarray(time_min, dtype=float)[graph.link_rows], nan=0.0)
+    every = pd.concat(list(pairs_by_class.values()), ignore_index=True).drop_duplicates() if pairs_by_class else pd.DataFrame(columns=["origin", "destination"])
+    used, store, parts = used_routes(loads, mode, every["origin"], every["destination"], run), {}, []
+    for class_id, pairs in pairs_by_class.items():
+        if len(pairs) == 0:
+            continue
+        origins, destinations = pairs["origin"].to_numpy(dtype=object), pairs["destination"].to_numpy(dtype=object)
+        routes, route_cost = route_sets(network, classes, class_id, mode, time_min, origins, destinations, run, used, store)
+        cheapest = routes.cheapest(route_cost)
+        reached = cheapest >= 0
+
+        def along(per_route, reached=reached, cheapest=cheapest):
+            out = np.full(len(reached), np.nan)
+            out[reached] = np.asarray(per_route, dtype=float)[cheapest[reached]]
+            return out
+
+        table = pd.DataFrame({"origin": origins, "destination": destinations, "class_id": class_id, "mode": mode})
+        table["cost"] = np.where(reached, along(route_cost), np.inf)
+        table["logsum"] = logsums(classes, class_id, mode, routes, route_cost, run)
+        table["time_min"], table["length_m"] = along(routes.sum(minutes)), along(routes.length_m)
+        taken = tuple(table.columns)
+        for column in costs.attribute_columns(network, classes, class_id, mode):
+            table[costs.skim_column(column, taken)] = along(routes.sum(np.nan_to_num(links[column].to_numpy(dtype=float), nan=0.0)))
+        parts.append(inside_zones(table, run["intrazonal_share"]))
+    if not parts:
+        return pd.DataFrame(columns=["origin", "destination", "class_id", "mode", "cost", "logsum", "time_min", "length_m"])
     return pd.concat(parts, ignore_index=True)
+
+
+#: What the warning `classes_without_cost` says.
+WITHOUT_COST = "class(es) without trips whose cost cannot be made (a coefficient or its barred links name a column the links lack): left out of the skims of every pair"
+
+
+def costed_classes(network, classes, mode, with_trips, counts):
+    """The classes whose cost of `mode` can be made, in order. A class without trips (not in `with_trips`) whose cost
+    names a column the links lack is left out, warned of and counted in `counts`; one with trips is refused."""
+    kept, unmade = [], []
+    for class_id in classes.ids:
+        try:
+            costs.fixed_cost(network, classes, class_id, mode)
+        except ValueError:  # its cost names a column the links lack (`assign.link_costs`)
+            if class_id in with_trips:
+                raise
+            unmade.append(f"{class_id} by {mode}")
+            continue
+        kept.append(class_id)
+    tables.warn(counts, "classes_without_cost", unmade, WITHOUT_COST)
+    return kept
+
+
+def of_assignment(network, classes, mode, time_min, rows, run, loads, counts=None):
+    """The `skims` of an assignment of the road mode `mode` that ended at the times `time_min` (`road_skims`): the
+    pairs with demand of each class (`rows`), or with `skim_pairs = "all"` every pair of zones for every class whose
+    cost can be made (`costed_classes`, its warnings counted in `counts`)."""
+    if run["skim_pairs"] == "all":
+        pairs = every_pair(mode_graph(network, mode).zone_node)
+        by_class = {class_id: pairs for class_id in costed_classes(network, classes, mode, set(rows["class_id"]), {} if counts is None else counts)}
+    else:
+        by_class = {class_id: rows[rows["class_id"] == class_id][["origin", "destination"]].drop_duplicates() for class_id in classes.ids}
+    return road_skims(network, classes, mode, time_min, by_class, run, loads)
+
+
+def skim(network, classes=None, mode="car", link_times=None, threads=0, **settings):
+    """The skims of `mode` for every pair of zones (a zone to itself among them) and class (`road_skims`): `cost`,
+    the cost of the pair's least-cost path (the cheapest route of its set; the ASC is no cost), `logsum` over the
+    pair's routes, and `time_min`, `length_m` and the class's other cost attributes summed along that path.
+
+    The times are the free-flow times, or `link_times` (a Series of minutes by `link_id`, such as a run's congested
+    car times) where given. A pair's routes are those of the search of `route_set = "fixed"` at those times: its
+    `max_routes` routes, which differ by `link_penalty` and `path_size_penalty`, at `nest_scale` and the class's
+    `<mode>_ln_path_size` (walking: its shortest path alone). A zone to itself: each value is `intrazonal_share`
+    times that of the zone nearest by cost. A pair without a route has an infinite cost and missing sums. Zones
+    without a node are left out, and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per
+    core. The settings are those of `omn.assign`, at its defaults.
+    """
+    from openmobinet.assign import settings_of  # here: the assignment imports this module
+
+    classes = Classes() if classes is None else classes
+    run = settings_of(mode, {**settings, "threads": threads})
+    pairs = every_pair(mode_graph(network, mode).zone_node)
+    by_class = {class_id: pairs for class_id in costed_classes(network, classes, mode, set(), {})}
+    return road_skims(network, classes, mode, mode_times(network, mode, link_times), by_class, run)
 
 
 def shortest_route(network, origin, destination, mode="car", classes=None, class_id=None, link_times=None):
