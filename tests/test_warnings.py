@@ -127,6 +127,15 @@ def test_intrazonal_trips():
     assert len(made.table) == 4
 
 
+def test_a_scaled_demand_shows_no_warning_again_and_keeps_the_count():
+    # Rows from A to A (3 trips per hour) and from A to B (1): reading them warns of 1 row inside one zone. The demand
+    # scaled by 2 has the same rows: nothing is shown again, and the count stays 1.
+    table = demand([("A", "A", "everyone", "car", 3.0), ("A", "B", "everyone", "car", 1.0)])
+    original, _ = read(lambda: omn.Demand.from_table(table, network()))
+    made, record = read(lambda: original.scale(2.0))
+    assert [str(one.message) for one in record] == [] and made.warnings == {"intrazonal_trips": 1}
+
+
 def test_zones_without_node():
     # Zone C names no node, zone D names a node z that is not in the nodes table: 2 cases.
     table = pd.concat([zones(), pd.DataFrame({"zone_id": ["C", "D"], "node_id": [None, "z"]})])
