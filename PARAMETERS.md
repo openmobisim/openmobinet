@@ -13,7 +13,7 @@ Every parameter of openmobinet, with its unit, its default value, where that val
 | objective | none | `user` | the user equilibrium, or `system`: the system optimum | tests/test_equilibrium.py |
 | bpr_alpha | none | 0.15 | [Bureau of Public Roads (1964)](#bpr-1964); a link's own `bpr_alpha` wins | tests/test_equilibrium.py |
 | bpr_beta | none | 4 | [Bureau of Public Roads (1964)](#bpr-1964); a link's own `bpr_beta` wins | tests/test_equilibrium.py |
-| max_iterations | iterations | 500 | the most iterations of an equilibrium | tests/test_equilibrium.py |
+| max_iterations | iterations | 2 000 | the most iterations of an equilibrium | tests/test_equilibrium.py |
 | max_seconds | s | 3 600 | the most seconds of an equilibrium. Its loop stops at the first of three: the gap reached, `max_iterations`, `max_seconds`; the record says which (`stopped_by`). A run stopped by its time depends on the machine | tests/test_equilibrium.py |
 | gap | none | 0.0001 | the relative gap at which an equilibrium stops; under logit routes the residual of the route flows | tests/test_equilibrium.py |
 | nest_scale | cost | 0.5 | the inverse of the route logit's scale mu (often written theta): mu = 1 / `nest_scale`, so 0.5 gives mu = 2 per cost unit; openmobisim's value. A smaller value makes the choice follow the costs more closely | tests/test_logit.py, tests/test_transit_routes.py |

@@ -34,7 +34,7 @@ DEFAULTS = {
     "objective": "user",
     "bpr_alpha": 0.15,
     "bpr_beta": 4.0,
-    "max_iterations": 500,
+    "max_iterations": 2000,
     "gap": 1e-4,
     "max_seconds": 3600.0,
     "nest_scale": 0.5,

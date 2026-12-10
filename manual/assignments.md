@@ -113,7 +113,7 @@ When the classes with car trips count as different numbers of cars, successive a
 asks (the record says which method ran); [Classes that count as different numbers of
 cars](#classes-that-count-as-different-numbers-of-cars) explains why, and what is unique then.
 
-**Settings.** `routes="shortest"` (with congestion), `method`, `gap` (0.0001), `max_iterations` (500),
+**Settings.** `routes="shortest"` (with congestion), `method`, `gap` (0.0001), `max_iterations` (2 000),
 `max_seconds` (3 600 s), `bpr_alpha`, `bpr_beta`. The record of the result says what stopped the loop
 (`stopped_by`: `gap`, `max_iterations` or `max_seconds`); a run stopped above its gap is counted under the warning
 `gap_not_reached`.
@@ -283,8 +283,8 @@ each the median of three runs after a first one.
 |---|---|---|---|---|---|---|
 | All-or-nothing (at free-flow times) | 1 | | | 0.01 | 7.40 | 2 956 |
 | Stochastic assignment (logit, at free-flow times) | 1 | | | 0.06 | 9.16 | 3 657 |
-| DUE, `msa` | 500 | 0.0014 | `max_iterations` | 0.18 | 14.94 | 5 965 |
-| DUE, `frank_wolfe` | 500 | 0.00032 | `max_iterations` | 0.32 | 14.92 | 5 957 |
+| DUE, `msa` | 2 000 | 0.00035 | `max_iterations` | 0.67 | 14.92 | 5 957 |
+| DUE, `frank_wolfe` | 1 308 | 0.000097 | `gap` | 0.86 | 14.91 | 5 956 |
 | DUE, `biconjugate_frank_wolfe` | 229 | 0.000099 | `gap` | 0.17 | 14.91 | 5 955 |
 | System optimum, `biconjugate_frank_wolfe` | 500 | 0.000093 | `gap` | 0.36 | 14.85 | 5 932 |
 | SUE route-based, `msa` | 145 | 0.000098 | `gap` | 0.23 | 17.75 | 7 088 |
@@ -373,4 +373,6 @@ What the tables show:
   its steps fall. `search_routes=2` makes the large steps smaller, but on DOTNET it moves more than the default at
   small increases.
 - **Speed.** The biconjugate method needs the fewest iterations for every equilibrium; on Delft the DUE by
-  successive averages takes 8.5 times as long as by the biconjugate method.
+  successive averages takes 8.5 times as long as by the biconjugate method. On DOTNET Frank and Wolfe's method needs
+  1 308 iterations for the DUE where the biconjugate method needs 229, and successive averages stop at
+  `max_iterations` (2 000) with a gap of 0.00035, above the default `gap` of 0.0001.

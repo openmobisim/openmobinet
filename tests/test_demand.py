@@ -77,6 +77,13 @@ def test_scale_multiplies_every_row_and_leaves_the_original():
     assert before.table["trips_per_h"].sum() == 24.0
 
 
+@pytest.mark.parametrize("factor", [-1.0, np.nan, np.inf], ids=["negative", "missing", "infinite"])
+def test_a_factor_that_is_not_a_number_zero_or_more_drops_every_row_with_a_warning(factor):
+    with pytest.warns(UserWarning, match="invalid_trips"):
+        scaled = demand().scale(factor)
+    assert len(scaled.table) == 0
+
+
 def test_replace_reads_another_table_on_the_same_network():
     after = demand().replace(table().iloc[:1])
     assert after.table["trips_per_h"].tolist() == [10.0] and after.network is not None
