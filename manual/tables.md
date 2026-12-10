@@ -90,7 +90,7 @@ Classes are not a table of the network but a dict (or the `[classes]` table of a
 
 | Key | Unit | Default | Meaning |
 |---|---|---|---|
-| `coefficients` | cost per unit of each attribute | time-only | The coefficient of each attribute of the class's cost: the named coefficients (`car_drive_min`, `money_eur`, `is_car` and the others) and `<mode>.<link column>` for any numeric link column. A coefficient not given is 0; a class that gives none is time-only (1 on every time, so that its cost is minutes). |
+| `coefficients` | cost per unit of each attribute | time-only | The coefficient of each attribute of the class's cost: the named coefficients (`car_drive_min`, `money_eur` and the others) and `<mode>.<link column>` for any numeric link column, and the ASCs `is_<mode>`, which are part of no cost. A coefficient not given is 0; a class that gives none is time-only (1 on every time, so that its cost is minutes). |
 | `car_equivalent` | cars | 1 | How many cars one vehicle of the class counts as on the links' capacity. |
 | `barred` | text | none | The name of a true/false link column: the links the class may not use. |
 

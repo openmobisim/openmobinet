@@ -75,15 +75,16 @@ figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
 - **The choice of mode** (`omn.run`): a nested logit in which each mode is priced by the logsum of its routes' costs,
   to which the choice adds the mode's alternative-specific constant; the mode shares and the car equilibrium are found together by successive averages.
 - **Costs** per class of travellers (`omn.Classes`): the sum of coefficient times attribute, with times in minutes
-  and money in euros. Skims (`omn.skim`) give the least cost, the time and the length between every two zones.
+  and money in euros. Skims (`omn.skim`) give the cost, the logsum, the time and the length between every two zones.
   Converters (`omn.convert`) read the TNTP files of the Transportation Networks for Research and GMNS Plus folders.
 
 A run returns a `Result` whose tables are pandas data frames: `links` (per link and mode: the flow, the time and
 the volume over capacity), `link_classes` (the flow and cost per link and class), `skims` (per pair of zones, class
-and mode: the cost and the time, and the length by road, or the minutes in vehicles, waited and walked and the
-transfers by transit), `routes` (the routes of a logit, each with its probability and flow), `lines` (per transit
-line and stop: the boardings, the alightings and the riders per hour to the next stop), `modes` (per demand row and
-mode: the cost, the share and the trips per hour) and `iterations` (the gap at each iteration). Its `record` holds
+and mode: the cost of the cheapest route and the logsum over the routes, the time, and the length by road, or by
+transit the parts of a journey and the optimal strategy's expected cost and parts), `routes` (the routes of a logit,
+each with its probability and flow), `lines` (per transit line and stop: the boardings, the alightings and the riders
+per hour to the next stop), `modes` (per demand row and mode: the logsum, the ASC, the share and the trips per
+hour) and `iterations` (the gap at each iteration). Its `record` holds
 the settings used, every warning with its count and what the run found; `summary()` shows the main numbers, and
 `save(folder)` writes the tables as Parquet files and the record as a TOML file.
 

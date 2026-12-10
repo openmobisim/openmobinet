@@ -27,8 +27,8 @@ number of threads). There are two kinds:
 | SUE, route-based, all three methods | Sioux Falls | The three methods' link flows agree more closely at a residual of $10^{-7}$ than at $10^{-3}$, within $10^{-6}$ of the largest flow | as stated |
 | Routes of the DUE (`biconjugate_frank_wolfe`) and of the link-based SUE | Sioux Falls, DOTNET and Delft | Every pair and class whose car trips all take one route takes a shortest route, by networkx's Dijkstra, at the link times its route was chosen at: for the DUE those of the iteration before the last (whose load was the last to get a weight), for the link-based SUE the final times (its last search); each run stopped by its gap | relative $10^{-12}$ |
 | Optimal strategies (the compiled search) | The example network of [Spiess and Florian (1989)](#spiess-florian-1989), four lines | The expected time from O to D, 27.75 minutes, from Y to D, 11.5 minutes, and from line 2 at X, 17.5 minutes; the volume on each of the six line segments per traveller (0.5, 0.5, 0.5, 0, 1/12, 5/12), the paper's | times relative $10^{-12}$, volumes absolute $10^{-12}$ |
-| Optimal strategies (`omn.assign_transit`) | The same network, as tables | The skim's cost, 27.75 minutes, and the lines' flows | relative $10^{-12}$ |
-| Parts of a transit journey | The same network | 23.5 minutes in vehicles, 4.25 minutes waited, 0 walked, 0.5 transfers, 27.75 in all: the paper's time, split into parts by hand from the paper's strategy | relative $10^{-12}$ |
+| Optimal strategies (`omn.assign_transit`) | The same network, as tables | The skims' `strategy_cost`, 27.75 minutes, and the lines' flows | relative $10^{-12}$ |
+| Parts of a transit journey | The same network | The strategy's expected parts: 0 minutes walked to the first stop, 3 waited for the first line, 23.5 in vehicles, 0 walked between rides, 1.25 waited for later lines, 0.5 transfers, 0 walked from the last stop, no fare, 27.75 minutes in all: the paper's time, split into parts by hand from the paper's strategy | relative $10^{-12}$ |
 
 ## Tests, by method
 

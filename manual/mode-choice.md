@@ -57,8 +57,9 @@ choice of mode, the `modes` and `skims` tables and every assignment, and counted
 (`trips_inside_one_zone_per_h`). With `skim_pairs="demand_and_inside"` (or `"all"`) their mode is chosen: each mode's
 logsum of a zone to itself is as its skim gives it, `intrazonal_share` (0.5) times the cost of the zone nearest by
 the mode's cost (see [Skims](skims)); the car's follows the times of each mode iteration. Their trips then count in
-the shares, the `modes` table and the record's trips of the run, and their zone to itself has its row in the skims,
-but no mode assigns them: they load no link, and each mode's trips assigned leave them out.
+the shares and the `modes` table, and their zone to itself has its row in the skims, but no mode assigns them: they
+load no link. In the record, the run's `trips_per_h` then includes `trips_inside_one_zone_per_h`, each mode's
+`share` counts them, and each mode's `trips_assigned_per_h` leaves them out.
 
 ## The mode loop
 

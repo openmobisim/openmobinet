@@ -131,11 +131,12 @@ print(opened)
 Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes (24357 rows), skims (18680 rows), modes (18680 rows), lines (102 rows))
 ```
 
-A result keeps three things in memory only, so that a result opened from a folder has none of them: the `network`
+A result keeps four things in memory only, so that a result opened from a folder has none of them: the `network`
 and the `transit` lines it ran on (the map of an opened result needs them: `opened.map("map.html", network,
-transit)`), and its `loads`: per road mode the routes its assignment used, from which they are found again (the
+transit)`); its `loads`: per road mode the routes its assignment used, from which they are found again (the
 loadings of an assignment to shortest routes, the route sets of a logit), and after `omn.run` with transit lines
-the transit routes of the choice of mode.
+the transit routes of the choice of mode; and, of `omn.assign` and `omn.assign_transit`, the demand rows it
+assigned, from which its map takes its pairs of zones.
 
 ## The routes behind an assignment to shortest routes
 
