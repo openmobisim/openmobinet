@@ -588,4 +588,5 @@ def assign_transit(network, transit, demand, classes=None, **settings):
     skims = lambda: transit_skims(network, transit, classes, skim_pairs(network, classes, "transit", rows, run["skim_pairs"], record["warnings"]), run, known, result._logsums)  # noqa: E731
     result = Result(record, lines=lines, skims=skims, iterations=iterations, routes=routes)
     result.network, result.transit = network, transit
+    result._assigned = rows.loc[routed, ["origin", "destination", "class_id", "modes", "trips_per_h"]].assign(mode="transit").reset_index(drop=True)
     return result

@@ -377,6 +377,38 @@ def test_a_result_opened_from_a_folder_says_its_car_routes_are_not_kept(tmp_path
     assert "not kept" in meta["route_notes"]["car"]
 
 
+# The map of an assignment (`omn.assign`, `omn.assign_transit`), which has no `modes` table: its pairs and their
+# trips come from the demand rows it assigned. The car DUE of the ring above: 300 trips from S to T, 200 from T to S.
+def car_assignment(net):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.assign(net, demand(net), routes="shortest")
+
+
+def held_pairs(arrays):
+    """The pairs the page holds, in its order: (origin, destination, trips per hour)."""
+    zones = texts(arrays["zid"])
+    return [(zones[o], zones[d], float(n)) for o, d, n in zip(arrays["qo"], arrays["qd"], arrays["qn"])]
+
+
+def test_the_map_of_an_assignment_holds_its_pairs_the_busiest_first_with_their_trips(tmp_path):
+    _, arrays = read(car_assignment(network()).map(tmp_path / "due.html"))
+    assert held_pairs(arrays) == [("S", "T", 300.0), ("T", "S", 200.0)]
+
+
+def test_on_the_map_of_an_assignment_a_link_shows_the_pairs_whose_routes_use_it(tmp_path):
+    """Link n1-n2 leads to T's node: S to T takes it by n1, T to S leaves T by n2-n1 or n2-n3 and never takes it. The
+    pairs of a link are those of the journeys whose links (`pl`) hold it, as the page finds them."""
+    _, arrays = read(car_assignment(network()).map(tmp_path / "due.html"))
+    zones, links = texts(arrays["zid"]), texts(arrays["lid"])
+    using = set()
+    for p in range(len(arrays["qo"])):
+        for o in range(arrays["qs"][p], arrays["qs"][p + 1]):
+            if "n1-n2" in [links[i] for i in arrays["pl"][arrays["ol"][o] : arrays["ol"][o + 1]]]:
+                using.add((zones[arrays["qo"][p]], zones[arrays["qd"][p]]))
+    assert using == {("S", "T")}
+
+
 def line_case():
     """Four nodes 1 km apart on a line, a walk link each way between neighbours; zones A on node a and D on node d;
     a stop on each node; line L calls at them from a to d every 10 min, 2 min apart, line M back."""
@@ -412,6 +444,25 @@ def test_a_transit_routes_time_is_its_waits_and_rides_by_hand(tmp_path):
     _, arrays = read(result.map(tmp_path / "run.html"))
     busiest = max((j for j in journeys(arrays, "A", "D") if j[0] == 3), key=lambda j: j[1])
     assert busiest[2] == pytest.approx(11.0, rel=1e-12)
+
+
+def test_the_map_of_a_transit_assignment_holds_its_pairs_with_their_trips(tmp_path):
+    """The line case's demand: 100 trips from A to D, assigned by optimal strategies."""
+    net, transit, trips = line_case()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign_transit(net, transit, trips)
+    _, arrays = read(result.map(tmp_path / "strategies.html"))
+    assert held_pairs(arrays) == [("A", "D", 100.0)]
+
+
+def test_the_map_of_a_transit_assignment_by_optimal_strategies_says_why_it_draws_no_route(tmp_path):
+    net, transit, trips = line_case()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign_transit(net, transit, trips)
+    meta, _ = read(result.map(tmp_path / "strategies.html"))
+    assert "not one route" in meta["route_notes"]["transit"]
 
 
 def test_a_transit_route_of_a_saved_routes_table_is_drawn_along_its_lines_stops(tmp_path):

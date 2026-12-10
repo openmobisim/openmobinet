@@ -75,6 +75,10 @@ class Result:
         #: `omn.run`, the logsum its choice of mode found for each pair with trips of the mode of this assignment,
         #: which its skims read instead of computing it again (`run.logsums_with_trips`); empty otherwise.
         self._logsums = {}
+        #: The demand rows an assignment (`omn.assign`, `omn.assign_transit`) assigned, each wholly by its `mode`
+        #: (`origin`, `destination`, `class_id`, `modes`, `mode`, `trips_per_h`), kept in memory only: the map's
+        #: pairs of zones when the result has no `modes` table. None otherwise.
+        self._assigned = None
         for name in TABLES:
             setattr(self, name, tables.get(name))
 
@@ -149,9 +153,12 @@ class Result:
         assignment used (a DUE's found again from the result's `loads`, as `routes_between` finds them; a logit's
         route set), the pair's `max_routes` of lowest cost at the final times, each with its trips, the pair's card
         saying when the assignment used more; and transit's: under the logit its routes, under optimal strategies
-        the cheapest routes whose logsum is transit's in the choice of mode, each ride along its line's stops.
-        A result opened from a folder keeps no loads (a logit's routes are in its `routes` table): the page says
-        so. The footer shows the network's `credit` unless `source` is given.
+        the cheapest routes whose logsum is transit's in the choice of mode (`omn.assign_transit` by optimal
+        strategies draws none), each ride along its line's stops. The pairs and their trips are a run's (its `modes`
+        table) or an assignment's (the demand rows `omn.assign` or `omn.assign_transit` assigned, each mode's logsum
+        and time from its skims). A result opened from a folder keeps no loads (a logit's routes are in its `routes`
+        table): the page says so; that of an assignment holds no pairs. The footer shows the network's `credit`
+        unless `source` is given.
         """
         from openmobinet import map as page
 

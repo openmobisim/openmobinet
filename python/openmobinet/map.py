@@ -354,11 +354,25 @@ def _add_results(blob, network, result):
     return described
 
 
-def _pair_tables(result):
-    """From a run's `modes` table: the trips per hour of each pair of zones (all classes) and of its rows naming
-    one mode, and its trips, logsum and time per mode (the logsum without the ASC); the logsum and time each the
-    trip-weighted mean over classes (the time from the skims)."""
-    modes = result.modes
+def _mode_rows(result):
+    """Per demand row and mode, its trips per hour and its logsum (without the ASC): a run's `modes` table; for an
+    assignment (`omn.assign`, `omn.assign_transit`), which has none, the demand rows it assigned, each wholly by its
+    mode (`Result._assigned`), with the logsum of its skims. None for a result that holds neither (an assignment
+    opened from a folder)."""
+    modes = getattr(result, "modes", None) if result is not None else None
+    if modes is not None and len(modes):
+        return modes
+    assigned = getattr(result, "_assigned", None) if result is not None else None
+    if assigned is None or len(assigned) == 0:
+        return None
+    keys = ["origin", "destination", "class_id", "mode"]
+    return assigned.merge(result.skims[[*keys, "logsum"]], on=keys, how="left")
+
+
+def _pair_tables(result, modes):
+    """From the rows `modes` (`_mode_rows`): the trips per hour of each pair of zones (all classes) and of its rows
+    naming one mode, and its trips, logsum and time per mode (the logsum without the ASC); the logsum and time each
+    the trip-weighted mean over classes (the time from the skims)."""
     pairs = modes.groupby(["origin", "destination"], sort=False)["trips_per_h"].sum().rename("trips").to_frame()
     alone = modes[~modes["modes"].astype(str).str.contains(";")].drop_duplicates(["origin", "destination", "class_id", "modes"])
     pairs["alone"] = alone.groupby(["origin", "destination"])["trips_per_h"].sum().reindex(pairs.index).fillna(0.0)
@@ -481,6 +495,7 @@ NOTES = {
     "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
     "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips. Rides along their lines; walks dotted.",
     "not kept": "{Mode}: its routes are not kept (a result opened from a folder keeps none): not drawn.",
+    "no routes": "Transit (optimal strategies): a strategy is a rule at each stop, not one route, so none is drawn; the lines' flows are the strategies'.",
     "no lines": "Transit: its routes are not drawn without the transit lines.",
 }
 
@@ -518,29 +533,32 @@ def _journeys(result, transit, network, held, modes):
             found["time_min"] = found["time_min"] if "time_min" in found.columns else np.nan  # missing in older results
             out.update(_transit_journeys(found, calls))
             notes[mode] = NOTES["transit logit"]
+        elif mode == "transit" and getattr(result, "network", None) is not None:  # an assignment by optimal strategies
+            notes[mode] = NOTES["no routes"]
         else:
             notes[mode] = NOTES["not kept"].format(Mode=word)
     return out, notes, used
 
 
 def _add_pairs(blob, network, transit, result, most):
-    """The `most` busiest pairs of zones of a run (most trips first, then by origin and destination), each with
-    its journeys by mode (the mode with the most trips first), each mode's most trips first: every mode's routes
-    (`_journeys`), or a mode without routes drawn (no links, no points); and the modes its demand rows name.
-    Returns the pairs held, the pairs in all, and what the page says of each mode's routes."""
+    """The `most` busiest pairs of zones of a result (`_mode_rows`; most trips first, then by origin and
+    destination), each with its journeys by mode (the mode with the most trips first), each mode's most trips first:
+    every mode's routes (`_journeys`), or a mode without routes drawn (no links, no points); and the modes its demand
+    rows name. Returns the pairs held, the pairs in all, and what the page says of each mode's routes."""
     names = ("qo", "qd", "qn", "qr", "qs", "qm", "qu", "om", "on", "ot", "oc", "ol", "pl", "os", "xs", "xr", "xl")
     kinds = dict(zip(names, ("u32", "u32", "f64", "f64", "u32", "u8", "u32", "u8", "f64", "f64", "f64", "u32", "u32", "u32", "u32", "u8", "u32")))
-    if result is None or getattr(result, "modes", None) is None or len(result.modes) == 0:
+    rows = _mode_rows(result)
+    if rows is None:
         for name in names:
             blob.add(name, kinds[name], [0] if name in ("qs", "ol", "os") else [])
         return 0, 0, {}
-    pairs, by_mode = _pair_tables(result)
+    pairs, by_mode = _pair_tables(result, rows)
     order = pairs.reset_index().sort_values(["trips", "origin", "destination"], ascending=[False, True, True], kind="stable")
     held = order.head(int(most))
     zone_row = pd.Series(np.arange(len(network._zones)), index=network._zones["zone_id"].to_numpy())
-    modes = [mode for mode in MODES if mode in set(result.modes["mode"])]
+    modes = [mode for mode in MODES if mode in set(rows["mode"])]
     drawn_of, notes, used = _journeys(result, transit, network, list(zip(held["origin"], held["destination"])), modes)
-    rows_named = result.modes.drop_duplicates(["origin", "destination", "class_id", "modes"])
+    rows_named = rows.drop_duplicates(["origin", "destination", "class_id", "modes"])
     bits = rows_named["modes"].map(lambda text: sum(1 << MODES.index(m) for m in set(tables.mode_list(text)) if m in MODES))
     named = bits.groupby([rows_named["origin"], rows_named["destination"]]).agg(np.bitwise_or.reduce).to_dict()
     arrays = {name: [] for name in names}
