@@ -424,6 +424,19 @@ def test_no_link_carries_a_trip_inside_one_zone():
     assert result.links["flow"].sum() == pytest.approx(50.0, rel=1e-12)
 
 
+# Under congestion a trip inside zone A takes the car's cost to its nearest zone at the final times. Car against bike
+# from A to B as above (one car link of 10 min and 1 000 veh/h), and 100 trips inside A: they load no link, so the
+# A to B fixed point is unchanged, the car link then takes t(2 000 s) min (11.618), and the car's logsum of A to
+# itself is 0.5 x 0.1 x t(2 000 s) = 0.58090, not the 0.5 of free flow. (Successive averages near it as one over the
+# mode iterations: the run is within 7.2e-5 of it after 100, 2.9e-5 after 200 and 8.6e-6 after 500, relatively.)
+def test_under_congestion_a_trip_inside_one_zone_takes_the_cars_cost_at_the_final_times():
+    network = network_of([car("car", 10.0, 1000.0), bike("bike", 3000.0)])
+    rows = [("A", "B", "c", "car;bike", 2000.0), ("A", "A", "c", "car;bike", 100.0)]
+    modes = run(network, rows, skim_pairs="demand_and_inside", mode_iterations=200, mode_gap=0.0).modes
+    inside = modes[(modes["origin"] == "A") & (modes["destination"] == "A") & (modes["mode"] == "car")]
+    assert float(inside["logsum"].iloc[0]) == pytest.approx(0.5 * 0.1 * bpr(10.0, 2000.0 * fixed_point(), 1000.0), rel=1e-4)
+
+
 def test_by_default_the_shares_hold_only_the_trips_between_two_zones():
     assert run(three_zones(), INSIDE_AND_BETWEEN).modes["trips_per_h"].sum() == pytest.approx(50.0, rel=1e-12)
 

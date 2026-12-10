@@ -569,8 +569,8 @@ def mode_shares(result, by=None, ax=None, path=None):
 
 def _tree_rows(result, origin, destination, class_id):
     """The pair's trips per mode (trips, the trip-weighted logsum and time, the time from the skims; the ASC where it
-    is the same for every class, else `asc_differs`) and, per mode with routes, its routes (trips, probability within the mode, time; a
-    transit route is its rides), the classes added unless `class_id` names one."""
+    is the same for every class, else `asc_differs`) and, per mode with routes, its routes (trips, probability within
+    the mode, time; a transit route is its rides), the classes added unless `class_id` names one."""
     modes = result.modes
     mine = modes[(modes["origin"] == str(origin)) & (modes["destination"] == str(destination))]
     if class_id is not None:

@@ -442,7 +442,8 @@ def test_with_demand_and_inside_a_zone_to_itself_takes_its_nearest_zone_among_ev
 
 
 def test_with_demand_and_inside_transits_zone_to_itself_takes_half_of_its_nearest_zones_cost():
-    # The line of `one_line`, trips inside O and from O to D: O's nearest zone by transit is D at 15, so 0.5 x 15.
+    # The line of `one_line`, trips inside O and from O to D: O reaches D and E by transit at 15 each (the walk on from D
+    # to E is not priced), so O to itself takes 0.5 x 15.
     network = walk_network_of({"n1": 0, "n2": 9000, "n3": 18000}, [("n1", "n2", True), ("n2", "n3", True)], {"O": "n1", "D": "n2", "E": "n3"})
     transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
     classes = omn.Classes({"everyone": {"coefficients": {"transit_first_wait_min": 1.0, "transit_in_vehicle_min": 1.0}}})

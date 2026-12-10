@@ -374,7 +374,8 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         found = dict(results[mode].record["found"]["modes"][mode])
         for name in ("trips_inside_one_zone_per_h", "trips_without_route_per_h"):
             found.pop(name, None)
-        found["share"] = float(flows[:, m].sum() / flows.sum()) if flows.sum() > 0 else 0.0  # of the trips assigned
+        # Of the trips the choice of mode shares out: those inside one zone among them when their mode is chosen.
+        found["share"] = float(flows[:, m].sum() / flows.sum()) if flows.sum() > 0 else 0.0
         if mode == "car" and "stopped_by" in results[mode].record["found"]:
             found["gap"], found["stopped_by"] = results[mode].record["found"]["gap"], results[mode].record["found"]["stopped_by"]
         of_modes[mode] = found

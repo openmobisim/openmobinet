@@ -518,14 +518,14 @@ def assign_transit(network, transit, demand, classes=None, **settings):
 
     Returns a `Result` with the tables `lines` (per line and stop: `boardings`, `alightings` and the `flow` of
     riders per hour on to the next stop), `skims` (per pair with demand and class, also each zone to itself with
-    trips with `skim_pairs = "demand_and_inside"`, or every pair with `skim_pairs = "all"`, made when first read, whichever way transit is assigned: the `cost` of the pair's cheapest transit
-    route, the parts of a journey along it (`transit_routes.ROUTE_PARTS`) and its `time_min`, the minutes walked,
-    waited and ridden; the `logsum` over its `max_routes` cheapest transit routes; and the optimal strategy's
-    expected cost `strategy_cost`, its expected parts split as its cost is (`strategy_access_walk_min`,
-    `strategy_first_wait_min`, `strategy_in_vehicle_min`, `strategy_transfer_walk_min`, `strategy_transfer_wait_min`,
-    `strategy_transfers`, `strategy_egress_walk_min`, `strategy_fare_eur`) and its minutes ridden, waited and walked,
-    `strategy_time_min`; all without the ASC), `routes`
-    (under the logit: each route's rides, minutes ridden and in all, cost, path size, probability and flow),
+    trips with `skim_pairs = "demand_and_inside"`, or every pair with `skim_pairs = "all"`, made when first read,
+    whichever way transit is assigned: the `cost` of the pair's cheapest transit route, the parts of a journey along
+    it (`transit_routes.ROUTE_PARTS`) and its `time_min`, the minutes walked, waited and ridden; the `logsum` over its
+    `max_routes` cheapest transit routes; and the optimal strategy's expected cost `strategy_cost`, its expected parts
+    split as its cost is (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
+    `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`,
+    `strategy_fare_eur`) and its minutes ridden, waited and walked, `strategy_time_min`; all without the ASC),
+    `routes` (under the logit: each route's rides, minutes ridden and in all, cost, path size, probability and flow),
     `iterations` (one row) and the record. A pair that no journey with at least one ride joins has an infinite cost
     and no parts, is not assigned, and is counted (`trips_without_route`).
     """
