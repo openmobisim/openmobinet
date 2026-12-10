@@ -71,6 +71,10 @@ class Result:
         #: has neither): `map` draws on them when no other is given.
         self.network, self.transit = None, None
         self.loads = {}
+        #: Per class id, the logsum of each pair (origin, destination) found already, kept in memory only: inside
+        #: `omn.run`, the logsum its choice of mode found for each pair with trips of the mode of this assignment,
+        #: which its skims read instead of computing it again (`run.logsums_with_trips`); empty otherwise.
+        self._logsums = {}
         for name in TABLES:
             setattr(self, name, tables.get(name))
 

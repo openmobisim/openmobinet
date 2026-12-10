@@ -741,7 +741,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     result.network = network
     result.loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
     # The skims are made when read (`skim.of_assignment`), their warnings counted in the record then.
-    result.skims = lambda: skims_of_assignment(network, classes, mode, rows, run, result.loads[mode], result.record["warnings"])
+    result.skims = lambda: skims_of_assignment(network, classes, mode, rows, run, result.loads[mode], result.record["warnings"], result._logsums)
     result.record["seconds"] = time.perf_counter() - started
     return result
 

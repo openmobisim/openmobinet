@@ -119,6 +119,20 @@ class RouteSet:
         """The links of one route, in order."""
         return self.arcs[self.first_entry[route] : self.first_entry[route + 1]]
 
+    def of_pairs(self, which):
+        """The routes of the pairs `which` (a boolean per pair) as a set of their own, those pairs in their order and
+        each pair's routes in theirs, and the place in this set of each of its routes."""
+        which = np.asarray(which, dtype=bool)
+        taken = np.flatnonzero(which[self.pair])
+        renumbered = np.full(self.n_routes, -1)
+        renumbered[taken] = np.arange(len(taken))
+        entries = which[self.pair[self.route]]
+        part = RouteSet(self.n_arcs, [], self.arc_length)
+        part.n_pairs, part.pair = int(which.sum()), (np.cumsum(which) - 1)[self.pair[taken]]
+        part.arcs, part.route = self.arcs[entries], renumbered[self.route[entries]]
+        part._measure()
+        return part, taken
+
     def _path_sizes(self, arc_length):
         """PS_r = sum over the route's links of (link length / route length) / (the number of the pair's routes
         that use the link); 1 for a route of length 0. A route that shares no link has path size 1; n copies of

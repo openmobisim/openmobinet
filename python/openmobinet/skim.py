@@ -81,8 +81,9 @@ def skims_of(source, pairs_by_class, extra=None, extra_columns=()):
     """The skims of the pairs of each class (`pairs_by_class`: per class id a table of `origin` and `destination`)
     by the mode of the route source `source` (`loads.RouteSource`), all from each pair's route set (`sets`): `cost`,
     the cost of the pair's cheapest route (`RouteSet.cheapest`: the least-cost path found so far), `logsum` over its
-    routes, and the values summed along the cheapest route (`RouteSource.values`: `time_min`, `length_m` and the
-    class's other cost attributes; transit's minutes and the parts of a journey); then the columns `extra` gives,
+    routes (or the one the source knows already, `RouteSource.logsums`), and the values summed along the cheapest
+    route (`RouteSource.values`: `time_min`, `length_m` and the class's other cost attributes; transit's minutes and
+    the parts of a journey); then the columns `extra` gives,
     a function of a class and its pairs' origins and destinations (transit's optimal strategy,
     `transit.strategy_columns`), named `extra_columns`. Without the ASC. A pair without a route has an infinite cost
     and logsum and missing values; a zone to itself: `inside_zones` at `intrazonal_share`."""
@@ -142,11 +143,11 @@ def skim_pairs(network, classes, mode, rows, which, counts=None):
     return demand_pairs(rows, classes.ids)
 
 
-def of_assignment(network, classes, mode, rows, run, loads, counts=None):
+def of_assignment(network, classes, mode, rows, run, loads, counts=None, logsums=None):
     """The `skims` of an assignment of the road mode `mode` (`skims_of`), from its `loads` (`RouteSource.of_loads`: its
-    final costs and settings `run`): the pairs of `skim_pairs`, those with demand (`rows`) or every pair of zones for
-    every class whose cost can be made (its warnings counted in `counts`)."""
-    return skims_of(RouteSource.of_loads(network, classes, loads), skim_pairs(network, classes, mode, rows, run["skim_pairs"], counts))
+    final costs and settings `run`; with the `logsums` known already): the pairs of `skim_pairs`, those with demand
+    (`rows`) or every pair of zones for every class whose cost can be made (its warnings counted in `counts`)."""
+    return skims_of(RouteSource.of_loads(network, classes, loads, logsums), skim_pairs(network, classes, mode, rows, run["skim_pairs"], counts))
 
 
 def skim(network, classes=None, mode="car", link_times=None, transit=None, threads=0, **settings):

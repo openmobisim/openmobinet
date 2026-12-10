@@ -312,6 +312,26 @@ def test_a_run_makes_its_skims_only_when_they_are_read(cheapest_calls):
     assert (before, len(cheapest_calls) > 0) == (0, True)
 
 
+# A run's choice of mode finds the logsum L_m of each pair with trips of a mode; its skims read it, and compute
+# (`RouteSet.probabilities`) only the logsums of the pairs without trips. Zones A and B, trips from A to B by car or
+# bike, both of which take a share: with the skims of the pairs with demand no logsum is computed again; with those of
+# every pair, per mode the three pairs without trips (A to A, B to A, B to B), 2 x 3.
+@pytest.mark.parametrize("skim_pairs, computed", [("demand", 0), ("all", 2 * 3)])
+def test_reading_a_runs_skims_computes_the_logsum_of_no_pair_with_trips(monkeypatch, skim_pairs, computed):
+    from openmobinet import logit
+
+    result = car_and_bike([("A", "B", "c", "car;bike", 100.0)], skim_pairs=skim_pairs)
+    pairs, real = [], logit.RouteSet.probabilities
+
+    def counted(self, *arguments):
+        pairs.append(self.n_pairs)
+        return real(self, *arguments)
+
+    monkeypatch.setattr(logit.RouteSet, "probabilities", counted)
+    result.skims
+    assert sum(pairs) == computed
+
+
 def test_an_assignment_makes_its_skims_only_when_they_are_read(cheapest_calls):
     demand = demand_of(TWO, [("O", "D", "everyone", "car", 100.0)])
     result = omn.assign(TWO, demand, mode="car", routes="shortest", congestion=False)

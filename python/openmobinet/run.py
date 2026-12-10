@@ -257,7 +257,21 @@ def run(network, demand, classes=None, transit=None, **settings):
     for m, mode in enumerate(MODES[1:], start=1):
         if named[:, m].any():
             results[mode] = assign_mode(network, transit, classes, rows[named[:, m]], flows[named[:, m], m], mode, by_mode[mode])
+    for m, mode in enumerate(MODES):
+        if mode in results:  # the logsum L_m of a pair with trips is the choice of mode's: its skims read it
+            results[mode]._logsums = logsums_with_trips(rows, flows[:, m], cost[:, m])
     return result_of(network, demand, classes, transit, loop, by_mode, counts, rows, named, cost, asc, flows, iterations, results, stop, intrazonal_trips, lost, started)
+
+
+def logsums_with_trips(rows, trips, logsum):
+    """Per class id, the logsum `logsum` (one per row) of each pair (origin, destination) of the rows with `trips`
+    above zero: those the mode's last assignment had trips of. A car's logsum of such a row is from that assignment
+    (`mode_costs`); a bike's, a walker's and transit's do not depend on the trips."""
+    out = {}
+    with_trips = trips > 0
+    for class_id, origin, destination, value in zip(rows["class_id"][with_trips], rows["origin"][with_trips], rows["destination"][with_trips], logsum[with_trips]):
+        out.setdefault(class_id, {})[(str(origin), str(destination))] = float(value)
+    return out
 
 
 def asc_of(classes, rows):

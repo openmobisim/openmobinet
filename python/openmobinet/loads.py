@@ -275,10 +275,15 @@ class RouteSource:
     (`logit.searched_routes`: `max_routes` routes that differ by `link_penalty` and `path_size_penalty`). A walker's
     `max_routes` is 1 (`assign.settings_of`): its shortest path. Of transit, the pair's `max_routes` cheapest
     transit routes (`transit_routes.route_sets`). A zone to itself has none.
+
+    `logsums` holds the logsum of the pairs whose logsum is known already, per class id a dict from (origin,
+    destination) to it: within a run, the logsum L_m the choice of mode found for each pair with trips of the mode
+    (`run.logsums_with_trips`), which the mode's skims read instead of computing it again.
     """
 
-    def __init__(self, network, classes, mode, run, loads=None, time_min=None, transit=None):
+    def __init__(self, network, classes, mode, run, loads=None, time_min=None, transit=None, logsums=None):
         self.network, self.classes, self.mode, self.run, self.loads, self.transit = network, classes, mode, run, loads, transit
+        self.logsums = {} if logsums is None else logsums
         if mode == "transit":
             return
         self.graph = mode_graph(network, mode)
@@ -292,9 +297,10 @@ class RouteSource:
         self._store = None if np.array_equal(self.times, free_flow[self.graph.link_rows], equal_nan=True) else {}
 
     @classmethod
-    def of_loads(cls, network, classes, loads):
-        """The source of the road mode an assignment's `loads` (`Loads`, `SetRoutes`) are of."""
-        return cls(network, classes, loads.mode, loads.run, loads=loads)
+    def of_loads(cls, network, classes, loads, logsums=None):
+        """The source of the road mode an assignment's `loads` (`Loads`, `SetRoutes`) are of, with the `logsums`
+        known already."""
+        return cls(network, classes, loads.mode, loads.run, loads=loads, logsums=logsums)
 
     @property
     def value_names(self):
@@ -327,14 +333,25 @@ class RouteSource:
         ASC), `probability` (each route's within its pair) and `logsum` (each pair's, infinite without a route), by
         `RouteSet.probabilities`: P_r proportional to exp(-c_r / nest_scale - b ln PS_r), the logsum
         -nest_scale ln sum exp(-c_r / nest_scale - b ln PS_r), b the class's `<mode>_ln_path_size`; and `graph`
-        (transit: the class's graph of stops, `transit_routes.stop_graph_of`; None for a road mode)."""
+        (transit: the class's graph of stops, `transit_routes.stop_graph_of`; None for a road mode). A pair whose
+        logsum is known already (`logsums`) takes that one, without computing it again: its routes have no
+        probability (missing)."""
         pairs_by_class = {class_id: pairs for class_id, pairs in pairs_by_class.items() if len(pairs) > 0}
         found = self._transit_sets(pairs_by_class) if self.mode == "transit" else self._road_sets(pairs_by_class, search)
         out = {}
         for class_id, (graph, routes, cost) in found.items():
             b = self.classes[class_id]["coefficients"][f"{self.mode}_ln_path_size"]
-            probability, logsum = routes.probabilities(cost, self.run["nest_scale"], b)
-            out[class_id] = SimpleNamespace(pairs=pairs_by_class[class_id], routes=routes, cost=cost, probability=probability, logsum=logsum, graph=graph)
+            pairs, known = pairs_by_class[class_id], self.logsums.get(class_id, {})
+            logsum = np.array([known.get(pair, np.nan) for pair in zip(pairs["origin"].astype(str), pairs["destination"].astype(str))]) if known else np.full(len(pairs), np.nan)
+            unknown = np.isnan(logsum)
+            if unknown.all():
+                probability, logsum = routes.probabilities(cost, self.run["nest_scale"], b)
+            else:
+                probability = np.full(routes.n_routes, np.nan)
+                if unknown.any():
+                    part, taken = routes.of_pairs(unknown)
+                    probability[taken], logsum[unknown] = part.probabilities(cost[taken], self.run["nest_scale"], b)
+            out[class_id] = SimpleNamespace(pairs=pairs, routes=routes, cost=cost, probability=probability, logsum=logsum, graph=graph)
         return out
 
     def of_rows(self, rows, search=False):

@@ -501,12 +501,13 @@ def strategy_columns(network, transit, classes, run, known=None):
     return columns
 
 
-def transit_skims(network, transit, classes, pairs_by_class, run, known=None):
+def transit_skims(network, transit, classes, pairs_by_class, run, known=None, logsums=None):
     """The skims of transit for the pairs of each class (`pairs_by_class`), by `skim.skims_of` from its route source
-    (`loads.RouteSource`): `cost` and the parts of a journey (`transit_routes.ROUTE_PARTS`) along each pair's
-    cheapest transit route, its `time_min`, `logsum` over its `max_routes` cheapest routes, and the optimal
-    strategy's expected cost, parts and minutes (`strategy_columns`, `known` those found already)."""
-    source = RouteSource(network, classes, "transit", run, transit=transit)
+    (`loads.RouteSource`, with the `logsums` known already): `cost` and the parts of a journey
+    (`transit_routes.ROUTE_PARTS`) along each pair's cheapest transit route, its `time_min`, `logsum` over its
+    `max_routes` cheapest routes, and the optimal strategy's expected cost, parts and minutes (`strategy_columns`,
+    `known` those found already)."""
+    source = RouteSource(network, classes, "transit", run, transit=transit, logsums=logsums)
     return skims_of(source, pairs_by_class, strategy_columns(network, transit, classes, run, known), STRATEGY_COLUMNS)
 
 
@@ -584,7 +585,7 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         "seconds": time.perf_counter() - started,
     }
     # The skims are made when read, their warnings counted in the record then.
-    skims = lambda: transit_skims(network, transit, classes, skim_pairs(network, classes, "transit", rows, run["skim_pairs"], record["warnings"]), run, known)  # noqa: E731
+    skims = lambda: transit_skims(network, transit, classes, skim_pairs(network, classes, "transit", rows, run["skim_pairs"], record["warnings"]), run, known, result._logsums)  # noqa: E731
     result = Result(record, lines=lines, skims=skims, iterations=iterations, routes=routes)
     result.network, result.transit = network, transit
     return result
