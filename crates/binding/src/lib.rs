@@ -300,17 +300,18 @@ fn distinct_routes<'py>(
 }
 
 /// `strategies(graph, arc_cost, arc_frequency, node_wait, od_origin, od_destination, od_flow,
-/// threads, extras=None, extra_waits=None) -> (arc_volume, expected_cost)`: the optimal strategies
-/// of transit travellers (Spiess and Florian 1989). An arc's frequency is per unit of time,
-/// infinite when nothing is waited for; `node_wait` is the waiting constant of each node (one
-/// value per node).
+/// threads, extras=None, extra_waits=None, tolerance=0.0) -> (arc_volume, expected_cost)`: the
+/// optimal strategies of transit travellers (Spiess and Florian 1989). An arc's frequency is per
+/// unit of time, infinite when nothing is waited for; `node_wait` is the waiting constant of each
+/// node (one value per node). `tolerance` is the tie rule's: at a waiting node an arc less than
+/// that share dearer than the node's least expected cost is attractive too (0: none is).
 ///
 /// With `extras` (a list of bytes, one value per arc) and `extra_waits` (a list of as many, one
 /// value per node, taken at a waiting node as its waiting constant is) it returns `(arc_volume,
 /// expected_cost, expected_extras)`: each pair's expected value of each extra along its strategy,
 /// one bytes per extra.
 #[pyfunction]
-#[pyo3(signature = (graph, arc_cost, arc_frequency, node_wait, od_origin, od_destination, od_flow, threads, extras=None, extra_waits=None))]
+#[pyo3(signature = (graph, arc_cost, arc_frequency, node_wait, od_origin, od_destination, od_flow, threads, extras=None, extra_waits=None, tolerance=0.0))]
 #[allow(clippy::too_many_arguments)]
 fn strategies<'py>(
     py: Python<'py>,
@@ -324,6 +325,7 @@ fn strategies<'py>(
     threads: usize,
     extras: Option<Vec<Bound<'py, PyBytes>>>,
     extra_waits: Option<Vec<Bound<'py, PyBytes>>>,
+    tolerance: f64,
 ) -> PyResult<Bound<'py, PyTuple>> {
     let graph = Arc::clone(&graph.inner);
     let arc_cost = values("arc_cost", arc_cost)?;
@@ -347,6 +349,7 @@ fn strategies<'py>(
                 &arc_cost,
                 &arc_frequency,
                 &node_wait,
+                tolerance,
                 &od_origin,
                 &od_destination,
                 &od_flow,

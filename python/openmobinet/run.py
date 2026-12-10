@@ -65,7 +65,7 @@ MODES = ("car", "bike", "walk", "transit")
 #: then within 0.2 percentage points of those after 100); a smaller `mode_gap` and more `mode_iterations` go further.
 LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3}
 #: The settings a run takes: the mode loop's, those of the assignments (`routes` is a dict per mode), the transit's.
-DEFAULTS = {**LOOP_DEFAULTS, **ROAD_DEFAULTS, "wait_factor": TRANSIT_DEFAULTS["wait_factor"]}
+DEFAULTS = {**LOOP_DEFAULTS, **ROAD_DEFAULTS, **{name: TRANSIT_DEFAULTS[name] for name in ("wait_factor", "tie_tolerance")}}
 #: The settings of the assignment of bikes and of walkers (no congestion).
 UNCONGESTED = ("routes", "nest_scale", "max_routes", "link_penalty", "path_size_penalty", "skim_pairs", "intrazonal_share", "threads")
 #: The settings of a road mode's logsum in the choice of mode: the logit's scale and the routes it takes.
@@ -96,7 +96,7 @@ def settings_of(given, counts=None):
     by_mode = {"car": road_settings("car", {**shared, "routes": routes.get("car")}, counts)}
     for mode in ("bike", "walk"):
         by_mode[mode] = road_settings(mode, {name: value for name, value in shared.items() if name in UNCONGESTED} | {"routes": routes.get(mode)}, counts)
-    taken = {name: given[name] for name in ("wait_factor", "max_routes", "nest_scale", "skim_pairs", "intrazonal_share", "threads") if name in given}
+    taken = {name: given[name] for name in ("wait_factor", "tie_tolerance", "max_routes", "nest_scale", "skim_pairs", "intrazonal_share", "threads") if name in given}
     by_mode["transit"] = transit_settings({**taken, "routes": routes.get("transit", TRANSIT_DEFAULTS["routes"])})
     loop["max_seconds"] = by_mode["car"]["max_seconds"]
     loop["threads"] = thread_count(given.get("threads", 0))

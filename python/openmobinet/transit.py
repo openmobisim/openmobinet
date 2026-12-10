@@ -27,7 +27,7 @@ from openmobinet.result import Result
 from openmobinet.skim import skim_pairs, skims_of
 
 #: The settings of a transit assignment and their defaults.
-DEFAULTS = {"routes": "strategies", "wait_factor": 0.5, "max_routes": 6, "nest_scale": 0.5, "skim_pairs": "demand", "intrazonal_share": 0.5, "threads": 0}
+DEFAULTS = {"routes": "strategies", "wait_factor": 0.5, "tie_tolerance": 0.01, "max_routes": 6, "nest_scale": 0.5, "skim_pairs": "demand", "intrazonal_share": 0.5, "threads": 0}
 #: The ways to assign transit.
 ROUTES = ("strategies", "logit")
 #: A stop farther than this from every node of a walk link is not joined to the network, metres.
@@ -411,24 +411,27 @@ def layers_of(network, transit):
 def settings_of(given):
     """The settings of a transit assignment: `routes` (`"strategies"`: optimal strategies; `"logit"`: the logit among
     each pair's `max_routes` cheapest routes, with `nest_scale` the inverse of their scale), `wait_factor` (the wait for
-    vehicles that come every h minutes is this times h: 0.5 for regular intervals), `skim_pairs` (`"demand"`: the
-    skims of the pairs with demand; `"demand_and_inside"`: also of each zone to itself with trips; `"all"`: of every
-    pair of zones), `intrazonal_share` (a zone to itself in the
-    skims takes this share of its nearest zone's values) and `threads` (0: one per core). The record keeps the
-    settings the run read."""
+    vehicles that come every h minutes is this times h: 0.5 for regular intervals), `tie_tolerance` (under optimal
+    strategies a line is boarded too when its cost from the stop is less than this share above the stop's least
+    expected cost; 0: the strategies of least expected cost alone), `skim_pairs` (`"demand"`: the skims of the
+    pairs with demand; `"demand_and_inside"`: also of each zone to itself with trips; `"all"`: of every pair of
+    zones), `intrazonal_share` (a zone to itself in the skims takes this share of its nearest zone's values) and
+    `threads` (0: one per core). The record keeps the settings the run read."""
     unknown = set(given) - set(DEFAULTS)
     if unknown:
         raise ValueError(f"settings: {sorted(unknown)} are not settings of a transit assignment; they are {', '.join(DEFAULTS)}")
     run = {**DEFAULTS, **given}
     if run["routes"] not in ROUTES:
         raise ValueError(f"settings: routes is {run['routes']!r}; for transit it is one of {', '.join(ROUTES)}")
-    for name in ("wait_factor", "nest_scale", "max_routes"):
+    for name in ("wait_factor", "tie_tolerance", "nest_scale", "max_routes"):
         number = isinstance(run[name], (int, float, np.integer, np.floating)) and not isinstance(run[name], (bool, np.bool_))
         if not number or not np.isfinite(run[name]):
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a number")
     run["wait_factor"], run["nest_scale"] = float(run["wait_factor"]), float(run["nest_scale"])
-    if run["wait_factor"] < 0:
-        raise ValueError(f"settings: wait_factor is {run['wait_factor']}; it is zero or more")
+    run["tie_tolerance"] = float(run["tie_tolerance"])
+    for name in ("wait_factor", "tie_tolerance"):
+        if run[name] < 0:
+            raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
     if not run["nest_scale"] > 0:
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is above zero")
     if run["max_routes"] != int(run["max_routes"]) or run["max_routes"] < 1:
@@ -445,16 +448,17 @@ def settings_of(given):
 
 
 def settings_used(run):
-    """The settings the run read: the skims read `max_routes` and `nest_scale` (their logsum), and `intrazonal_share`
-    when they hold a zone to itself."""
-    names = ["routes", "wait_factor", "max_routes", "nest_scale", "skim_pairs"] + (["intrazonal_share"] if run["skim_pairs"] != "demand" else [])
+    """The settings the run read: the skims read `tie_tolerance` (the strategy's expected cost and parts),
+    `max_routes` and `nest_scale` (their logsum), and `intrazonal_share` when they hold a zone to itself."""
+    names = ["routes", "wait_factor", "tie_tolerance", "max_routes", "nest_scale", "skim_pairs"] + (["intrazonal_share"] if run["skim_pairs"] != "demand" else [])
     return {name: run[name] for name in [*names, "threads"]}
 
 
 def by_strategies(network, transit, rows, classes, run):
-    """The optimal strategies of the demand `rows` (as `assign.demand_rows` gives them), class by class. Returns
-    the layered graph, the volume of every arc, each row's expected cost (without the ASC; infinite without a
-    journey) and each row's expected parts (`CARRIED`, one column each; missing without a journey)."""
+    """The optimal strategies of the demand `rows` (as `assign.demand_rows` gives them), class by class, each stop's
+    attractive lines widened by the tie rule (`tie_tolerance`; `crates/core/src/strategies.rs`). Returns the layered
+    graph, the volume of every arc, each row's expected cost (without the ASC; infinite without a journey) and each
+    row's expected parts (`CARRIED`, one column each; missing without a journey)."""
     layers = layers_of(network, transit)
     volume = np.zeros(len(layers.kind))
     expected, parts = np.full(len(rows), np.inf), np.full((len(rows), len(CARRIED)), np.nan)
@@ -470,7 +474,7 @@ def by_strategies(network, transit, rows, classes, run):
         class_volume, class_expected, class_parts = _core.strategies(
             layers.graph, _values(cost), _values(layers.frequency), _values(wait),
             _indices(origins), _indices(destinations), _values(rows["trips_per_h"].to_numpy()[mine]), run["threads"],
-            extras=arc_parts, extra_waits=node_parts,
+            extras=arc_parts, extra_waits=node_parts, tolerance=run["tie_tolerance"],
         )  # fmt: skip
         volume += np.frombuffer(class_volume, "<f8")
         expected[mine] = np.frombuffer(class_expected, "<f8")
