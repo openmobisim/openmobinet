@@ -56,7 +56,7 @@ CHOICES = {
     "method": ("frank_wolfe", "biconjugate_frank_wolfe", "msa"),
     "objective": ("user", "system"),
     "route_set": ("fixed", "grown"),
-    "skim_pairs": ("demand", "all"),
+    "skim_pairs": ("demand", "demand_and_inside", "all"),
 }
 #: The largest share of the point before in a conjugate direction (Mitradjieva and Lindberg 2013: 1 - delta).
 CONJUGATE_LIMIT = 0.99
@@ -92,8 +92,9 @@ def settings_of(mode, given, counts=None):
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
     SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
     keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). The skims
-    hold the pairs with demand (`skim_pairs = "demand"`) or every pair of zones (`"all"`), a zone to itself costing
-    `intrazonal_share` (0.5) times the cost to its nearest zone. `threads` is 0 for one per core, and a run never
+    hold the pairs with demand (`skim_pairs = "demand"`), also each zone to itself with trips (`"demand_and_inside"`),
+    or every pair of zones (`"all"`), a zone to itself costing `intrazonal_share` (0.5) times the cost to its nearest
+    zone. `threads` is 0 for one per core, and a run never
     uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
@@ -153,7 +154,7 @@ def settings_used(run):
             used += ["search_gap"] if grown else []
     elif run["congestion"]:
         used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
-    used += ["skim_pairs", "intrazonal_share"] if run["skim_pairs"] == "all" else ["skim_pairs"]
+    used += ["skim_pairs", "intrazonal_share"] if run["skim_pairs"] != "demand" else ["skim_pairs"]
     return {name: run[name] for name in [*used, "threads"]}
 
 
@@ -161,6 +162,7 @@ def demand_rows(demand, classes, mode, graph, counts):
     """The demand rows that `mode` is assigned: every row naming the mode, with trips, of a known class, between
     two different zones that have a node; with the node index of each end. What is left out is counted in
     `counts`: `rows_of_unknown_class`, `intrazonal_trips`, and `trips_without_route` for a zone without a node.
+    Also returns the rows left out for a zone without a node, and those from a zone to itself (never assigned).
     """
     table = demand._table
     rows = table[tables.has_mode(table["modes"], mode) & (table["trips_per_h"].to_numpy() > 0)]
@@ -171,7 +173,7 @@ def demand_rows(demand, classes, mode, graph, counts):
     inside = rows["origin"] == rows["destination"]
     if inside.any():  # counted here for this mode; the warning was shown when the demand was read
         counts["intrazonal_trips"] = int(inside.sum())
-    intrazonal_trips = float(rows["trips_per_h"][inside].sum())
+    intrazonal = rows[inside].reset_index(drop=True)
     rows = rows[~inside]
     zones = list(graph.zone_node)
     placed = rows["origin"].isin(zones) & rows["destination"].isin(zones)
@@ -179,7 +181,7 @@ def demand_rows(demand, classes, mode, graph, counts):
     rows = rows[placed].reset_index(drop=True)
     rows["origin_node"] = rows["origin"].map(graph.zone_node).to_numpy(dtype=np.int64)
     rows["destination_node"] = rows["destination"].map(graph.zone_node).to_numpy(dtype=np.int64)
-    return rows, lost, intrazonal_trips
+    return rows, lost, intrazonal
 
 
 def all_or_nothing(graph, rows, class_costs, threads=0):
@@ -675,7 +677,8 @@ def assign(network, demand, classes=None, mode="car", **settings):
     stochastic user equilibrium (SUE) with it, route-based or link-based (`route_set`; the record of a
     link-based SUE says, under `route_sets`, how its sets grew). Returns a `Result` with the tables
     `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
-    demand and class, or every pair with `skim_pairs = "all"`, made when first read: the cost, time and length of its
+    demand and class, also each zone to itself with trips with `skim_pairs = "demand_and_inside"`, or every pair with
+    `skim_pairs = "all"`, made when first read: the cost, time and length of its
     cheapest route at the final times, and its `logsum` over the routes the assignment used, or for a pair without
     demand over the routes of the search of `route_set = "fixed"` at the final costs), `routes` (under logit routes: every route with
     its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
@@ -689,7 +692,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     counts = {}
     run = settings_of(mode, settings, counts)
     graph = mode_graph(network, mode)
-    rows, lost, intrazonal_trips = demand_rows(demand, classes, mode, graph, counts)
+    rows, lost, inside = demand_rows(demand, classes, mode, graph, counts)
     free_flow = costs.free_flow_min(network, mode)
     time_min, iterations, routes, mix, grown, stop = free_flow, None, None, None, None, None
     if run["routes"] == "logit" or run["congestion"]:
@@ -721,7 +724,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     iterations = pd.DataFrame(iterations)
     of_mode = {
         "trips_assigned_per_h": float(rows["trips_per_h"][routed].sum()),
-        "trips_inside_one_zone_per_h": intrazonal_trips,
+        "trips_inside_one_zone_per_h": float(inside["trips_per_h"].sum()),
         "trips_without_route_per_h": float(rows["trips_per_h"][~routed].sum() + lost["trips_per_h"].sum()),
         **totals(links, network, rows["trips_per_h"][routed].sum()),
     }
@@ -742,7 +745,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     result._assigned = rows.loc[routed, ["origin", "destination", "class_id", "modes", "trips_per_h"]].assign(mode=mode).reset_index(drop=True)
     result.loads = loads_of(network, classes, mode, graph, rows, run, mix, class_costs, time_min, None if routes is None else solved.routes)
     # The skims are made when read (`skim.of_assignment`), their warnings counted in the record then.
-    result.skims = lambda: skims_of_assignment(network, classes, mode, rows, run, result.loads[mode], result.record["warnings"], result._logsums)
+    result.skims = lambda: skims_of_assignment(network, classes, mode, rows, run, result.loads[mode], result.record["warnings"], result._logsums, inside)
     result.record["seconds"] = time.perf_counter() - started
     return result
 

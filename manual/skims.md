@@ -23,8 +23,9 @@ A skim gives each pair two costs, neither with the mode's alternative-specific c
 openmobinet gives skims in two ways:
 
 - **A model's result** holds `result.skims`: by default the pairs with demand of each mode (`skim_pairs =
-  "demand"`), or every pair of zones for every class (`skim_pairs = "all"`), at the costs at which its assignment
-  ended. `omn.run` gives them for every mode, each from its last assignment.
+  "demand"`), also each zone to itself that has trips (`skim_pairs = "demand_and_inside"`), or every pair of zones
+  for every class (`skim_pairs = "all"`), at the costs at which its assignment ended. `omn.run` gives them for every
+  mode, each from its last assignment.
 - **`omn.skim(network, classes, mode, link_times=None, transit=None, **settings)`** gives the skims of any mode for every
   pair of zones (transit with its lines, `transit=`), at free-flow times or at the link times given (a Series of minutes by `link_id`, such as a result's
   congested car times); its logsums are those of the route-set search at those times, with the settings of
@@ -32,7 +33,7 @@ openmobinet gives skims in two ways:
 
 | Setting | Unit | Default | Meaning |
 |---|---|---|---|
-| `skim_pairs` | none | `demand` | The pairs a model's skims hold: `demand`, those with demand of the mode and class; `all`, every pair of zones, each zone to itself among them, for every class. |
+| `skim_pairs` | none | `demand` | The pairs a model's skims hold: `demand`, those with demand of the mode and class; `demand_and_inside`, those and each zone to itself with trips of the mode and class; `all`, every pair of zones, each zone to itself among them, for every class. With `demand_and_inside` or `all`, `omn.run` also chooses the mode of the trips inside one zone (see [The choice of mode](mode-choice)). |
 | `intrazonal_share` | none | 0.5 | A zone to itself, which no route joins: each value (cost, logsum, time, length, the other columns) is this share of that of the zone nearest by cost. |
 
 ## The columns
@@ -106,7 +107,8 @@ omn.plot.od_matrix(congested, value="time_min", class_id="car_and_bike")
 ## What a skim leaves out
 
 - **A zone to itself** has no route: each of its values is `intrazonal_share` (0.5) times that of the zone nearest
-  to it by cost, and its logsum is its cost. Its trips are kept in the demand and never assigned.
+  to it by cost among every zone (also with `skim_pairs="demand_and_inside"`), and its logsum is its cost. Its trips
+  are kept in the demand and never assigned.
 - **A pair without a route** by the mode has an infinite cost and logsum and missing sums.
 - **A class without trips** whose cost names a link column the links lack is left out of the skims of every pair,
   with the warning `classes_without_cost`.

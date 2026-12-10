@@ -50,6 +50,16 @@ consistent with travellers who each choose the option of highest utility.
 
 So every mode is priced by the logsum of at most `max_routes` routes, and the modes compare fairly.
 
+## Trips inside one zone
+
+A demand row from a zone to itself has no route. By default (`skim_pairs="demand"`) its trips are left out of the
+choice of mode, the `modes` and `skims` tables and every assignment, and counted in the record
+(`trips_inside_one_zone_per_h`). With `skim_pairs="demand_and_inside"` (or `"all"`) their mode is chosen: each mode's
+logsum of a zone to itself is as its skim gives it, `intrazonal_share` (0.5) times the cost of the zone nearest by
+the mode's cost (see [Skims](skims)); the car's follows the times of each mode iteration. Their trips then count in
+the shares, the `modes` table and the record's trips of the run, and their zone to itself has its row in the skims,
+but no mode assigns them: they load no link, and each mode's trips assigned leave them out.
+
 ## The mode loop
 
 The loop works on the mode demands $D$: the trips of each row by each mode.

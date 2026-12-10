@@ -422,6 +422,37 @@ def test_a_zone_to_itself_takes_half_of_its_nearest_zones_link_attribute():
     assert emission_skims().loc[("O", "O"), "emission_g"] == pytest.approx(100.0, rel=1e-12)
 
 
+# Zones O, D and E: by car O to D takes 10 min and O to E 20 min. Trips inside O and from O to E: with
+# `skim_pairs = "demand_and_inside"` the skims hold O to E and O to itself; O to itself takes half of its nearest zone
+# among every zone, D (10 min), though D has no demand: 5.
+def demand_and_inside():
+    network = network_of([("od", "O", "D", 10.0, None), ("oe", "O", "E", 20.0, None)], {"O": 0.0, "D": 5000.0, "E": -5000.0})
+    demand = demand_of(network, [("O", "O", "everyone", "car", 100.0), ("O", "E", "everyone", "car", 10.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.assign(network, demand, mode="car", routes="shortest", congestion=False, skim_pairs="demand_and_inside").skims
+
+
+def test_with_demand_and_inside_the_skims_hold_the_pairs_with_demand_and_each_zone_to_itself_with_trips():
+    assert sorted(demand_and_inside()[["origin", "destination"]].itertuples(index=False, name=None)) == [("O", "E"), ("O", "O")]
+
+
+def test_with_demand_and_inside_a_zone_to_itself_takes_its_nearest_zone_among_every_zone():
+    assert demand_and_inside().set_index(["origin", "destination"]).loc[("O", "O"), "cost"] == pytest.approx(5.0, rel=1e-12)
+
+
+def test_with_demand_and_inside_transits_zone_to_itself_takes_half_of_its_nearest_zones_cost():
+    # The line of `one_line`, trips inside O and from O to D: O's nearest zone by transit is D at 15, so 0.5 x 15.
+    network = walk_network_of({"n1": 0, "n2": 9000, "n3": 18000}, [("n1", "n2", True), ("n2", "n3", True)], {"O": "n1", "D": "n2", "E": "n3"})
+    transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
+    classes = omn.Classes({"everyone": {"coefficients": {"transit_first_wait_min": 1.0, "transit_in_vehicle_min": 1.0}}})
+    demand = demand_of(network, [("O", "O", "everyone", "transit", 50.0), ("O", "D", "everyone", "transit", 100.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        skims = omn.assign_transit(network, transit, demand, classes, skim_pairs="demand_and_inside").skims
+    assert skims.set_index(["origin", "destination"]).loc[("O", "O"), "cost"] == pytest.approx(7.5, rel=1e-12)
+
+
 def only_inside_one_zone():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)

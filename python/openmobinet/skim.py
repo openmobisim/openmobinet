@@ -3,7 +3,8 @@ time, the length and the other attributes summed along it, and the logsum over t
 route of one pair.
 
 Every skim of every mode is made by one assembler (`skims_of`) from the mode's route source (`loads.RouteSource`), for
-the pairs of `skim_pairs`.
+the pairs of `skim_pairs`. A zone to itself takes the values of its nearest zone (`inside_zones`), and the choice of
+mode of a run prices the trips inside one zone by it when they are chosen (`inside_logsums`).
 """
 
 import numpy as np
@@ -53,10 +54,12 @@ def shown_minutes(skims, method):
     return minutes
 
 
-def every_pair(zones):
-    """Every pair of the zones `zones`, each zone to itself among them, origin by origin: `origin`, `destination`."""
+def every_pair(zones, origins=None):
+    """Every pair of the zones `zones`, each zone to itself among them, origin by origin: `origin`, `destination`; or
+    of the zones `origins` to every zone of `zones`."""
     zones = np.asarray(list(zones), dtype=object)
-    return pd.DataFrame({"origin": np.repeat(zones, len(zones)), "destination": np.tile(zones, len(zones))})
+    origins = zones if origins is None else np.asarray(list(origins), dtype=object)
+    return pd.DataFrame({"origin": np.repeat(origins, len(zones)), "destination": np.tile(zones, len(origins))})
 
 
 def inside_zones(table, share):
@@ -86,7 +89,8 @@ def skims_of(source, pairs_by_class, extra=None, extra_columns=()):
     the parts of a journey); then the columns `extra` gives,
     a function of a class and its pairs' origins and destinations (transit's optimal strategy,
     `transit.strategy_columns`), named `extra_columns`. Without the ASC. A pair without a route has an infinite cost
-    and logsum and missing values; a zone to itself: `inside_zones` at `intrazonal_share`."""
+    and logsum and missing values; a zone to itself: `inside_zones` at `intrazonal_share`. A pair whose `kept` is
+    false (`skim_pairs`) is skimmed only for a zone to itself to find its nearest zone, and left out."""
     parts = []
     for class_id, one in source.sets(pairs_by_class).items():
         cheapest = one.routes.cheapest(one.cost)
@@ -105,7 +109,8 @@ def skims_of(source, pairs_by_class, extra=None, extra_columns=()):
             table[name] = along(values)
         for name, values in ({} if extra is None else extra(class_id, origin, destination)).items():
             table[name] = values
-        parts.append(inside_zones(table, source.run["intrazonal_share"]))
+        table = inside_zones(table, source.run["intrazonal_share"])
+        parts.append(table[one.pairs["kept"].to_numpy(dtype=bool)] if "kept" in one.pairs.columns else table)
     if not parts:
         return pd.DataFrame(columns=[*KEYS, "cost", "logsum", *source.value_names, *extra_columns])
     return pd.concat(parts, ignore_index=True)
@@ -132,22 +137,52 @@ def costed_classes(network, classes, mode, with_trips, counts):
     return kept
 
 
-def skim_pairs(network, classes, mode, rows, which, counts=None):
+def skim_pairs(network, classes, mode, rows, which, counts=None, inside=None):
     """The pairs of each class a skim of `mode` holds: with `which = "demand"` those of the demand rows `rows`
-    (`loads.demand_pairs`); with `"all"` every pair of zones (`every_pair`) for every class whose cost of the mode
-    can be made (`costed_classes`; its warnings counted in `counts`; `rows` None: no class has trips)."""
+    (`loads.demand_pairs`); with `"demand_and_inside"` also each zone to itself that has trips (the demand rows
+    `inside`, each from a zone to itself), skimmed with the zone to every zone so that it finds its nearest zone as
+    among every pair (those pairs `kept` false, left out of the skims); with `"all"` every pair of zones
+    (`every_pair`) for every class whose cost of the mode can be made (`costed_classes`; its warnings counted in
+    `counts`; `rows` None: no class has trips)."""
+    zone_node = mode_graph(network, "walk" if mode == "transit" else mode).zone_node
     if which == "all":
-        pairs = every_pair(mode_graph(network, "walk" if mode == "transit" else mode).zone_node)
+        pairs = every_pair(zone_node)
         with_trips = set() if rows is None else set(rows["class_id"])
         return {class_id: pairs for class_id in costed_classes(network, classes, mode, with_trips, {} if counts is None else counts)}
-    return demand_pairs(rows, classes.ids)
+    pairs = demand_pairs(rows, classes.ids)
+    if which != "demand_and_inside" or inside is None or len(inside) == 0:
+        return pairs
+    inside = inside[inside["origin"].isin(list(zone_node))]
+    for class_id in classes.ids:
+        zones = pd.unique(inside.loc[(inside["class_id"] == class_id).to_numpy(), "origin"])
+        if len(zones) == 0:
+            continue
+        helpers = every_pair(zone_node, zones)
+        helpers["kept"] = (helpers["origin"] == helpers["destination"]).to_numpy()
+        joined = helpers if class_id not in pairs else pd.concat([pairs[class_id].assign(kept=True), helpers], ignore_index=True)
+        pairs[class_id] = joined.drop_duplicates(["origin", "destination"]).reset_index(drop=True)
+    return {class_id: pairs[class_id] for class_id in classes.ids if class_id in pairs}
 
 
-def of_assignment(network, classes, mode, rows, run, loads, counts=None, logsums=None):
+def inside_logsums(source, rows):
+    """Each row's logsum of a zone to itself (the demand rows `rows`, each from a zone to itself) by the mode of the
+    route source `source`, as its skims give it: the zone to every zone skimmed (`skims_of`), the zone to itself
+    takes `intrazonal_share` times the cost of the zone nearest by the mode's cost (`inside_zones`; infinite when it
+    reaches no other zone), and its logsum is that cost. Without the ASC."""
+    zone_node = mode_graph(source.network, "walk" if source.mode == "transit" else source.mode).zone_node
+    of_class = {class_id: (rows["class_id"] == class_id).to_numpy() for class_id in pd.unique(rows["class_id"])}
+    table = skims_of(source, {class_id: every_pair(zone_node, pd.unique(rows.loc[mine, "origin"])) for class_id, mine in of_class.items()})
+    own = table[(table["origin"] == table["destination"]).to_numpy()].set_index(["origin", "class_id"])["logsum"]
+    return own.reindex(pd.MultiIndex.from_arrays([rows["origin"].to_numpy(), rows["class_id"].to_numpy()])).to_numpy(dtype=float)
+
+
+def of_assignment(network, classes, mode, rows, run, loads, counts=None, logsums=None, inside=None):
     """The `skims` of an assignment of the road mode `mode` (`skims_of`), from its `loads` (`RouteSource.of_loads`: its
     final costs and settings `run`; with the `logsums` known already): the pairs of `skim_pairs`, those with demand
-    (`rows`) or every pair of zones for every class whose cost can be made (its warnings counted in `counts`)."""
-    return skims_of(RouteSource.of_loads(network, classes, loads, logsums), skim_pairs(network, classes, mode, rows, run["skim_pairs"], counts))
+    (`rows`; with `"demand_and_inside"` also each zone to itself of the rows `inside`) or every pair of zones for every
+    class whose cost can be made (its warnings counted in `counts`)."""
+    pairs = skim_pairs(network, classes, mode, rows, run["skim_pairs"], counts, inside)
+    return skims_of(RouteSource.of_loads(network, classes, loads, logsums), pairs)
 
 
 def skim(network, classes=None, mode="car", link_times=None, transit=None, threads=0, **settings):

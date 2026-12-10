@@ -412,7 +412,8 @@ def settings_of(given):
     """The settings of a transit assignment: `routes` (`"strategies"`: optimal strategies; `"logit"`: the logit among
     each pair's `max_routes` cheapest routes, with `nest_scale` the inverse of their scale), `wait_factor` (the wait for
     vehicles that come every h minutes is this times h: 0.5 for regular intervals), `skim_pairs` (`"demand"`: the
-    skims of the pairs with demand; `"all"`: of every pair of zones), `intrazonal_share` (a zone to itself in the
+    skims of the pairs with demand; `"demand_and_inside"`: also of each zone to itself with trips; `"all"`: of every
+    pair of zones), `intrazonal_share` (a zone to itself in the
     skims takes this share of its nearest zone's values) and `threads` (0: one per core). The record keeps the
     settings the run read."""
     unknown = set(given) - set(DEFAULTS)
@@ -433,8 +434,8 @@ def settings_of(given):
     if run["max_routes"] != int(run["max_routes"]) or run["max_routes"] < 1:
         raise ValueError(f"settings: max_routes is {run['max_routes']!r}; it is a whole number of 1 or more")
     run["max_routes"] = int(run["max_routes"])
-    if run["skim_pairs"] not in ("demand", "all"):
-        raise ValueError(f"settings: skim_pairs is {run['skim_pairs']!r}; it is one of demand, all")
+    if run["skim_pairs"] not in ("demand", "demand_and_inside", "all"):
+        raise ValueError(f"settings: skim_pairs is {run['skim_pairs']!r}; it is one of demand, demand_and_inside, all")
     share = run["intrazonal_share"]
     if isinstance(share, (bool, str)) or not (float(share) >= 0 and np.isfinite(float(share))):
         raise ValueError(f"settings: intrazonal_share is {share!r}; it is a number, zero or more")
@@ -445,8 +446,8 @@ def settings_of(given):
 
 def settings_used(run):
     """The settings the run read: the skims read `max_routes` and `nest_scale` (their logsum), and `intrazonal_share`
-    when they hold every pair."""
-    names = ["routes", "wait_factor", "max_routes", "nest_scale", "skim_pairs"] + (["intrazonal_share"] if run["skim_pairs"] == "all" else [])
+    when they hold a zone to itself."""
+    names = ["routes", "wait_factor", "max_routes", "nest_scale", "skim_pairs"] + (["intrazonal_share"] if run["skim_pairs"] != "demand" else [])
     return {name: run[name] for name in [*names, "threads"]}
 
 
@@ -516,8 +517,8 @@ def assign_transit(network, transit, demand, classes=None, **settings):
     default) or by the logit among each pair's cheapest routes (`routes = "logit"`).
 
     Returns a `Result` with the tables `lines` (per line and stop: `boardings`, `alightings` and the `flow` of
-    riders per hour on to the next stop), `skims` (per pair with demand and class, or every pair with `skim_pairs =
-    "all"`, made when first read, whichever way transit is assigned: the `cost` of the pair's cheapest transit
+    riders per hour on to the next stop), `skims` (per pair with demand and class, also each zone to itself with
+    trips with `skim_pairs = "demand_and_inside"`, or every pair with `skim_pairs = "all"`, made when first read, whichever way transit is assigned: the `cost` of the pair's cheapest transit
     route, the parts of a journey along it (`transit_routes.ROUTE_PARTS`) and its `time_min`, the minutes walked,
     waited and ridden; the `logsum` over its `max_routes` cheapest transit routes; and the optimal strategy's
     expected cost `strategy_cost`, its expected parts split as its cost is (`strategy_access_walk_min`,
@@ -532,7 +533,7 @@ def assign_transit(network, transit, demand, classes=None, **settings):
     classes = Classes() if classes is None else classes
     run = settings_of(settings)
     counts = dict(transit.warnings)
-    rows, lost, intrazonal_trips = demand_rows(demand, classes, "transit", mode_graph(network, "walk"), counts)
+    rows, lost, inside = demand_rows(demand, classes, "transit", mode_graph(network, "walk"), counts)
     routes = None
     if run["routes"] == "logit":
         per_call, expected, found = transit_routes.load(network, transit, rows, classes, run)
@@ -562,7 +563,7 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         warnings[name] = warnings.get(name, 0) + count
     of_mode = {
         "trips_assigned_per_h": float(rows["trips_per_h"][routed].sum()),
-        "trips_inside_one_zone_per_h": intrazonal_trips,
+        "trips_inside_one_zone_per_h": float(inside["trips_per_h"].sum()),
         "trips_without_route_per_h": float(rows["trips_per_h"][~routed].sum() + lost["trips_per_h"].sum()),
         "boardings_per_h": float(lines["boardings"].sum()),
     }
@@ -585,7 +586,7 @@ def assign_transit(network, transit, demand, classes=None, **settings):
         "seconds": time.perf_counter() - started,
     }
     # The skims are made when read, their warnings counted in the record then.
-    skims = lambda: transit_skims(network, transit, classes, skim_pairs(network, classes, "transit", rows, run["skim_pairs"], record["warnings"]), run, known, result._logsums)  # noqa: E731
+    skims = lambda: transit_skims(network, transit, classes, skim_pairs(network, classes, "transit", rows, run["skim_pairs"], record["warnings"], inside), run, known, result._logsums)  # noqa: E731
     result = Result(record, lines=lines, skims=skims, iterations=iterations, routes=routes)
     result.network, result.transit = network, transit
     result._assigned = rows.loc[routed, ["origin", "destination", "class_id", "modes", "trips_per_h"]].assign(mode="transit").reset_index(drop=True)
