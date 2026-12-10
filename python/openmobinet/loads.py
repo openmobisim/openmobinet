@@ -1,5 +1,5 @@
 """The routes behind an assignment, found again after the run, and the one place every route set of a mode is taken
-from (`RouteSource`): for the choice of mode, the logit loading of transit, the skims, the logsum over the modes,
+from (`RouteSource`): for the choice of mode, the logit loading of transit, the skims,
 `Result.routes_between` and the map.
 
 Under shortest routes (all-or-nothing, DUE, system optimum) every trip of a pair and class takes the shortest
@@ -261,11 +261,11 @@ def picked(found, max_routes, gap=0.0):
 
 class RouteSource:
     """The one place every route set of a mode is taken from: by the choice of mode, the logit loading of transit,
-    the skims and the logsum over the modes. Each method below is the one piece that makes its quantity.
+    and the skims. Each method below is the one piece that makes its quantity.
 
     A road mode's source is made from its assignment's loads (`of_loads`: each class's link costs at the final
     times, `Assigned.final_costs`, and the assignment's settings), or without an assignment from the link times
-    `time_min` (minutes, in the links table's order; `omn.skim`, a mode a run did not assign). Transit's from its
+    `time_min` (minutes, in the links table's order; `omn.skim`). Transit's from its
     lines `transit`. The settings `run` give `max_routes`, `nest_scale` and `threads`; a road mode's also `gap`,
     `link_penalty` and `path_size_penalty`, transit's `wait_factor`.
 

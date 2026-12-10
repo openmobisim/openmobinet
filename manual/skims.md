@@ -101,17 +101,6 @@ omn.plot.od_matrix(congested, value="time_min", class_id="car_and_bike")
 :alt: DOTNET's car minutes between every pair of zones at the congested times, as a coloured matrix.
 ```
 
-## The logsum over the modes
-
-`omn.run` also gives `result.mode_logsums`: per pair and class (those of its skims), the logsum over the class's
-modes (those its demand rows name), $-\ln\sum_m \exp(-L_m)$, $L_m$ each mode's `logsum`, without the modes'
-alternative-specific constants (see [The choice of mode](mode-choice)). It measures, in cost units, how well the
-pair is served by all the modes the class may use together: the basis of a logsum measure of accessibility. A mode
-the skims do not hold for the pair (the class has no demand by it there) takes the logsum its skims would give: a
-road mode's over the routes of the route-set search at the costs at which its last assignment ended, transit's over
-the pair's `max_routes` cheapest transit routes. For the pair above, class `car_and_bike`: 0.417. It is made when
-first read; a run that assigned nothing (all its trips inside one zone) has none.
-
 ## What a skim leaves out
 
 - **A zone to itself** has no route: each of its values is `intrazonal_share` (0.5) times that of the zone nearest

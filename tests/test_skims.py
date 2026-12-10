@@ -289,35 +289,7 @@ def car_and_bike(rows, coefficients=None, **settings):
         return omn.run(network, demand_of(network, rows), classes, congestion=False, **settings)
 
 
-def test_the_logsum_over_the_modes_is_over_the_modes_logsums():
-    # -ln(exp(-1.0) + exp(-1.2)).
-    table = car_and_bike([("A", "B", "c", "car;bike", 100.0)]).mode_logsums
-    assert table["logsum"].tolist() == pytest.approx([-math.log(math.exp(-1.0) + math.exp(-1.2))], rel=1e-12)
-
-
-def test_the_logsum_over_the_modes_leaves_out_the_ascs():
-    # An ASC of 0.5 on the car: the same -ln(exp(-1.0) + exp(-1.2)).
-    table = car_and_bike([("A", "B", "c", "car;bike", 100.0)], {"car_drive_min": 0.1, "bike_ride_min": 0.1, "is_car": 0.5}).mode_logsums
-    assert table["logsum"].tolist() == pytest.approx([-math.log(math.exp(-1.0) + math.exp(-1.2))], rel=1e-12)
-
-
-def test_the_logsum_over_the_modes_is_over_the_classs_modes_only():
-    # The class names the car alone: its logsum is the car's, 1.0.
-    assert car_and_bike([("A", "B", "c", "car", 100.0)]).mode_logsums["logsum"].tolist() == pytest.approx([1.0], rel=1e-12)
-
-
-def test_the_logsum_over_the_modes_takes_every_mode_the_class_names_at_every_pair():
-    # Class c rides from A to B by car only and from B to A by car or bike: its modes are car and bike, so from A to B
-    # the bike, without demand there, counts too: -ln(exp(-1.0) + exp(-1.2)).
-    table = car_and_bike([("A", "B", "c", "car", 100.0), ("B", "A", "c", "car;bike", 100.0)]).mode_logsums.set_index(["origin", "destination"])
-    assert table.loc[("A", "B"), "logsum"] == pytest.approx(-math.log(math.exp(-1.0) + math.exp(-1.2)), rel=1e-12)
-
-
-def test_the_logsums_over_the_modes_of_every_pair_hold_every_pair():
-    assert len(car_and_bike([("A", "B", "c", "car;bike", 100.0)], skim_pairs="all").mode_logsums) == 2 * 2
-
-
-# A model makes its skims, and a run its logsums over the modes, only when they are read. A skim, and nothing else,
+# A model makes its skims only when they are read. A skim, and nothing else,
 # takes each pair's cheapest route (`RouteSet.cheapest`): no such call while the model runs, some when the skims are read.
 @pytest.fixture
 def cheapest_calls(monkeypatch):
@@ -337,13 +309,6 @@ def test_a_run_makes_its_skims_only_when_they_are_read(cheapest_calls):
     result = car_and_bike([("A", "B", "c", "car;bike", 100.0)])
     before = len(cheapest_calls)
     result.skims
-    assert (before, len(cheapest_calls) > 0) == (0, True)
-
-
-def test_a_run_makes_its_logsums_over_the_modes_only_when_they_are_read(cheapest_calls):
-    result = car_and_bike([("A", "B", "c", "car;bike", 100.0)])
-    before = len(cheapest_calls)
-    result.mode_logsums
     assert (before, len(cheapest_calls) > 0) == (0, True)
 
 
@@ -443,34 +408,9 @@ def only_inside_one_zone():
         return omn.run(TWO, demand_of(TWO, [("O", "O", "everyone", "car", 100.0)]), routes={"car": "shortest"})
 
 
-def test_a_run_whose_trips_all_stay_inside_one_zone_has_no_logsums_over_the_modes():
-    assert only_inside_one_zone().mode_logsums is None
-
-
 def test_a_run_whose_trips_all_stay_inside_one_zone_is_saved(tmp_path):
     only_inside_one_zone().save(tmp_path / "saved")
     assert omn.Result.open(tmp_path / "saved").record["found"]["trips_inside_one_zone_per_h"] == 100.0
-
-
-# The congested network above with a bike link of 3 km (12 min at 15 km/h) from Q to D; 2 000 cars from O to D, and
-# from Q to D the class rides a bike: its modes are car and bike, and the skims hold no car from Q to D. The car's
-# logsum there is that of the search at the final times (one route): c at 11.5 (at free flow by O and a, 11). So
-# the logsum over the modes is -ln(exp(-11.5) + exp(-12)).
-def test_the_logsum_over_the_modes_costs_a_mode_without_demand_at_the_pair_at_the_final_times():
-    nodes = pd.DataFrame({"node_id": ["O", "D", "Q"], "x_m": [0.0, 5000.0, -1000.0], "y_m": 0.0})
-    links = pd.DataFrame({
-        "link_id": ["a", "b", "qo", "c", "bike"], "upstream": ["O", "O", "Q", "Q", "Q"], "downstream": ["D", "D", "O", "D", "D"],
-        "modes": ["car", "car", "car", "car", "bike"], "car_time_min": [10.0, 11.0, 1.0, 11.5, np.nan],
-        "capacity_veh_h": [1000.0, np.nan, np.nan, np.nan, np.nan], "length_m": [5000.0, 5000.0, 1000.0, 6000.0, 3000.0],
-    })  # fmt: skip
-    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D", "Q"], "node_id": ["O", "D", "Q"]}))
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "bike_ride_min": 1.0}}})
-    demand = demand_of(network, [("O", "D", "c", "car", 2000.0), ("Q", "D", "c", "bike", 100.0)])
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", omn.TableWarning)
-        result = omn.run(network, demand, classes, routes={"car": "shortest"}, gap=1e-9, max_routes=1)
-    table = result.mode_logsums.set_index(["origin", "destination"])
-    assert table.loc[("Q", "D"), "logsum"] == pytest.approx(-math.log(math.exp(-11.5) + math.exp(-12.0)), rel=1e-12)
 
 
 # Common lines from O to D: line A every 10 min riding 10, line B every 20 min riding 12 (test_transit_parts.py). Under

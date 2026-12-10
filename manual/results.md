@@ -11,7 +11,6 @@ its `record`, a dict of the settings used and of what the run found.
 | `routes` | a logit assignment (road or transit) | route of a pair, class and mode |
 | `lines` | `omn.assign_transit`, `omn.run` with transit | line and call at a stop |
 | `modes` | `omn.run` | demand row and mode it may use |
-| `mode_logsums` | `omn.run`, made when read | pair of zones and class of its skims |
 | `iterations` | every model | iteration |
 
 `omn.run` puts the tables of all its modes one after the other, each row naming its `mode`.
@@ -45,9 +44,6 @@ of the link at the final times, in its cost units).
 | other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the pair's cheapest route. |
 | `access_walk_min`, `first_wait_min`, `in_vehicle_min`, `transfer_walk_min`, `transfer_wait_min`, `transfers`, `egress_walk_min`, `fare_eur` | min, min, min, min, min, transfers, min, euros | Transit only: the parts of a journey along the cheapest transit route (see [Skims](skims)). |
 | `strategy_cost`, `strategy_in_vehicle_min`, `strategy_wait_min`, `strategy_walk_min`, `strategy_transfers`, `strategy_time_min` | cost units, min, min, min, transfers, min | Transit only: the optimal strategy's expected cost and parts (see [Transit](transit)). |
-
-**mode_logsums** (`omn.run`): `origin`, `destination`, `class_id`, `logsum` (over the class's modes, without the
-ASCs; see [Skims](skims)).
 
 The skims of a model hold the pairs with demand of the mode, or every pair with `skim_pairs="all"`.
 `omn.skim(network, classes, mode, link_times=None, transit=None)` gives the skims of every pair of zones (transit
@@ -131,7 +127,7 @@ print(opened)
 ```
 
 ```
-Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes (24357 rows), skims (18680 rows), modes (18680 rows), lines (102 rows), mode_logsums (6122 rows))
+Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes (24357 rows), skims (18680 rows), modes (18680 rows), lines (102 rows))
 ```
 
 A result keeps three things in memory only, so that a result opened from a folder has none of them: the `network`

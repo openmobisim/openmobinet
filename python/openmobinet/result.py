@@ -8,7 +8,7 @@ import pandas as pd
 from openmobinet.cases import to_toml
 
 #: The tables a result can hold; a model fills those it makes.
-TABLES = ("links", "link_classes", "iterations", "routes", "skims", "modes", "lines", "mode_logsums")
+TABLES = ("links", "link_classes", "iterations", "routes", "skims", "modes", "lines")
 RECORD_FILE = "run_record.toml"
 #: What `Result.summary` shows of each mode: the record's name, then the quantity, its unit and a factor (or None).
 SUMMARY_OF_MODE = {

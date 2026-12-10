@@ -50,7 +50,7 @@ from openmobinet.demand import Demand
 from openmobinet.graph import mode_graph, thread_count
 from openmobinet.loads import RouteSource, TransitChoice
 from openmobinet.result import Result
-from openmobinet.skim import WITHOUT_COST, mode_times
+from openmobinet.skim import WITHOUT_COST
 from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, settings_of as transit_settings, settings_used as transit_settings_used
 
 #: The modes, in the order of every table.
@@ -296,53 +296,6 @@ def modes_table(rows, named, cost, asc, flows):
     )
 
 
-def mode_logsums_of(network, classes, transit, by_mode, results, rows, named, skims):
-    """The result's `mode_logsums`, made when read: per pair and class of its skims, the logsum over the class's
-    modes (those its demand rows name and that are served), -ln sum over m of exp(-L_m), L_m each mode's logsum
-    (the skims' `logsum`, without the ASCs). A mode the skims do not hold for the pair (no demand of it there) takes
-    its logsum from the same route source as its skims (`route_source`: the routes of the search at the times its
-    last assignment ended). A mode without a route adds nothing. None when the run has no skims (it assigned
-    nothing)."""
-    if skims is None:
-        return None
-    modes_of = {class_id: [m for m, mode in enumerate(MODES) if named[(rows["class_id"] == class_id).to_numpy(), m].any()] for class_id in pd.unique(rows["class_id"])}
-    pairs = skims[["origin", "destination", "class_id"]].drop_duplicates()
-    pairs = pairs[pairs["class_id"].isin(list(modes_of))].reset_index(drop=True)
-    by_key = skims.set_index(["origin", "destination", "class_id", "mode"])["logsum"]
-    logsum = np.full((len(pairs), len(MODES)), np.inf)
-    for m, mode in enumerate(MODES):
-        keys = pd.MultiIndex.from_frame(pairs.assign(mode=mode))
-        logsum[:, m] = by_key.reindex(keys).to_numpy(dtype=float)
-        unheld = {}
-        for class_id, its_modes in modes_of.items():
-            of_class = (pairs["class_id"] == class_id).to_numpy()
-            if m not in its_modes:  # not a mode of the class
-                logsum[of_class, m] = np.inf
-                continue
-            unheld[class_id] = np.flatnonzero(of_class & np.isnan(logsum[:, m]))
-        unheld = {class_id: rows_of for class_id, rows_of in unheld.items() if len(rows_of)}
-        if unheld:
-            source = route_source(network, classes, transit, mode, by_mode[mode], results.get(mode))
-            for class_id, one in source.sets({class_id: pairs.iloc[rows_of] for class_id, rows_of in unheld.items()}, search=True).items():
-                logsum[unheld[class_id], m] = one.logsum
-    least = np.min(logsum, axis=1, initial=np.inf)
-    reached = np.isfinite(least)
-    over = np.full(len(pairs), np.inf)
-    with np.errstate(invalid="ignore"):
-        over[reached] = least[reached] - np.log(np.exp(-(logsum[reached] - least[reached, None])).sum(axis=1))
-    return pairs.assign(logsum=over)
-
-
-def route_source(network, classes, transit, mode, run, result=None):
-    """The route source (`loads.RouteSource`) of a mode of a run: that of its last assignment `result` (its loads; for
-    transit, its lines at its settings `run`), or for a road mode the run did not assign the free-flow times."""
-    if mode == "transit":
-        return RouteSource(network, classes, mode, run, transit=transit)
-    if result is not None:
-        return RouteSource.of_loads(network, classes, result.loads[mode])
-    return RouteSource(network, classes, mode, run, time_min=mode_times(network, mode))
-
-
 def skims_of_run(results, record):
     """The skims of every mode of a run, made when read: each mode's own (their warnings shown once here and counted
     in the run's `record`)."""
@@ -419,7 +372,6 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         links=joined(results, "links"),
         link_classes=joined(results, "link_classes"),
         skims=lambda: skims_of_run(results, record),
-        mode_logsums=lambda: mode_logsums_of(network, classes, transit, by_mode, results, rows, named, result.skims),
         routes=joined(results, "routes"),
         lines=results["transit"].lines if "transit" in results else None,
         modes=modes_table(rows, named, cost, asc, flows),
