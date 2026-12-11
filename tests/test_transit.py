@@ -571,9 +571,10 @@ def test_who_boards_at_the_earlier_call_rides_until_the_vehicle_is_next_back_not
 
 
 def test_riders_who_stay_on_board_are_counted_on_each_segment_they_ride():
-    # Line L calls A, B, C, A, B: 100 from A to C ride the first and the second segment.
+    # Line L calls A, B, C, A, B: 100 from A to C ride the first and the second segment. (The tie rule is off: the
+    # vehicles of A's second call, 2 min to B and the same wait there, tie with waiting at A and would share them.)
     network, transit = back_at_a_stop(("A", "B", "C", "A", "B"), (2.0, 2.0, 2.0, 2.0))
-    assert run(network, transit, [("ZA", "ZC", "everyone", "transit", 100.0)]).lines["flow"].tolist() == [100.0, 100.0, 0.0, 0.0, 0.0]
+    assert run(network, transit, [("ZA", "ZC", "everyone", "transit", 100.0)], tie_tolerance=0.0).lines["flow"].tolist() == [100.0, 100.0, 0.0, 0.0, 0.0]
 
 
 def test_a_transfer_onto_the_line_does_not_wait_for_one_vehicle_as_two_either():

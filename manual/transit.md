@@ -40,8 +40,8 @@ wait for vehicles at regular intervals ([Spiess and Florian 1989](#spiess-floria
 a set of attractive lines, and the rule to board the first vehicle of them to come. Waiting for several lines
 together shortens the wait: the combined wait at a stop is `wait_factor` over the sum of the attractive lines'
 frequencies, and each line takes a share of the boardings in proportion to its frequency. Among all strategies the
-one of least expected cost is found for every destination, and the trips follow it: their flows on the lines are
-its expected flows. The skims give the strategy's expected cost as `strategy_cost`, its expected parts split as its
+one of least expected cost is found for every destination, and the trips follow it, with the lines that tie or
+nearly tie taken in as well (`tie_tolerance`, below): their flows on the lines are its expected flows. The skims give the strategy's expected cost as `strategy_cost`, its expected parts split as its
 cost is, the same parts as a route's (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
 `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`,
 `strategy_fare_eur`: the cost is each part times its coefficient), and its expected minutes walked, waited and ridden
@@ -88,17 +88,35 @@ expected time, 27.75 minutes, and the volumes are the paper's and openmobinet's 
 :alt: Step 2 of the optimal strategy: on the graph, each arc's share of the trips from O to D (1/2 on line 1, 1/2 on line 2 to Y, 1/12 on line 3 and 5/12 on line 4 from Y); beside it, the lines with each segment as wide as its volume per traveller.
 ```
 
-**Settings.** `routes="strategies"`, `wait_factor` (0.5), `threads`; and those its skims read: `max_routes` (6) and
-`nest_scale` (0.5) for the logsum over the cheapest routes, `skim_pairs` and `intrazonal_share`.
+**Ties and lines nearly as good.** A line whose ride plus the expected cost from where it leads equals the stop's
+expected cost changes that cost by nothing, so step 1 alone would board it or not by the last digit of a sum: a
+weight written as 0.3 or computed as 0.1 × 3 would load different lines. After step 1, each stop therefore also takes
+in every line that costs less than (1 + `tie_tolerance`) times the stop's least expected cost, 1 % above it by
+default, and its boardings are shared among all its attractive lines in proportion to their frequencies (step 2). A
+line is not taken in when its riders would next wait at the same stop again, or at a stop that is no nearer the
+destination: one of higher least expected cost, or of two stops of equal cost the one the search of step 1 reached
+later. Walks and rides keep their one cheapest continuation, so the rule leaves a tie between two of those alone
+(boarding at the stop here or walking on to another, alighting or riding on): there the loads can still depend on the
+last digit of a weight. The costs are compared as step 1 found them; the skims' `strategy_cost` and parts are the
+expected values of the strategy the trips follow, so where a dearer line is taken in they lie above the least, by
+less than `tie_tolerance` for each boarding of the journey. With `tie_tolerance=0` no line is taken in: the strategy
+is the one of least expected cost, and of two lines that tie one is boarded.
+
+A class that prices a later wait like the first and a transfer at nothing (a time-only class) has many ties:
+riding another line ahead to a stop where the awaited line calls too costs as much as waiting for it here. Such
+lines are then boarded too, and the boardings rise (on Delft with time-only classes by 2 %).
+
+**Settings.** `routes="strategies"`, `wait_factor` (0.5), `tie_tolerance` (0.01), `threads`; and those its skims read:
+`max_routes` (6) and `nest_scale` (0.5) for the logsum over the cheapest routes, `skim_pairs` and `intrazonal_share`.
 
 **Advantages.** It is the classical assignment of frequency-based transit, it accounts for common lines (a
 traveller served by two lines waits for whichever comes first), and it is fast: 0.02 seconds for DOTNET, 0.52
 seconds for Delft (every demand row naming transit).
 
-**Disadvantages.** Every traveller of a pair follows the one strategy of least expected cost: no trips spread to a
-dearer itinerary, even one nearly as good. There are no routes to list, so the choice of mode prices transit by its
-routes (below), and the interactive map of a run draws those routes (that of `omn.assign_transit` by optimal
-strategies draws none).
+**Disadvantages.** Every traveller of a pair follows one strategy: but for the lines within `tie_tolerance`, no
+trips spread to a dearer itinerary, even one nearly as good. There are no routes to list, so the choice of mode
+prices transit by its routes (below), and the interactive map of a run draws those routes (that of
+`omn.assign_transit` by optimal strategies draws none).
 
 ## Logit transit routes
 

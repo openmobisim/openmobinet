@@ -568,7 +568,7 @@ def test_a_scale_of_zero_is_refused():
 def test_the_record_of_a_run_by_strategies_holds_the_settings_its_skims_read():
     # The skims give the cheapest routes and their logsum: they read max_routes and nest_scale.
     network, transit = one_transfer()
-    assert sorted(run(network, transit, JOURNEY).record["settings"]) == ["max_routes", "nest_scale", "routes", "skim_pairs", "threads", "wait_factor"]
+    assert sorted(run(network, transit, JOURNEY).record["settings"]) == ["max_routes", "nest_scale", "routes", "skim_pairs", "threads", "tie_tolerance", "wait_factor"]
 
 
 def test_the_record_of_a_run_by_routes_holds_their_number_and_scale():
