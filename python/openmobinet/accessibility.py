@@ -12,8 +12,9 @@ With i the zone of origin, j a zone of destination, D_j the opportunities of zon
 - logsum (their eqs. 4 and 5, with the opportunities in the utility of a destination, V_ij = ln D_j - beta c_ij):
                                         A_i = (1 / beta) ln sum_j D_j exp(-beta c_ij), in the unit of c
 
-Each sum runs over every zone j of the skims, the zone itself included (at its zone-to-itself value); a pair
-without a route (an infinite or missing value) reaches nothing. Contour and gravity count opportunities; the logsum
+Each sum runs over every zone j of the skims, the zone itself included when the skims hold it (at its
+zone-to-itself value; leave those rows out to leave a zone's own opportunities out); a pair without a route (an
+infinite or missing value) reaches nothing. Contour and gravity count opportunities; the logsum
 is a benefit in the unit of its column (larger is better): only its differences between two situations mean
 something, since its level moves with the unit of D. Each measure returns one row per zone of origin, class and
 mode: `zone_id`, `class_id`, `mode` and `accessibility`.
@@ -184,7 +185,7 @@ def _pairs(skims, opportunities, column):
     """One row per pair of the skims: its groups (`class_id`, `mode` where the skims have them), `origin`,
     `destination`, its value `c` of `column` (infinite where missing: no route) and its destination's
     opportunities `D` (zero where not given, warned). Warns when a class's and mode's skims lack a pair of an
-    origin they hold with a zone they hold, and when a pair is given twice (the first kept)."""
+    origin they hold with another zone they hold, and when a pair is given twice (the first kept)."""
     absent = [name for name in ("origin", "destination", column) if name not in skims.columns]
     if absent:
         raise ValueError(f"the skims have no column {', '.join(absent)}")
@@ -210,12 +211,14 @@ def _pairs(skims, opportunities, column):
     pairs["D"] = given.reindex(pairs["destination"]).fillna(0.0).to_numpy()
     short = []
     for key, one in pairs.groupby(groups, sort=False) if groups else [(None, pairs)]:
-        # Every origin held should reach every zone held, as an origin or a destination (itself included).
+        # Every origin held should have a row to every other zone held, as an origin or a destination. A zone to
+        # itself is not asked for: skims without it leave a zone's own opportunities out, by the user's choice.
         zones = set(one["origin"]) | set(one["destination"])
-        expected = one["origin"].nunique() * len(zones)
-        if len(one) < expected:
+        between = one[one["origin"] != one["destination"]]
+        expected = one["origin"].nunique() * (len(zones) - 1)
+        if len(between) < expected:
             name = "" if key is None else " ".join(map(str, np.atleast_1d(key))) + ": "
-            short.append(f"{name}{len(one)} of {expected} pairs")
+            short.append(f"{name}{len(between)} of {expected} pairs of different zones")
     tables.warn(counts, "pairs_missing", short, "class and mode skims without every pair of their zones (a missing pair reaches nothing)")  # fmt: skip
     pairs.attrs["groups"] = groups
     return pairs

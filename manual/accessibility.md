@@ -24,7 +24,7 @@ pandas and numpy, short enough to read in a few minutes.
 
 - **Skims of every pair of zones**: `omn.skim(network, classes, mode=...)` (at free-flow times, or at the times
   given in `link_times`), or the `skims` of a result run with `skim_pairs="all"` (see [Skims](skims)). Each class
-  and mode is measured apart. Every zone of origin in the skims should have a row to every zone they hold: when
+  and mode is measured apart. Every zone of origin in the skims should have a row to every other zone they hold: when
   pairs are missing (the default `skims` of a result hold only the pairs with demand), a warning says so and a
   missing pair reaches nothing. A pair given twice is counted once (warned).
 - **Opportunities**: a Series (or a dict) of each zone's opportunities, indexed by `zone_id`: jobs, shops,
@@ -36,9 +36,30 @@ pandas and numpy, short enough to read in a few minutes.
 
 Each measure returns one row per zone of origin, class and mode: `zone_id`, `class_id`, `mode` and
 `accessibility`. The sums run over every zone of destination, the zone itself included at its zone-to-itself value
-(`intrazonal_share` times the value to its nearest zone; see [Skims](skims)); a pair without a route reaches
-nothing. No threshold and no decay has a default: their values depend on the mode, the purpose of the trips and
+(`intrazonal_share` times the value to its nearest zone; see [Skims](skims)) when the skims hold that row; a pair
+without a route reaches nothing. No threshold and no decay has a default: their values depend on the mode, the purpose of the trips and
 the place, and are estimated from travel behaviour ([Geurs and van Wee 2004](#geurs-van-wee-2004)).
+
+## Your own inputs
+
+Nothing in the add-on assumes what the opportunities, the weights or the costs are: they are inputs, as in Geurs
+and van Wee's measures. The example below takes the trips each zone attracts as a stand-in for its opportunities
+only because the built-in cases hold no jobs or residents; a study gives its own.
+
+- **Skims from elsewhere.** Any table with `origin`, `destination` and the column to measure works (`class_id` and
+  `mode` are optional): a travel-time matrix of another model, written one pair per row.
+- **A zone's own opportunities.** They count when the skims hold the zone-to-itself row. To leave them out, leave
+  those rows out.
+- **Another impedance function.** The gravity measure decays by the negative exponential, the form most used
+  ([Geurs and van Wee 2004](#geurs-van-wee-2004)). Others follow from a column made for them: the power function
+  $D_j\, c_{ij}^{-\beta}$ is the gravity measure of a column holding $\ln c_{ij}$, and the Gaussian
+  $D_j\, e^{-\beta c_{ij}^2}$ that of a column holding $c_{ij}^2$.
+- **Your own attractiveness.** When a destination choice model gives each zone an attractiveness $a_j$ (its utility
+  apart from the cost of getting there), its logsum is the logsum measure with $D_j = e^{a_j}$ as the
+  opportunities.
+
+Not in the add-on: the contour's other form (the time needed to reach a given number of opportunities) and the
+measures with competition (below).
 
 ## The three measures
 

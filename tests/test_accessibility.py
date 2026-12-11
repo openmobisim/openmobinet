@@ -99,14 +99,31 @@ def test_a_zone_missing_from_the_opportunities_is_warned_once_and_counted():
 def test_skims_without_every_pair_are_warned_with_the_pairs_they_hold():
     skims = skims_of()
     skims = skims[~((skims["origin"] == "A") & (skims["destination"] == "C"))]
-    assert "8 of 9 pairs" in only_warning("pairs_missing", accessibility.contour, skims, OPPORTUNITIES, 12.0)
+    # A to C missing: 5 of the 6 pairs of different zones.
+    assert "5 of 6 pairs" in only_warning("pairs_missing", accessibility.contour, skims, OPPORTUNITIES, 12.0)
 
 
 def test_skims_without_a_zone_as_destination_are_warned():
-    # No row to C: A, B and C as origins with three zones among them, 6 of 9 pairs.
+    # No row to C: A, B and C as origins with three zones among them, 4 of the 6 pairs of different zones.
     skims = skims_of()
     skims = skims[skims["destination"] != "C"]
-    assert "6 of 9 pairs" in only_warning("pairs_missing", accessibility.contour, skims, OPPORTUNITIES, 12.0)
+    assert "4 of 6 pairs" in only_warning("pairs_missing", accessibility.contour, skims, OPPORTUNITIES, 12.0)
+
+
+def test_skims_without_a_zone_to_itself_leave_its_own_opportunities_out():
+    # Without the rows of a zone to itself, at T = 12 min A reaches B (10) only: 50; B reaches A (10): 100.
+    skims = skims_of()
+    skims = skims[skims["origin"] != skims["destination"]]
+    assert by_zone(accessibility.contour(skims, OPPORTUNITIES, 12.0)) == {"A": 50.0, "B": 100.0, "C": 0.0}
+
+
+def test_skims_without_a_zone_to_itself_are_not_warned():
+    skims = skims_of()
+    skims = skims[skims["origin"] != skims["destination"]]
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("always")
+        accessibility.contour(skims, OPPORTUNITIES, 12.0)
+    assert [str(w.message) for w in shown] == []
 
 
 def test_a_pair_given_twice_counts_once():
