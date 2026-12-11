@@ -27,6 +27,15 @@ links whose `road_class` is `connector`. A connector is a link like any other: i
 and its flow is in the result's `links` table. The hours and kilometres travelled of a result's summary leave the
 connectors out; the mean time of a trip counts them.
 
+A connector's time can also hold what the network does not. A static network has no junctions and no parking: a car
+drives every link at its speed limit and stops nowhere. Such models account for the delay of junctions either by
+lower speeds on urban links or by time added where trips enter and leave the network. The built-in Delft does the
+latter: a connector that serves cars takes 5 minutes by car (its `car_time_min`), the time to park and to walk
+between the car and the trip's end, at each end of a car trip; speeds and capacities stay as the data give them,
+and bikes and walkers take the connector at their own speeds. Its car trips between its own zones then average
+16.2 km/h door to door (3.92 km in 14.5 minutes, at the default run) instead of about 47 km/h without the
+connectors' time.
+
 ## Giving zones a centroid: `network.connect`
 
 A zone whose `node_id` is missing (or names no node) has no node yet, and its trips cannot be assigned. When the

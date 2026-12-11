@@ -475,3 +475,19 @@ def test_under_the_logit_transit_is_shown_by_the_minutes_along_its_cheapest_rout
         warnings.simplefilter("ignore", omn.TableWarning)
         result = omn.assign_transit(network, transit, demand_of(network, [("O", "D", "everyone", "transit", 100.0)]), routes="logit")
     assert shown_minutes(result.skims, transit_method(result.record)).tolist() == pytest.approx([15.0], rel=1e-12)
+
+
+def test_the_route_based_sue_keeps_each_pairs_routes_whatever_the_demand():
+    # Its route sets are made once, at free-flow costs (SPEC, "Logit choice of route"), so a pair's car logsum moves
+    # only with its routes' costs: on DOTNET the same routes, pair by pair, at its demand and at twice its demand.
+    case = omn.case("dotnet")
+
+    def routes(demand):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", omn.TableWarning)
+            result = omn.assign(case.network, demand, case.classes, mode="car", route_set="fixed")
+        return set(zip(result.routes["origin"], result.routes["destination"], result.routes["class_id"], result.routes["links"].map(str)))
+
+    once = routes(case.demand)
+    assert len(once) > 0
+    assert routes(case.demand.scale(2.0)) == once

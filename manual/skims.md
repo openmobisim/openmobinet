@@ -22,6 +22,15 @@ A skim gives each pair two costs, neither with the mode's alternative-specific c
   that of the route-set search of a fixed set (see [Route sets](route-sets)), done at the last costs. Walkers take
   their shortest path alone, so walking's logsum is its cost.
 
+A logsum is the expected satisfaction of a choice among routes, written as a cost: every route's cost counts, and
+more routes of similar cost make it better (lower). So compare the logsums of two runs only over the same routes.
+Under the route-based SUE (`route_set = "fixed"`) a pair with demand keeps the routes its set was made with at free
+flow, so its logsum moves only with those routes' costs, never by a change of routes: on both built-in cases every
+such car logsum gets worse at demand x1.5 and again at x2, none better. Under the DUE (the routes its equilibrium
+uses, which congestion brings into use one by one) and the link-based SUE (whose sets grow with congestion), and for
+a pair without demand under any of them (its routes searched at each run's own costs), the set changes from one
+run to another: such a logsum can get better while every one of its routes gets worse.
+
 openmobinet gives skims in two ways:
 
 - **A model's result** holds `result.skims`: by default the pairs with demand of each mode (`skim_pairs =

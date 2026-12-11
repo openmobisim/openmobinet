@@ -96,7 +96,10 @@ $\frac{1}{\beta} \ln \sum_j e^{-\beta c_{ij}}$, in which every zone counts alike
 By default $c_{ij}$ is the pair's logsum over its routes (see [Skims](skims)), in the class's cost units, and
 $\beta$ is per cost unit. Larger is better. Divide by the class's time coefficient (for example `car_drive_min`)
 to read it in minutes, or by `money_eur` to read it in euros: the consumer surplus of
-[Ben-Akiva and Lerman (1985)](#ben-akiva-lerman-1985). Only differences between two situations mean something:
+[Ben-Akiva and Lerman (1985)](#ben-akiva-lerman-1985). Take the route logsums of both situations from the
+route-based SUE (`route_set = "fixed"`), whose route sets stay the same for every pair with demand (a pair without
+demand takes routes searched at each run's own costs; see [Skims](skims)). Only differences
+between two situations mean something:
 the level moves with the unit of $D$ (counting opportunities in thousands moves every zone's value by
 $\frac{1}{\beta}\ln 1000$). So compare a zone's logsum before and after a project, not two zones' levels, and do
 not take a Gini coefficient of it. A zone that reaches no opportunity has minus infinity.

@@ -97,8 +97,8 @@ mode shares little:
 |---|---|---|---|---|
 | DOTNET, defaults | 5 | 0.0041 | 1.06 | 0.024 (transit) |
 | DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | 0.00018 | 13.08 | |
-| Delft, defaults | 1 | 0.0032 | 2.17 | 0.008 (bike and car) |
-| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | 0.000031 | 21.22 | |
+| Delft, defaults | 1 | 0.0034 | 2.31 | 0.022 (car) |
+| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | 0.000033 | 21.85 | |
 
 (Run times on the laptop of [Getting started](getting-started): at the defaults the median of three runs after a
 first one; with 100 iterations one run.)

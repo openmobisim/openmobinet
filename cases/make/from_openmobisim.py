@@ -23,6 +23,9 @@ How the published trips become zones and a demand table:
    street node (an end of a car link that is not a motorway, a trunk road or one of their ramps, of a bike link and
    of a walk link) lies within 250 m of the centre, it stands on the straight line from the nearest street node to
    the centre, 100 m from that node. A centroid never stands on a node: one within 1 m of a node stops the script.
+   A connector that serves cars takes `CAR_CONNECTOR_MIN` (5 min) by car, in the column `car_time_min`: the time to
+   park and to walk between the car and the trip's end, which a network without junctions and parking does not
+   otherwise hold (its length and its speeds stay as `connect` gives them; bikes and walkers take its length).
 7. The published nodes and links stay unchanged and in their order; the centroids and connectors follow them.
 8. The demand counts the trips (one trip each, all departing within one hour) per origin zone, destination zone,
    class and set of modes.
@@ -73,6 +76,7 @@ MODES = ("car", "bike", "walk")
 # these (and of a bike link and of a walk link).
 NOT_FOR_CENTROIDS = ("motorway", "motorway_link", "trunk", "trunk_link")
 STREET_WITHIN_M = 250.0  # a centroid has a street node within this, metres (the longest connector of `connect`)
+CAR_CONNECTOR_MIN = 5.0  # minutes a car connector takes: parking, and walking between the car and the trip's end
 FROM_STREET_M = 100.0  # else it stands this far from the nearest street node, towards its zone's centre, metres
 OFF_NODES_M = 1.0  # a centroid nearer than this to any node stops the script, metres
 HOUR_S = (27_000, 30_600)  # every departure is in [07:30, 08:30), seconds after midnight
@@ -333,7 +337,8 @@ def append_rows(published, rows):
 
 def write_network(in_folder, out_folder, new_nodes, new_links):
     """nodes.parquet and links.parquet: the published files when nothing is added, else the published rows
-    unchanged and in their order, then the centroids (nodes gain the column `through`) and the connectors."""
+    unchanged and in their order, then the centroids (nodes gain the column `through`) and the connectors (links
+    gain the column `car_time_min`: `CAR_CONNECTOR_MIN` on a connector that serves cars, missing elsewhere)."""
     if len(new_nodes) == 0 and len(new_links) == 0:
         for name in ("nodes", "links"):
             shutil.copyfile(in_folder / f"{name}.parquet", out_folder / f"{name}.parquet")
@@ -342,7 +347,9 @@ def write_network(in_folder, out_folder, new_nodes, new_links):
     nodes = nodes.append_column("through", pa.array([True] * nodes.num_rows, type=pa.bool_()))
     write(append_rows(nodes, new_nodes.assign(through=False)), out_folder / "nodes.parquet")
     links = pq.read_table(in_folder / "links.parquet")
-    write(append_rows(links, new_links), out_folder / "links.parquet")
+    links = links.append_column("car_time_min", pa.array([None] * links.num_rows, type=pa.float64()))
+    by_car = new_links["modes"].str.split(";").apply(lambda modes: "car" in modes)
+    write(append_rows(links, new_links.assign(car_time_min=np.where(by_car, CAR_CONNECTOR_MIN, np.nan))), out_folder / "links.parquet")
 
 
 def write_tables(out_folder, zones, zone_points, demand, stops, lines, line_stops):
