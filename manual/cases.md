@@ -37,6 +37,8 @@ of modes; and each transit line's headway is the timetable's mean over two hours
   cases (CC BY 4.0). Credit: "© OpenStreetMap contributors", shown in the footer of its interactive maps. Besides
   the four classes of DOTNET it has `goods` (by car), `from_outside_car` (by car) and `from_outside_transit` (by
   transit, some of them also by bike): trips that enter or leave the study area through its 16 outside zones.
+  Its connectors that serve cars take 5 minutes each by car, the time to park and to walk to the car (see
+  [Zones, centroids and connectors](zones)).
 
 Reading Delft warns about 909 stops of the national timetable that are more than 1 500 m from every node of its
 walking network (`stops_far_from_network`: the lines' vehicles pass them, nobody boards or alights there) and about

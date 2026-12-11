@@ -236,7 +236,7 @@ def test_delft_rows_other_than_centroids_and_connectors_are_the_published_rows(f
     if file == "nodes":
         rows = rows[rows["through"]].drop(columns="through")
     else:
-        rows = rows[rows["road_class"] != "connector"]
+        rows = rows[rows["road_class"] != "connector"].drop(columns="car_time_min")
     text = rows.to_csv(index=False, lineterminator="\n")
     assert hashlib.sha256(text.encode("utf-8")).hexdigest() == DELFT_ROWS[file]
 
@@ -294,6 +294,20 @@ def zones_on_network_nodes(name):
     """The zones whose node is a network node (`through` true), not a centroid."""
     zones, through = table(name, "zones"), table(name, "nodes").set_index("node_id")["through"]
     return zones[zones["node_id"].map(through).eq(True)]
+
+
+def test_every_delft_connector_serving_cars_takes_5_min_by_car():
+    # The time to park and to walk between the car and the trip's end: 5 min at each end of a car trip.
+    links = table("delft", "links")
+    by_car = (links["road_class"] == "connector") & links["modes"].str.split(";").apply(lambda modes: "car" in modes)
+    assert by_car.sum() > 0
+    assert (links.loc[by_car, "car_time_min"] == 5.0).all()
+
+
+def test_no_delft_link_but_a_car_connector_has_a_car_time():
+    links = table("delft", "links")
+    by_car = (links["road_class"] == "connector") & links["modes"].str.split(";").apply(lambda modes: "car" in modes)
+    assert links.loc[~by_car, "car_time_min"].isna().all()
 
 
 def test_no_delft_connector_has_length_0():
