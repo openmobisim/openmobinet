@@ -54,6 +54,16 @@ pip install openmobinet
 - [The methods and their tests](tests): what the tests of each method check, and where their expected values come
   from.
 
+## Add-ons
+
+The add-ons are analysis built on the model's results, apart from the model itself. They were made for teaching:
+each follows the methods of a university course on the design and optimisation of transport networks, and each
+page gives the works its formulas come from.
+
+- [Accessibility](accessibility): how many opportunities each zone reaches, by the contour, gravity and logsum
+  measures of Geurs and van Wee (2004), and how equally they are spread, by the Lorenz curve and the Gini
+  coefficient.
+
 ## References
 
 - [References](references): the works the manual cites, each with its link.
@@ -104,6 +114,13 @@ figures
 
 benchmarks
 tests
+```
+
+```{toctree}
+:hidden:
+:caption: Add-ons
+
+accessibility
 ```
 
 ```{toctree}

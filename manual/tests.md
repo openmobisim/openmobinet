@@ -1,6 +1,6 @@
 # The methods and their tests
 
-openmobinet's test suite, in the folder `tests/` of the repository, holds 35 files of 876 test functions, run with
+openmobinet's test suite, in the folder `tests/` of the repository, holds 40 files of 990 test functions, run with
 `pytest`. Its rule is that no expected value is the package's own output: every value a test compares with comes
 from theory, from a derivation by hand, from a published result, from another tool (networkx, or a brute force
 written in the test), or from a property that must hold (conservation of flow, a bound, the same result at any
@@ -53,6 +53,7 @@ number of threads). There are two kinds:
 | The choice of mode (`omn.run`) | The fixed point of the mode loop, the mode gap and the steps, the nested logit, which routes price each mode | A bisection root; closed forms of the logit and the nested logit; a loop worked by hand |
 | The interactive map | The page's data read back: positions, flows, zones, journeys, the names of the assignments; a self-contained file | Hand values and the tables the page was written from |
 | Figures | What is drawn, sizes and colours | Counts and areas by hand; openmobisim's colours |
+| Accessibility (an add-on) | The contour, gravity and logsum measures (a pair at the threshold, a zone's own opportunities, a pair without a route, the opportunities in the logsum, its unit, zones far away), each class and mode apart, the warnings; the Gini coefficient and the Lorenz curve, with and without weights | Hand values on three zones; on DOTNET, the contour against networkx's least times; the Gini coefficient against its sorted formula and against the mean difference over every pair written in the test, and twice the area under the Lorenz curve by trapezoids |
 | The built-in cases | Zones, demand and transit lines | Recounted from the published trips and timetables of openmobisim's example cases (Zenodo), with readers written in the tests; file checksums |
 
 Some tests compare one output of the package with another where that is the property to check: the GMNS Plus

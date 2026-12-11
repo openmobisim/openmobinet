@@ -37,6 +37,12 @@ Wakolbinger, T. (2005). On a paradox of traffic planning. *Transportation Scienc
 **Bureau of Public Roads (1964).** *Traffic Assignment Manual.* U.S. Department of Commerce, Urban Planning
 Division, Washington, D.C. The delay function of a link.
 
+(ceriani-verme-2012)=
+**Ceriani, L., and Verme, P. (2012).** The origins of the Gini index: extracts from *Variabilità e Mutabilità* (1912)
+by Corrado Gini. *Journal of Economic Inequality*, 10(3), 421–443.
+[doi:10.1007/s10888-011-9188-x](https://doi.org/10.1007/s10888-011-9188-x). Gini's mean difference and his index,
+in English.
+
 (dafermos-1972)=
 **Dafermos, S. C. (1972).** The traffic assignment problem for multiclass-user transportation networks.
 *Transportation Science*, 6(1), 73–87. [doi:10.1287/trsc.6.1.73](https://doi.org/10.1287/trsc.6.1.73). Classes
@@ -56,6 +62,12 @@ variational inequality.
 problem. *Transportation Research Part B*, 30(2), 115–131.
 [doi:10.1016/0191-2615(95)00026-7](https://doi.org/10.1016/0191-2615(95)00026-7). Route sets that grow during a
 stochastic user equilibrium.
+
+(delbosc-currie-2011)=
+**Delbosc, A., and Currie, G. (2011).** Using Lorenz curves to assess public transport equity. *Journal of
+Transport Geography*, 19(6), 1252–1259.
+[doi:10.1016/j.jtrangeo.2011.02.008](https://doi.org/10.1016/j.jtrangeo.2011.02.008). The Lorenz curve and the
+Gini coefficient of a transport supply over a population.
 
 (dijkstra-1959)=
 **Dijkstra, E. W. (1959).** A note on two problems in connexion with graphs. *Numerische Mathematik*, 1, 269–271.
@@ -83,11 +95,27 @@ the equilibrium; Frank-Wolfe and its biconjugate form come close to the proporti
 **Frank, M., and Wolfe, P. (1956).** An algorithm for quadratic programming. *Naval Research Logistics Quarterly*,
 3(1–2), 95–110. [doi:10.1002/nav.3800030109](https://doi.org/10.1002/nav.3800030109).
 
+(geurs-van-wee-2004)=
+**Geurs, K. T., and van Wee, B. (2004).** Accessibility evaluation of land-use and transport strategies: review
+and research directions. *Journal of Transport Geography*, 12(2), 127–140.
+[doi:10.1016/j.jtrangeo.2003.10.005](https://doi.org/10.1016/j.jtrangeo.2003.10.005). The components of
+accessibility; the contour, potential (gravity) and logsum measures.
+
+(gini-1912)=
+**Gini, C. (1912).** *Variabilità e mutabilità: contributo allo studio delle distribuzioni e delle relazioni
+statistiche.* Tipografia di P. Cuppini, Bologna. The mean difference and the index of concentration (in English:
+Ceriani and Verme 2012).
+
 (leblanc-1975)=
 **LeBlanc, L. J., Morlok, E. K., and Pierskalla, W. P. (1975).** An efficient approach to solving the road network
 equilibrium traffic assignment problem. *Transportation Research*, 9(5), 309–318.
 [doi:10.1016/0041-1647(75)90030-1](https://doi.org/10.1016/0041-1647(75)90030-1). Frank and Wolfe's method for
 the user equilibrium.
+
+(lorenz-1905)=
+**Lorenz, M. O. (1905).** Methods of measuring the concentration of wealth. *Publications of the American
+Statistical Association*, 9(70), 209–219. [doi:10.2307/2276207](https://doi.org/10.2307/2276207). The Lorenz
+curve.
 
 (mcfadden-1978)=
 **McFadden, D. (1978).** Modelling the choice of residential location. In A. Karlqvist, L. Lundqvist, F. Snickars
