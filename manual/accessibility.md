@@ -24,11 +24,12 @@ pandas and numpy, short enough to read in a few minutes.
 
 - **Skims of every pair of zones**: `omn.skim(network, classes, mode=...)` (at free-flow times, or at the times
   given in `link_times`), or the `skims` of a result run with `skim_pairs="all"` (see [Skims](skims)). Each class
-  and mode is measured apart. When a class's and mode's skims lack pairs (the default `skims` of a result hold only
-  the pairs with demand), a warning says so and a missing pair reaches nothing.
+  and mode is measured apart. Every zone of origin in the skims should have a row to every zone they hold: when
+  pairs are missing (the default `skims` of a result hold only the pairs with demand), a warning says so and a
+  missing pair reaches nothing. A pair given twice is counted once (warned).
 - **Opportunities**: a Series (or a dict) of each zone's opportunities, indexed by `zone_id`: jobs, shops,
   residents, or, as a proxy where the case has none, the trips each zone attracts. A zone it does not give has
-  none.
+  none (warned), and so has a zone whose opportunities are missing, infinite or negative (warned).
 - **The value that separates zones**, the argument `column`: by default the minutes (`time_min`) for the contour
   and gravity measures, and the logsum over a pair's routes (`logsum`, in the class's cost units) for the logsum
   measure. Any column of the skims can be taken instead: `cost`, `length_m`, a transit part, an attribute.
@@ -91,7 +92,8 @@ in this add-on.
 
 ## How equally it is spread: the Lorenz curve and the Gini coefficient
 
-`lorenz(values, weights=None)` sorts the zones from the least value and returns, from (0, 0) to (1, 1), the
+`lorenz(values, weights=None)` takes the values and the weights as Series or dicts by `zone_id`, matched zone by
+zone (a zone without a weight is left out), or as lists of the same length, matched by position. It sorts the zones from the least value and returns, from (0, 0) to (1, 1), the
 cumulative share of the zones (or of their weights, such as the residents or the trips each zone sends) in
 `weight_share` against the cumulative share of the value (each value times its weight) in `value_share`
 ([Lorenz 1905](#lorenz-1905)). On the line of equality every zone has the same value; the farther the curve sags
@@ -114,8 +116,9 @@ each pair weighed by the product of their weights, over twice the weighted mean.
 same value and $(n-1)/n$ when one zone of $n$ holds it all (0.976 for 41 zones of equal weight). Weights by people
 (the residents, or the trips sent) measure the inequality among people rather than among zones of different sizes
 ([Delbosc and Currie 2011](#delbosc-currie-2011) do so for the supply of public transport). A missing value or
-weight leaves its zone out, as does a negative weight (each warned); with negative values the coefficient is no
-longer between 0 and 1 (warned).
+weight, or an infinite one, leaves its zone out, as does a negative weight (each warned); with negative values the
+coefficient is no longer between 0 and 1 (warned). When every value is 0 the coefficient is 0; when the values sum
+to 0 without being all 0 it does not exist (a difference over twice a mean of 0) and is missing (warned).
 
 ## An example: DOTNET
 
@@ -137,8 +140,8 @@ omn.plot.zones(dotnet.network, bike, label="trips attracted within 15 min by bik
 
 The run (its car times congested) takes about a second, the measures a few hundredths of a second. DOTNET's 41
 zones attract 39 919 trips per hour in all. For the class `car_and_bike`, with illustrative decays per minute for
-the gravity measure (0.08 by car, 0.10 by transit, 0.15 by bike, 0.30 on foot), each zone weighed by the trips it
-sends:
+the gravity measure (0.08 by car, 0.10 by transit, 0.15 by bike, 0.30 on foot); the means, least and greatest are
+over the zones alike, and the Gini coefficients weigh each zone by the trips it sends:
 
 | Mode | Trips attracted within 15 min, mean over the zones (trips/h) | Least zone (trips/h) | Greatest zone (trips/h) | Gini of the contour | Gravity, mean over the zones | Gini of the gravity |
 |---|---|---|---|---|---|---|
@@ -148,9 +151,9 @@ sends:
 | transit | 15 085.2 | 0 | 33 172 | 0.536 | 8 608.2 | 0.395 |
 
 By car almost every zone reaches the whole city within 15 minutes, so the car's spread is nearly equal; on foot
-and by bike the centre reaches far more than the edges. By transit one zone reaches nothing within 15 minutes, not
-even its own opportunities: a transit journey holds a ride, and a zone's skim to itself is half its journey to the
-nearest zone.
+and by bike the centre reaches far more than the edges. By transit four zones reach nothing within 15 minutes,
+not even their own opportunities: a transit journey holds a ride, and a zone's skim to itself is half its journey to
+the nearest zone (17.5 minutes for each of the four).
 
 ```{figure} _static/figures/accessibility_dotnet.png
 :alt: DOTNET's zones filled by the trips attracted within 15 minutes by bike, and the Lorenz curves of that measure for car, transit, bike and walk.
@@ -165,13 +168,17 @@ Each is counted under its name and shown once per call, and the work goes on (se
 
 | Name | When |
 |---|---|
-| `pairs_missing` | A class's and mode's skims lack pairs of their zones; a missing pair reaches nothing. |
+| `pairs_missing` | A class's and mode's skims lack a pair of a zone of origin they hold with a zone they hold; a missing pair reaches nothing. |
+| `duplicate_pairs` | A pair is given twice in one class's and mode's skims; the first is kept. |
 | `zones_without_opportunities` | A zone of destination is not in the opportunities; it has none. |
-| `invalid_opportunities` | A zone's opportunities are missing or negative; it has none. |
-| `negative_decay` | The gravity's decay is below zero, so that farther opportunities weigh more. |
+| `invalid_opportunities` | A zone's opportunities are missing, infinite or negative; it has none. |
+| `negative_decay` | The decay is below zero, so that farther opportunities weigh more. |
 | `no_opportunity_reached` | A zone of origin reaches no opportunity; its logsum is minus infinity. |
-| `missing_values`, `negative_weights` | A value or weight of `gini` or `lorenz` is missing, or a weight negative; the zone is left out. |
+| `missing_values`, `negative_weights` | A value or weight of `gini` or `lorenz` is missing or infinite, or a weight negative; the zone is left out. |
 | `negative_values` | A value of `gini` or `lorenz` is negative; the coefficient is no longer between 0 and 1. |
+| `zero_total` | The values of `gini` or `lorenz` sum to 0 without being all 0; the shares and the coefficient are missing. |
 
-A threshold that is not a number, a decay that is not a finite number (for the logsum, one not above 0), or skims
-without the column asked for are refused with an error.
+Refused with an error, as the work cannot be done: a threshold that is not a number; a decay that is not a finite
+number, or for the logsum a decay of 0 (it divides by it); skims without the column asked for; opportunities that
+give one zone twice; for `gini` and `lorenz`, weights in a list of another length than the values, or no zone with
+a value and a positive weight.

@@ -1,6 +1,6 @@
 # The methods and their tests
 
-openmobinet's test suite, in the folder `tests/` of the repository, holds 40 files of 990 test functions, run with
+openmobinet's test suite, in the folder `tests/` of the repository, holds 40 files of 1 010 test functions, run with
 `pytest`. Its rule is that no expected value is the package's own output: every value a test compares with comes
 from theory, from a derivation by hand, from a published result, from another tool (networkx, or a brute force
 written in the test), or from a property that must hold (conservation of flow, a bound, the same result at any

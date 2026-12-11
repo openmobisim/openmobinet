@@ -1,7 +1,7 @@
 """Accessibility: the contour, gravity and logsum measures of Geurs and van Wee (2004) from a skims table, and the
 Lorenz curve and Gini coefficient of a value over zones. Every expected value is worked out by hand in its comment,
-or comes from networkx or from a formula written out in the test (the lecture's sorted form of the Gini coefficient,
-its mean difference over pairs, the area under the Lorenz curve by trapezoids)."""
+or comes from networkx or from a formula written out in the test (the sorted formula of the Gini coefficient, its
+mean difference over pairs, the area under the Lorenz curve by trapezoids)."""
 
 import math
 import warnings
@@ -36,6 +36,16 @@ def skims_of(minutes=MINUTES, class_id="c", mode="car", per_minute=0.1):
 
 def by_zone(table):
     return table.set_index("zone_id")["accessibility"].to_dict()
+
+
+def only_warning(name, function, *args, **kwargs):
+    """The one warning that the call shows, checked to be the warning `name`; its message."""
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("always")
+        function(*args, **kwargs)
+    messages = [str(w.message) for w in shown if issubclass(w.category, omn.TableWarning)]
+    assert len(messages) == 1 and messages[0].startswith(f"{name}: "), messages
+    return messages[0]
 
 
 def quiet(function, *args, **kwargs):
@@ -76,21 +86,66 @@ def test_each_class_and_mode_has_its_own_accessibility():
 
 
 def test_a_zone_missing_from_the_opportunities_counts_none():
-    # Without C's opportunities, C reaches B (15) and C (4) at T = 15 min: 50.
-    result = quiet(accessibility.contour, skims_of(), OPPORTUNITIES.drop("C"), 15.0)
+    # Without C's opportunities, C reaches B (15) and C (4) at T = 16 min: 50.
+    result = quiet(accessibility.contour, skims_of(), OPPORTUNITIES.drop("C"), 16.0)
     assert by_zone(result)["C"] == 50.0
 
 
 def test_a_zone_missing_from_the_opportunities_is_warned_once_and_counted():
-    with pytest.warns(omn.TableWarning, match="zones_without_opportunities: 1 "):
-        accessibility.contour(skims_of(), OPPORTUNITIES.drop("C"), 15.0)
+    message = only_warning("zones_without_opportunities", accessibility.contour, skims_of(), OPPORTUNITIES.drop("C"), 16.0)
+    assert message.startswith("zones_without_opportunities: 1 ")
 
 
 def test_skims_without_every_pair_are_warned_with_the_pairs_they_hold():
     skims = skims_of()
     skims = skims[~((skims["origin"] == "A") & (skims["destination"] == "C"))]
-    with pytest.warns(omn.TableWarning, match="pairs_missing: 1 .*8 of 9"):
-        accessibility.contour(skims, OPPORTUNITIES, 12.0)
+    assert "8 of 9 pairs" in only_warning("pairs_missing", accessibility.contour, skims, OPPORTUNITIES, 12.0)
+
+
+def test_skims_without_a_zone_as_destination_are_warned():
+    # No row to C: A, B and C as origins with three zones among them, 6 of 9 pairs.
+    skims = skims_of()
+    skims = skims[skims["destination"] != "C"]
+    assert "6 of 9 pairs" in only_warning("pairs_missing", accessibility.contour, skims, OPPORTUNITIES, 12.0)
+
+
+def test_a_pair_given_twice_counts_once():
+    # A to B given twice: A still reaches A and B at T = 12 min, 150.
+    skims = skims_of()
+    skims = pd.concat([skims, skims[(skims["origin"] == "A") & (skims["destination"] == "B")]])
+    assert by_zone(quiet(accessibility.contour, skims, OPPORTUNITIES, 12.0))["A"] == 150.0
+
+
+def test_invalid_opportunities_are_taken_as_none():
+    # B's opportunities negative: A reaches A (2) and B (10) at T = 12 min, 100 + 0.
+    result = quiet(accessibility.contour, skims_of(), pd.Series({"A": 100.0, "B": -5.0, "C": 10.0}), 12.0)
+    assert by_zone(result)["A"] == 100.0
+
+
+def test_invalid_opportunities_are_warned():
+    opportunities = pd.Series({"A": 100.0, "B": -5.0, "C": 10.0})
+    only_warning("invalid_opportunities", accessibility.contour, skims_of(), opportunities, 12.0)
+
+
+def test_zone_ids_given_as_numbers_match_the_skims_zone_ids():
+    # Zones 1 and 2 (1 to 2: 10 min); opportunities by the numbers 1 and 2: zone 1 reaches both at T = 12, 150.
+    skims = pd.DataFrame({"origin": ["1", "1", "2", "2"], "destination": ["1", "2", "1", "2"], "time_min": [2.0, 10.0, 10.0, 3.0]})
+    assert by_zone(accessibility.contour(skims, pd.Series({1: 100.0, 2: 50.0}), 12.0))["1"] == 150.0
+
+
+def test_opportunities_that_give_a_zone_twice_are_refused():
+    with pytest.raises(ValueError, match="more than once"):
+        accessibility.contour(skims_of(), pd.Series([1.0, 2.0], index=["A", "A"]), 12.0)
+
+
+def test_a_missing_threshold_is_refused():
+    with pytest.raises(ValueError, match="threshold"):
+        accessibility.contour(skims_of(), OPPORTUNITIES, None)
+
+
+def test_skims_without_the_column_asked_for_are_refused():
+    with pytest.raises(ValueError, match="no column length_m"):
+        accessibility.contour(skims_of(), OPPORTUNITIES, 12.0, column="length_m")
 
 
 # --- Gravity (potential) ---
@@ -111,6 +166,10 @@ def test_gravity_weighs_each_zones_opportunities_by_the_exponential_of_its_minut
 def test_gravity_without_decay_is_every_opportunity_a_zone_reaches():
     # beta = 0: A and C reach all three zones, 160; B reaches A and B, 150 (no route to C, even at no decay).
     assert by_zone(accessibility.gravity(skims_of(), OPPORTUNITIES, 0.0)) == {"A": 160.0, "B": 150.0, "C": 160.0}
+
+
+def test_a_negative_decay_is_warned():
+    only_warning("negative_decay", accessibility.gravity, skims_of(), OPPORTUNITIES, -0.1)
 
 
 def test_the_column_given_is_the_cost_that_decays():
@@ -137,22 +196,33 @@ def test_the_logsum_weighs_each_destination_by_its_opportunities():
 
 
 def test_the_logsum_is_in_the_units_of_its_column():
-    # One zone, e opportunities at cost 3, beta = 0.5: (1 / 0.5) ln(e * e^-1.5) = 2 * (1 - 1.5) = -1 cost unit.
-    skims = pd.DataFrame({"origin": ["A"], "destination": ["B"], "logsum": [3.0]})
-    result = by_zone(accessibility.logsum(skims, pd.Series({"B": math.e}), 0.5))
+    # One zone, e opportunities at cost 3 (A to itself without a route), beta = 0.5: (1 / 0.5) ln(e * e^-1.5) = -1.
+    skims = pd.DataFrame({"origin": ["A", "A"], "destination": ["A", "B"], "logsum": [math.inf, 3.0]})
+    result = by_zone(accessibility.logsum(skims, pd.Series({"A": 0.0, "B": math.e}), 0.5))
     assert result["A"] == pytest.approx(-1.0, rel=1e-12)
 
 
 def test_the_logsum_of_a_zone_far_away_is_exact():
-    # One opportunity at 2 000 cost units, beta = 1: ln(e^-2000) = -2 000 (e^-2000 itself is below a float's range).
-    skims = pd.DataFrame({"origin": ["A"], "destination": ["B"], "logsum": [2000.0]})
-    assert by_zone(accessibility.logsum(skims, pd.Series({"B": 1.0}), 1.0))["A"] == pytest.approx(-2000.0, rel=1e-12)
+    # One opportunity at 2 000 cost units (A to itself without a route), beta = 1: ln(e^-2000) = -2 000 (e^-2000
+    # itself is below a float's range).
+    skims = pd.DataFrame({"origin": ["A", "A"], "destination": ["A", "B"], "logsum": [math.inf, 2000.0]})
+    assert by_zone(accessibility.logsum(skims, pd.Series({"A": 0.0, "B": 1.0}), 1.0))["A"] == pytest.approx(-2000.0, rel=1e-12)
 
 
 def test_a_zone_that_reaches_no_opportunity_has_a_logsum_of_minus_infinity():
     # B reaches only A and B; with opportunities only in C, B reaches none: ln 0 = minus infinity.
     result = quiet(accessibility.logsum, skims_of(), pd.Series({"C": 10.0}), 1.0)
     assert by_zone(result)["B"] == -math.inf
+
+
+def test_a_zone_that_reaches_no_opportunity_is_warned():
+    only_warning("no_opportunity_reached", accessibility.logsum, skims_of(), pd.Series({"A": 0.0, "B": 0.0, "C": 10.0}), 1.0)
+
+
+def test_a_logsum_with_a_negative_decay_is_computed():
+    # One opportunity at cost 2 (A to itself without a route), beta = -1: (1 / -1) ln(e^2) = -2.
+    skims = pd.DataFrame({"origin": ["A", "A"], "destination": ["A", "B"], "logsum": [math.inf, 2.0]})
+    assert by_zone(quiet(accessibility.logsum, skims, pd.Series({"B": 1.0}), -1.0))["A"] == pytest.approx(-2.0, rel=1e-12)
 
 
 def test_a_logsum_without_decay_is_refused():
@@ -166,7 +236,7 @@ def test_a_logsum_without_decay_is_refused():
 def test_dotnet_contour_counts_what_networkx_reaches_within_the_threshold():
     # Every pair's free-flow minutes by networkx on the car links (length over speed); a zone to itself half the
     # minutes to its nearest zone (`intrazonal_share` 0.5; the class is time-only, so nearest by cost is nearest by
-    # time); the opportunities are the trips each zone attracts. T = 6.5 min (DOTNET's minutes are multiples of 1.2).
+    # time); the opportunities are the trips each zone attracts. T = 6.5 min, no pair's minutes within 1e-6 of it.
     case = omn.case("dotnet")
     links = case.network.links
     links = links[links["modes"].str.split(";").apply(lambda modes: "car" in modes)]
@@ -199,7 +269,7 @@ def test_the_gini_of_one_zone_holding_everything_among_three_is_two_thirds():
     assert accessibility.gini([0.0, 0.0, 1.0]) == pytest.approx(2.0 / 3.0, rel=1e-12)
 
 
-def test_the_gini_is_the_lectures_sorted_formula():
+def test_the_gini_is_the_sorted_formula():
     # G = sum over i of (2i - n - 1) x_(i) / (n sum x), x sorted from the least, i from 1.
     x = np.random.default_rng(5).uniform(0.0, 100.0, 25)
     s, n = np.sort(x), len(x)
@@ -226,8 +296,43 @@ def test_a_missing_value_is_left_out():
 
 
 def test_a_missing_value_is_warned_once_and_counted():
-    with pytest.warns(omn.TableWarning, match="missing_values: 1 "):
-        accessibility.gini([1.0, np.nan, 1.0])
+    assert only_warning("missing_values", accessibility.gini, [1.0, np.nan, 1.0]).startswith("missing_values: 1 ")
+
+
+def test_an_infinite_value_is_left_out():
+    assert quiet(accessibility.gini, [1.0, math.inf, 1.0]) == pytest.approx(0.0, abs=1e-15)
+
+
+def test_a_negative_weight_is_left_out():
+    # (0, 1, 5) with weights (1, 1, -2): 5 is left out; the Gini of (0, 1) is (-1 * 0 + 1 * 1) / (2 * 1) = 1/2.
+    assert quiet(accessibility.gini, [0.0, 1.0, 5.0], weights=[1.0, 1.0, -2.0]) == pytest.approx(0.5, rel=1e-12)
+
+
+def test_a_negative_weight_is_warned():
+    only_warning("negative_weights", accessibility.gini, [0.0, 1.0, 5.0], weights=[1.0, 1.0, -2.0])
+
+
+def test_weights_are_matched_to_the_values_by_zone():
+    # Values a 1, b 2, c 3; weights by zone a 5, b 2, c 1 (given in another order). The pairs: 2 (5*2*1 + 5*1*2 +
+    # 2*1*1) = 44; W = 8; the weighted mean (5 + 4 + 3) / 8 = 1.5: G = 44 / (2 * 64 * 1.5) = 11/48.
+    values = pd.Series({"a": 1.0, "b": 2.0, "c": 3.0})
+    assert accessibility.gini(values, weights={"c": 1.0, "a": 5.0, "b": 2.0}) == pytest.approx(11.0 / 48.0, rel=1e-12)
+
+
+def test_every_value_zero_is_equal():
+    assert accessibility.gini([0.0, 0.0, 0.0]) == 0.0
+
+
+def test_values_that_sum_to_zero_without_being_all_zero_have_no_gini():
+    # (-1, 1): the mean is 0, so the coefficient (a difference over twice the mean) does not exist.
+    assert math.isnan(quiet(accessibility.gini, [-1.0, 1.0]))
+
+
+def test_values_that_sum_to_zero_are_warned():
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("always")
+        accessibility.gini([-1.0, 1.0])
+    assert [str(w.message).split(":")[0] for w in shown] == ["negative_values", "zero_total"]
 
 
 def test_the_lorenz_curve_of_one_zone_holding_everything_among_three():
@@ -244,7 +349,7 @@ def test_a_weighted_lorenz_curve_steps_by_the_weights():
     assert curve["value_share"].tolist() == pytest.approx([0.0, 0.5, 1.0], rel=1e-12)
 
 
-def test_twice_the_area_under_the_lorenz_curve_is_one_minus_the_lectures_gini():
+def test_twice_the_area_under_the_lorenz_curve_is_one_minus_the_sorted_formulas_gini():
     x = np.random.default_rng(11).uniform(0.0, 10.0, 30)
     s, n = np.sort(x), len(x)
     gini = float(np.sum((2 * np.arange(1, n + 1) - n - 1) * s) / (n * s.sum()))
@@ -264,3 +369,17 @@ def test_the_lorenz_figure_draws_the_curves_points():
 def test_the_lorenz_figure_names_each_curve_with_its_gini():
     ax = omn.plot.lorenz([0.0, 1.0, 0.0], label="car")
     assert "car: Gini 0.667" in [text.get_text() for text in ax.get_legend().get_texts()]
+
+
+def test_the_lorenz_figure_with_weights_draws_the_weighted_curve():
+    # As the weighted curve above: (0, 0.75, 1) against (0, 0.5, 1).
+    ax = omn.plot.lorenz([3.0, 1.0], weights=[1.0, 3.0])
+    (line,) = [line for line in ax.get_lines() if line.get_gid() == "lorenz"]
+    assert line.get_xdata().tolist() == pytest.approx([0.0, 0.75, 1.0], rel=1e-12)
+    assert line.get_ydata().tolist() == pytest.approx([0.0, 0.5, 1.0], rel=1e-12)
+
+
+def test_the_lorenz_figure_with_weights_names_its_weighted_gini():
+    # 1 - (0.75 (0 + 0.5) + 0.25 (0.5 + 1)) = 1 - 0.75 = 0.25.
+    ax = omn.plot.lorenz([3.0, 1.0], weights=[1.0, 3.0], label="bike")
+    assert "bike: Gini 0.250" in [text.get_text() for text in ax.get_legend().get_texts()]

@@ -725,7 +725,7 @@ def lorenz(values, weights=None, ax=None, label=None, path=None):
     if not any(line.get_gid() == "equality" for line in ax.get_lines()):
         ax.plot([0.0, 1.0], [0.0, 1.0], color=MUTED, linewidth=0.8, linestyle="dashed", label="equality", gid="equality")
     drawn = sum(line.get_gid() == "lorenz" for line in ax.get_lines())
-    name = f"{label or 'Lorenz curve'}: Gini {accessibility.gini_of(curve):.3f}"
+    name = f"{label or 'Lorenz curve'}: Gini {accessibility._gini_of(curve):.3f}"
     ax.plot(curve["weight_share"].to_numpy(), curve["value_share"].to_numpy(), color=KINDS[drawn % len(KINDS)], linewidth=1.6,
             marker="o" if len(curve) <= 60 else None, markersize=3, label=name, gid="lorenz")  # fmt: skip
     ax.set_xlim(0.0, 1.0)
