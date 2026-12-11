@@ -16,8 +16,10 @@ metres with equal axes.
 
 The colours are those of openmobisim, the sibling simulator, in its light theme. Numbers are drawn with its two
 ramps: `openmobinet_volume` (light to dark blue) for flows and other volumes, `openmobinet_delay` (teal, gold, red,
-dark red) for ratios such as volume over capacity or a time over the free-flow time. Any `cmap` argument takes
-these two names or any matplotlib colour map. Words take openmobisim's colours of kinds in order, and a mode's
+dark red) for ratios such as volume over capacity or a time over the free-flow time; and one ramp per mode,
+`openmobinet_car`, `openmobinet_bike`, `openmobinet_walk`, `openmobinet_transit` (a pale tint to the mode's colour to a
+dark shade), for maps of several modes side by side. Any `cmap` argument takes these names or any matplotlib colour
+map. Words take openmobisim's colours of kinds in order, and a mode's
 name its mode's colour.
 """
 
@@ -38,7 +40,10 @@ KINDS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300")  # wo
 MODES = {"car": "#ef4b53", "bike": "#04938e", "walk": "#ce9c0f", "transit": "#099acf"}
 RAMP_VOLUME = ("#0eb5f1", "#099acf", "#057da9", "#055a7a")  # from the least to the most
 RAMP_DELAY = ("#04938e", "#ce9c0f", "#ef4b53", "#6b0014")  # from free flow to the worst
-RAMPS = {"openmobinet_volume": RAMP_VOLUME, "openmobinet_delay": RAMP_DELAY}
+# One ramp per mode, from a pale tint through the mode's colour to a dark shade: maps of several modes side by side.
+RAMP_MODES = {"car": ("#fde4e5", "#ef4b53", "#6b1418"), "bike": ("#d8f1ef", "#04938e", "#013d3b"),
+              "walk": ("#f8eecd", "#ce9c0f", "#5c4506"), "transit": ("#d5eef8", "#099acf", "#033f55")}  # fmt: skip
+RAMPS = {"openmobinet_volume": RAMP_VOLUME, "openmobinet_delay": RAMP_DELAY} | {f"openmobinet_{m}": r for m, r in RAMP_MODES.items()}
 # Past the six kinds, words take the mode colours, so that ten words are told apart; then the colours repeat.
 CATEGORIES = KINDS + tuple(MODES.values())
 GREY = BASE
@@ -168,6 +173,17 @@ def _moved_right(line, distance, east):
     return (scaled + distance * at_points) / [east, 1.0]
 
 
+#: The gap between a band and its street's centre line, as a share of the widest band, and the width of a band's
+#: outline in points: the two directions of a street stand apart.
+GAP = 0.15
+OUTLINE = 0.4
+
+
+def _bands(lines, widths, gap, east):
+    """Each line's band: from `gap` to `gap` plus its width on its right-hand side (units of y)."""
+    return [np.vstack([_moved_right(line, gap, east), _moved_right(line, gap + w, east)[::-1]]) for line, w in zip(lines, widths)]
+
+
 def _link_values(network, values, name):
     """The values of `name` for every link in table order: `name` is a Series whose index is `link_id`, or the
     name of a column of `values` (a table with `link_id`, such as a result's `links`) or of the links table."""
@@ -241,8 +257,8 @@ def _network(net, color=None, width=None, mode=None, values=None, zones=False, c
     else:
         widths = np.nan_to_num(pd.to_numeric(pd.Series(_link_values(net, values, width)[rows]), errors="coerce").to_numpy(dtype=float))
         widths = max_width * size * widths / max(widths.max(), 1e-12) if len(widths) else widths
-        bands = [np.vstack([line, _moved_right(line, w, east)[::-1]]) for line, w in zip(lines, widths)]
-        ax.add_collection(mpl.collections.PolyCollection(bands, facecolors=GREY if colors is None else colors, edgecolors="none"))
+        bands = _bands(lines, widths, GAP * max_width * size, east)
+        ax.add_collection(mpl.collections.PolyCollection(bands, facecolors=GREY if colors is None else colors, edgecolors=SURFACE, linewidths=OUTLINE))
     if mappable is not None:
         _colorbar(ax, mappable, label or (color if isinstance(color, str) else ""))
     if palette is not None:
@@ -408,24 +424,36 @@ QUANTITIES = {"volume_capacity": "volume over capacity", "time_min": "time (min)
 TRANSIT_KINDS = ("rail", "metro", "tram", "bus", "ferry", "other")
 
 
-def flows(result, network, mode="car", color=None, ax=None, cmap=None, max_width=0.02, path=None):
-    """One mode's links of a run as bands as wide as their flow (its `links` table; the widest `max_width` of the
-    map's size), coloured by `color`: a column of the result's links table, `volume_capacity` by default for cars
-    with a capacity and `flow` otherwise, or of the network's links table. The mode's other links are grey lines
-    beneath; connectors thin dashed lines."""
+def flows(result, network, mode="car", color=None, width=None, ax=None, cmap=None, max_width=0.012, path=None):
+    """One mode's links of a run as bands, each direction beside its street's centre line, coloured by `color`: a
+    column of the result's links table, `volume_capacity` by default for cars with a capacity and `flow` otherwise,
+    or of the network's links table. Each band is as wide as `width` (a column of either table; the widest
+    `max_width` of the map's size): by default its capacity (`capacity_veh_h`) for cars with a capacity, at least a
+    quarter of the widest so that every street shows, otherwise the same for every link; `width="flow"` draws each
+    band as wide as its flow. The mode's other links are grey lines beneath; connectors thin dashed lines."""
     links = result.links
     if links is None or mode not in set(links["mode"]):
         raise ValueError(f"plot: the result has no links of mode '{mode}'")
     mine = links[links["mode"] == mode]
     if color is None:
         color = "volume_capacity" if mode == "car" and mine["volume_capacity"].notna().any() else "flow"
+    if width is None:
+        capacity = network._links["capacity_veh_h"] if "capacity_veh_h" in network._links.columns else None
+        if mode == "car" and capacity is not None and capacity.notna().any():
+            capacity = pd.to_numeric(capacity, errors="coerce")
+            width = pd.Series(capacity.clip(lower=0.25 * capacity.max()).to_numpy(), index=network._links["link_id"]).rename("capacity_veh_h")
+        else:
+            width = pd.Series(1.0, index=network._links["link_id"])
     unit = FLOW_UNITS.get(mode, "per hour")
     label = f"flow ({unit})" if color == "flow" else QUANTITIES.get(color, color)
     ax = _network(network, mode=mode, ax=ax, connectors=False)
     for beneath in ax.collections:
         beneath.set_zorder(0.5)  # the grey lines under the bands
-    _network(network, color=color, width="flow", mode=mode, values=mine, ax=ax, cmap=cmap, max_width=max_width, label=label)
-    _title(ax, f"{mode} flows: width = flow ({unit}), the widest {mine['flow'].max():,.0f}; colour = {label}")
+    _network(network, color=color, width=width, mode=mode, values=mine, ax=ax, cmap=cmap, max_width=max_width, label=label)
+    named = width if isinstance(width, str) else getattr(width, "name", None)
+    widths = {"capacity_veh_h": "capacity (veh/h)", "flow": f"flow ({unit})"}
+    what = widths.get(named, str(named)) if named is not None else "the same for every link"
+    _title(ax, f"{mode} flows: width = {what}; colour = {label}")
     return _saved(ax, path)
 
 
@@ -448,37 +476,54 @@ def _hops(transit, result):
     return hops, calls.groupby("stop_id")["boardings"].sum(min_count=1)
 
 
-def transit_lines(transit, result=None, network=None, ax=None, max_width=8.0, path=None):
-    """The transit lines from stop to stop, each kind of service in its colour (openmobisim's colours of kinds):
-    a segment between two consecutive stops as wide as its riders per hour after a run (the `lines` table), or as
-    its vehicles per hour before one (60 over the headway, added over the lines); the widest `max_width` points. A
-    line run both ways is two segments side by side. Stops are rings (sized by boardings after a run); the network,
-    when given, grey beneath."""
+#: The width of each kind of service's band, as a share of the widest (rail and metro carry the most).
+KIND_WIDTHS = {"rail": 1.0, "metro": 1.0, "tram": 0.65, "bus": 0.4, "ferry": 0.5, "other": 0.4}
+
+
+def transit_lines(transit, result=None, network=None, width="kind", color="kind", ax=None, cmap=None, max_width=0.012, path=None):
+    """The transit lines from stop to stop, as bands: the two directions between two stops side by side, one on
+    each side of the straight line through the stops (a small gap and a thin outline between them). With
+    `width="kind"` (the default) each band is as wide as its kind of service (`KIND_WIDTHS`: rail and metro the
+    widest, then tram, then bus); with `width="riders"` as its riders per hour after a run (the `lines` table), or
+    its vehicles per hour before one (60 over the headway, added over the lines); the widest `max_width` of the
+    map's size. With `color="kind"` (the default) each kind of service takes its colour (openmobisim's colours of
+    kinds); with `color="riders"` each band is coloured by its riders per hour after a run (or vehicles per hour
+    before one) on `cmap` (`openmobinet_volume` by default). Several kinds between the same two stops are drawn
+    widest first. Stops are rings (sized by boardings after a run); the network, when given, grey beneath."""
     import matplotlib as mpl
 
     net = network if network is not None else transit.network
     ax = _axes(ax)
     if network is not None:
         _network(network, ax=ax, connectors=False)
+        for beneath in ax.collections:
+            beneath.set_zorder(0.5)  # the grey streets under the lines
     hops, boardings = _hops(transit, result)
     stops = transit._stops.set_index("stop_id")[list(net._points)]
     points = net._nodes[list(net._points)].to_numpy(dtype=float)
     east = _east_scale(net)
     size = max(np.ptp(points[:, 0]) * east, np.ptp(points[:, 1]), 1e-9)
     top = max(float(hops["value"].max()) if len(hops) else 0.0, 1e-12)
-    for kind in [k for k in TRANSIT_KINDS if k in set(hops["kind"])]:
+    what = "riders per hour on board" if result is not None and getattr(result, "lines", None) is not None else "vehicles per hour"
+    shade = mpl.cm.ScalarMappable(mpl.colors.Normalize(0.0, top), _colormap(cmap or "openmobinet_volume"))
+    kinds = [k for k in TRANSIT_KINDS if k in set(hops["kind"])]
+    for kind in sorted(kinds, key=lambda k: -KIND_WIDTHS[k]):
         mine = hops[hops["kind"] == kind]
-        lines = [_moved_right(np.vstack([stops.loc[a].to_numpy(dtype=float), stops.loc[b].to_numpy(dtype=float)]), 0.002 * size, east) for a, b in zip(mine["stop_id"], mine["to"])]
-        widths = 0.6 + (max_width - 0.6) * mine["value"].to_numpy() / top
-        color = KINDS[TRANSIT_KINDS.index(kind)]
-        ax.add_collection(mpl.collections.LineCollection(lines, colors=color, linewidths=widths, capstyle="round", label=kind))
+        lines = [np.vstack([stops.loc[a].to_numpy(dtype=float), stops.loc[b].to_numpy(dtype=float)]) for a, b in zip(mine["stop_id"], mine["to"])]
+        share = mine["value"].to_numpy() / top if width == "riders" else np.full(len(mine), KIND_WIDTHS[kind])
+        faces = shade.to_rgba(mine["value"].to_numpy()) if color == "riders" else KINDS[TRANSIT_KINDS.index(kind)]
+        bands = _bands(lines, max_width * size * share, GAP * max_width * size, east)
+        ax.add_collection(mpl.collections.PolyCollection(bands, facecolors=faces, edgecolors=SURFACE, linewidths=OUTLINE, label=kind))
     ring = boardings.reindex(stops.index).to_numpy(dtype=float)
     sizes = 8 + 60 * np.nan_to_num(ring) / max(np.nanmax(ring), 1e-12) if np.isfinite(ring).any() else np.full(len(stops), 12.0)
     ax.scatter(stops.iloc[:, 0], stops.iloc[:, 1], s=sizes, facecolors=SURFACE, edgecolors=INK2, linewidths=0.8, zorder=3)
-    what = "riders per hour on board" if result is not None and getattr(result, "lines", None) is not None else "vehicles per hour"
-    _title(ax, f"transit lines: width = {what}, the widest {top:,.0f}")
-    kinds = [k for k in TRANSIT_KINDS if k in set(hops["kind"])]
-    handles = [mpl.lines.Line2D([], [], color=KINDS[TRANSIT_KINDS.index(k)], linewidth=3, label=k) for k in kinds]
+    widths = {"kind": "kind of service", "riders": f"{what}, the widest {top:,.0f}"}
+    colours = {"kind": "kind of service", "riders": what}
+    _title(ax, f"transit lines: width = {widths.get(width, width)}; colour = {colours.get(color, color)}")
+    if color == "riders":
+        _colorbar(ax, shade, what)
+    handles = [mpl.lines.Line2D([], [], color=GREY if color == "riders" else KINDS[TRANSIT_KINDS.index(k)],
+                                linewidth=1.5 + 4.5 * (KIND_WIDTHS[k] if width == "kind" else 1.0), label=k) for k in kinds]  # fmt: skip
     _legend(ax, handles=handles, title="kind of service", loc="best")
     ax.update_datalim(stops.to_numpy(dtype=float))
     return _saved(_finish(ax, net), path)
@@ -717,7 +762,7 @@ def lorenz(values, weights=None, ax=None, label=None, path=None):
     """The Lorenz curve of `values` over zones (`omn.accessibility.lorenz`: the zones sorted from the least value,
     the cumulative share of zones, or of their `weights`, against the cumulative share of the value), with the line
     of equality and the curve's Gini coefficient in the legend. Several calls on one `ax` draw several curves, each
-    in the next colour, for example one per mode."""
+    in the next colour, for example one per mode (a curve whose `label` is a mode takes its mode's colour)."""
     from openmobinet import accessibility
 
     ax = _axes(ax, figsize=(5.5, 5.5))
@@ -726,7 +771,8 @@ def lorenz(values, weights=None, ax=None, label=None, path=None):
         ax.plot([0.0, 1.0], [0.0, 1.0], color=MUTED, linewidth=0.8, linestyle="dashed", label="equality", gid="equality")
     drawn = sum(line.get_gid() == "lorenz" for line in ax.get_lines())
     name = f"{label or 'Lorenz curve'}: Gini {accessibility._gini_of(curve):.3f}"
-    ax.plot(curve["weight_share"].to_numpy(), curve["value_share"].to_numpy(), color=KINDS[drawn % len(KINDS)], linewidth=1.6,
+    colour = MODES.get(label, KINDS[drawn % len(KINDS)])  # a mode's curve takes its mode's colour
+    ax.plot(curve["weight_share"].to_numpy(), curve["value_share"].to_numpy(), color=colour, linewidth=1.6,
             marker="o" if len(curve) <= 60 else None, markersize=3, label=name, gid="lorenz")  # fmt: skip
     ax.set_xlim(0.0, 1.0)
     ax.set_ylim(min(0.0, float(curve["value_share"].min())), 1.0)

@@ -51,11 +51,27 @@ def band_areas(ax, net):
     return dict(zip(net.links["link_id"], map(area, ax.collections[-1].get_paths())))
 
 
-def test_a_flow_band_is_as_wide_as_its_flow_against_another():
+def test_with_width_flow_a_band_is_as_wide_as_its_flow_against_another():
     """400 and 100 veh/h on two links of 1 000 m: the first band is four times the second's area."""
     net = network()
-    areas = band_areas(omn.plot.flows(links_result(), net), net)
+    areas = band_areas(omn.plot.flows(links_result(), net, width="flow"), net)
     assert areas["n1-n2"] == pytest.approx(4 * areas["n3-n4"], rel=1e-9)
+
+
+def test_a_car_band_is_as_wide_as_its_capacity_by_default():
+    """Capacities 500 and 200 veh/h on two links of 1 000 m: the first band is 2.5 times the second's area."""
+    net = network().update(["n3-n4"], capacity_veh_h=[200.0])
+    areas = band_areas(omn.plot.flows(links_result(), net), net)
+    assert areas["n1-n2"] == pytest.approx(2.5 * areas["n3-n4"], rel=1e-9)
+
+
+def test_the_two_directions_of_a_street_stand_apart():
+    """n1 (0, 0) to n2 (1 000, 0) and back: each direction's band lies wholly on its own side of the street's centre
+    line, y = 0, with a gap: east-bound below it, west-bound above it."""
+    net = network()
+    ax = omn.plot.flows(links_result(), net)
+    paths = dict(zip(net.links["link_id"], ax.collections[-1].get_paths()))
+    assert paths["n1-n2"].vertices[:, 1].max() < 0 < paths["n2-n1"].vertices[:, 1].min()
 
 
 def test_cars_are_coloured_by_volume_over_capacity_by_default():
@@ -80,33 +96,58 @@ def transit_case():
     return net, omn.Transit.from_tables(lines, calls, stops, net)
 
 
-def segment_widths(ax):
-    return sorted(w for collection in ax.collections if isinstance(collection, matplotlib.collections.LineCollection) for w in collection.get_linewidths())
+def polygon_area(path):
+    x, y = path.vertices[:-1, 0], path.vertices[:-1, 1]
+    return 0.5 * abs(np.dot(x, np.roll(y, 1)) - np.dot(y, np.roll(x, 1)))
 
 
-def test_a_transit_segment_is_as_wide_as_its_riders():
-    """Riders 100, 90, 40 and 35 per hour on the four segments: widths 0.6 + 7.4 x riders / 100 points."""
-    net, transit = transit_case()
-    riders = pd.DataFrame({"line_id": ["A"] * 3 + ["B"] * 3, "sequence": [0, 1, 2] * 2, "stop_id": ["s1", "s2", "s3", "s3", "s2", "s1"],
-                           "boardings": [100.0, 0.0, 0.0, 40.0, 0.0, 0.0], "alightings": [0.0] * 6, "flow": [100.0, 90.0, 0.0, 40.0, 35.0, 0.0]})  # fmt: skip
-    ax = omn.plot.transit_lines(transit, omn.Result({}, lines=riders))
-    assert segment_widths(ax) == pytest.approx(sorted(0.6 + 7.4 * v / 100 for v in (100, 90, 40, 35)))
+def transit_bands(ax):
+    """Each kind's bands (in the order of its stop pairs, sorted) as their areas, and its collection."""
+    return {c.get_label(): c for c in ax.collections if isinstance(c, matplotlib.collections.PolyCollection) and c.get_label() in ("tram", "bus")}
 
 
-def test_before_a_run_a_transit_segment_is_as_wide_as_its_vehicles_per_hour():
-    """Line A (tram) runs 6 vehicles per hour, line B (bus) 3: widths 8 and 0.6 + 7.4 / 2 = 4.3 points, two segments
-    each."""
+RIDERS = pd.DataFrame({"line_id": ["A"] * 3 + ["B"] * 3, "sequence": [0, 1, 2] * 2, "stop_id": ["s1", "s2", "s3", "s3", "s2", "s1"],
+                       "boardings": [100.0, 0.0, 0.0, 40.0, 0.0, 0.0], "alightings": [0.0] * 6, "flow": [100.0, 90.0, 0.0, 40.0, 35.0, 0.0]})  # fmt: skip
+
+
+def test_a_transit_band_is_as_wide_as_its_kind_of_service_by_default():
+    """Each segment is 1 000 m long: a tram band (0.65 of the widest) is 0.65 / 0.4 = 1.625 times a bus band's area."""
     _, transit = transit_case()
-    ax = omn.plot.transit_lines(transit)
-    widths = {c.get_label(): list(c.get_linewidths()) for c in ax.collections if isinstance(c, matplotlib.collections.LineCollection)}
-    assert widths == {"tram": pytest.approx([8.0, 8.0]), "bus": pytest.approx([4.3, 4.3])}
+    bands = transit_bands(omn.plot.transit_lines(transit))
+    assert polygon_area(bands["tram"].get_paths()[0]) == pytest.approx(1.625 * polygon_area(bands["bus"].get_paths()[0]), rel=1e-9)
+
+
+def test_with_width_riders_a_transit_band_is_as_wide_as_its_riders():
+    """Riders 100 and 90 per hour on line A's two segments, 40 and 35 on line B's: band areas in those ratios."""
+    _, transit = transit_case()
+    bands = transit_bands(omn.plot.transit_lines(transit, omn.Result({}, lines=RIDERS), width="riders"))
+    tram = sorted(polygon_area(p) for p in bands["tram"].get_paths())
+    bus = sorted(polygon_area(p) for p in bands["bus"].get_paths())
+    assert [a / tram[-1] for a in tram + bus] == pytest.approx([0.9, 1.0, 0.35, 0.4], rel=1e-9)
+
+
+def test_before_a_run_with_width_riders_a_transit_band_is_as_wide_as_its_vehicles_per_hour():
+    """Line A (tram) runs 6 vehicles per hour, line B (bus) 3: a tram band is twice a bus band's area."""
+    _, transit = transit_case()
+    bands = transit_bands(omn.plot.transit_lines(transit, width="riders"))
+    assert polygon_area(bands["tram"].get_paths()[0]) == pytest.approx(2 * polygon_area(bands["bus"].get_paths()[0]), rel=1e-9)
 
 
 def test_each_kind_of_service_takes_openmobisims_colour_of_its_kind():
     _, transit = transit_case()
-    ax = omn.plot.transit_lines(transit)
-    colors = {c.get_label(): tuple(c.get_colors()[0]) for c in ax.collections if isinstance(c, matplotlib.collections.LineCollection)}
+    bands = transit_bands(omn.plot.transit_lines(transit))
+    colors = {kind: tuple(c.get_facecolors()[0]) for kind, c in bands.items()}
     assert colors == {"tram": pytest.approx(matplotlib.colors.to_rgba("#1baf7a")), "bus": pytest.approx(matplotlib.colors.to_rgba("#eda100"))}
+
+
+def test_the_line_through_two_stops_separates_the_two_directions():
+    """s1 (0, 0) to s2 (1 000, 0): line A runs east (its band below y = 0), line B west (above): the stops' line
+    passes between them, so the lines go through the stops' centres."""
+    _, transit = transit_case()
+    bands = transit_bands(omn.plot.transit_lines(transit))
+    east = [p for p in bands["tram"].get_paths() if np.ptp(p.vertices[:, 1]) < 100][0]  # the segment s1 to s2
+    west = [p for p in bands["bus"].get_paths() if np.ptp(p.vertices[:, 1]) < 100][0]  # the segment s2 to s1
+    assert east.vertices[:, 1].max() < 0 < west.vertices[:, 1].min()
 
 
 def demand():

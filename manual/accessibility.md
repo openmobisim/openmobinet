@@ -28,7 +28,7 @@ pandas and numpy, short enough to read in a few minutes.
   pairs are missing (the default `skims` of a result hold only the pairs with demand), a warning says so and a
   missing pair reaches nothing. A pair given twice is counted once (warned).
 - **Opportunities**: a Series (or a dict) of each zone's opportunities, indexed by `zone_id`: jobs, shops,
-  residents, or, as a proxy where the case has none, the trips each zone attracts. A zone it does not give has
+  residents, or, as a proxy where the case has none, the trips arriving at each zone. A zone it does not give has
   none (warned), and so has a zone whose opportunities are missing, infinite or negative (warned).
 - **The value that separates zones**, the argument `column`: by default the minutes (`time_min`) for the contour
   and gravity measures, and the logsum over a pair's routes (`logsum`, in the class's cost units) for the logsum
@@ -43,7 +43,7 @@ the place, and are estimated from travel behaviour ([Geurs and van Wee 2004](#ge
 ## Your own inputs
 
 Nothing in the add-on assumes what the opportunities, the weights or the costs are: they are inputs, as in Geurs
-and van Wee's measures. The example below takes the trips each zone attracts as a stand-in for its opportunities
+and van Wee's measures. The example below takes the trips arriving at each zone as a stand-in for its opportunities
 only because the built-in cases hold no jobs or residents; a study gives its own.
 
 - **Skims from elsewhere.** Any table with `origin`, `destination` and the column to measure works (`class_id` and
@@ -152,14 +152,14 @@ import openmobinet as omn
 dotnet = omn.case("dotnet")
 result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, skim_pairs="all")
 trips = dotnet.demand.table
-attracted = trips.groupby("destination")["trips_per_h"].sum()   # opportunities: the trips each zone attracts
+arriving = trips.groupby("destination")["trips_per_h"].sum()    # opportunities: the trips arriving at each zone
 produced = trips.groupby("origin")["trips_per_h"].sum()         # weights: the trips each zone sends
 skims = result.skims[result.skims["class_id"] == "car_and_bike"]
 
-within_15 = omn.accessibility.contour(skims, attracted, threshold=15)
+within_15 = omn.accessibility.contour(skims, arriving, threshold=15)
 bike = within_15[within_15["mode"] == "bike"].set_index("zone_id")["accessibility"]
 omn.accessibility.gini(bike, weights=produced)                   # 0.507
-omn.plot.zones(dotnet.network, bike, label="trips attracted within 15 min by bike")
+omn.plot.zones(dotnet.network, bike, cmap="openmobinet_bike", label="trips arriving within 15 min by bike")
 ```
 
 The run (its car times congested) takes about a second, the measures a few hundredths of a second. DOTNET's 41
@@ -167,7 +167,7 @@ zones attract 39 919 trips per hour in all. For the class `car_and_bike`, with i
 the gravity measure (0.08 by car, 0.10 by transit, 0.15 by bike, 0.30 on foot); the means, least and greatest are
 over the zones alike, and the Gini coefficients weigh each zone by the trips it sends:
 
-| Mode | Trips attracted within 15 min, mean over the zones (trips/h) | Least zone (trips/h) | Greatest zone (trips/h) | Gini of the contour | Gravity, mean over the zones | Gini of the gravity |
+| Mode | Trips arriving within 15 min, mean over the zones (trips/h) | Least zone (trips/h) | Greatest zone (trips/h) | Gini of the contour | Gravity, mean over the zones | Gini of the gravity |
 |---|---|---|---|---|---|---|
 | car | 39 195.5 | 32 831 | 39 919 | 0.030 | 23 064.3 | 0.069 |
 | bike | 15 544.6 | 596 | 32 459 | 0.507 | 6 053.9 | 0.391 |
@@ -180,9 +180,9 @@ not even their own opportunities: a transit journey holds a ride, and a zone's s
 the nearest zone (17.5 minutes for each of the four).
 
 ```{figure} _static/figures/accessibility_dotnet.png
-:alt: DOTNET's zones filled by the trips attracted within 15 minutes by bike, and the Lorenz curves of that measure for car, transit, bike and walk.
+:alt: DOTNET's zones filled by the trips arriving within 15 minutes by bike, and the Lorenz curves of that measure for car, transit, bike and walk.
 
-Left: the trips attracted that each DOTNET zone reaches within 15 minutes by bike. Right: the Lorenz curves of the
+Left: the trips arriving at the zones that each DOTNET zone reaches within 15 minutes by bike. Right: the Lorenz curves of the
 same measure for four modes, each zone weighed by the trips it sends, with their Gini coefficients.
 ```
 

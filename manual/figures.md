@@ -9,8 +9,11 @@ address is printed. In a Jupyter notebook each figure shows below its cell; in a
 Positions in longitude and latitude are drawn so that a metre is as long east as north; positions in metres with
 equal axes. The colours are openmobisim's: numbers by two ramps, `openmobinet_volume` (light to dark blue) for
 flows and other volumes and `openmobinet_delay` (teal, gold, red, dark red) for ratios such as volume over
-capacity; every `cmap` argument takes these two names or any matplotlib colour map. Each mode has its colour (car
-red, bike teal, walk gold, transit blue).
+capacity; and one ramp per mode, `openmobinet_car`, `openmobinet_bike`, `openmobinet_walk` and `openmobinet_transit`
+(a pale tint to the mode's colour to a dark shade), for maps of several modes side by side. Every `cmap` argument
+takes these names or any matplotlib colour map. Each mode has its colour (car red, bike teal, walk gold, transit
+blue). Where links or lines are bands, each direction lies beside its street's centre line, with a small gap and a
+thin outline between the two.
 
 | Function | What it draws |
 |---|---|
@@ -18,9 +21,9 @@ red, bike teal, walk gold, transit blue).
 | `zones(network, values, ...)` | Each zone filled by a value: a Series by `zone_id` or a column of the zones table. |
 | `desire_lines(demand, network, ...)` | One straight line per pair of zones with trips, both directions added, as wide as its trips per hour. |
 | `routes(network, routes, ...)` | The routes of a routes table (its `links` column), one colour each, over the network in grey. |
-| `flows(result, network, mode="car", color=None, ...)` | One mode's links of a run as bands as wide as their flow, coloured by volume over capacity (cars with a capacity) or flow, or by `color`. |
+| `flows(result, network, mode="car", color=None, width=None, ...)` | One mode's links of a run as bands: for cars as wide as their capacity (at least a quarter of the widest, so that every street shows), for the other modes all alike, or as wide as `width` (`width="flow"`: their flow); coloured by volume over capacity (cars with a capacity) or flow, or by `color`. |
 | `volume_capacity(result, ...)` | How many car links carry each ratio of volume over capacity, connectors left out, with a line at 1. |
-| `transit_lines(transit, result=None, network=None, ...)` | The transit lines, each kind of service in its colour, each stretch between two stops as wide as its riders per hour after a run (before one, its vehicles per hour); stops sized by their boardings. |
+| `transit_lines(transit, result=None, network=None, width="kind", color="kind", ...)` | The transit lines as bands, the two directions between two stops on either side of the line through them: as wide as their kind of service (rail and metro the widest, then tram, then bus) or, with `width="riders"`, as their riders per hour after a run (before one, their vehicles per hour); each kind in its colour or, with `color="riders"`, coloured by riders per hour; stops sized by their boardings. |
 | `od_matrix(table, value=None, mode=None, class_id=None, ...)` | An origin-destination matrix as a coloured grid: the trips of a `Demand`, or a value of a table with `origin` and `destination` such as a run's `skims` (by default `time_min`) or `modes` (by default `trips_per_h`). |
 | `mode_shares(result, by=None, ...)` | The share of the trips of each mode: one bar, or one bar per value of `by` (a column of the `modes` table, such as `class_id` or `origin`). |
 | `choice_tree(result, origin, destination, class_id=None, max_routes=6, ...)` | The choice of one pair of zones as a tree: its trips, split by mode (each with its share, its logsum and its ASC when not 0; "ASC differs by class" when the classes added differ), then by route (each with its probability and time), every branch as thick as its trips. |
@@ -35,38 +38,40 @@ red, bike teal, walk gold, transit blue).
 import openmobinet as omn
 
 dotnet = omn.case("dotnet")
-result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit)
+result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, route_set="fixed")
 
 omn.plot.flows(result, dotnet.network, mode="car", path="flows_car.png")
-omn.plot.transit_lines(dotnet.transit, result, dotnet.network, path="transit_lines.png")
+omn.plot.transit_lines(dotnet.transit, result, dotnet.network, color="riders", path="transit_lines.png")
 omn.plot.choice_tree(result, "z037", "z026", path="choice_tree.png")
 omn.plot.run_convergence(result, path="run_convergence.png")
 ```
 
-The car flows: each link a band as wide as its flow (the widest 2 481 vehicles per hour) and coloured by its
-volume over capacity:
+The run takes the route-based SUE for cars (`route_set="fixed"`: each pair's routes made once, at free-flow
+times), so that its convergence below falls without the jumps of routes joining a set. The car flows: each
+direction of a street a band as wide as its capacity and coloured by its volume over capacity:
 
 ```{image} _static/figures/plot_flows_car.png
-:alt: The car flows of the DOTNET run, as bands by flow coloured by volume over capacity.
+:alt: The car flows of the DOTNET run, as bands by capacity coloured by volume over capacity.
 ```
 
-The transit lines, by kind of service, each as wide as its riders per hour (the widest 1 485):
+The transit lines, each as wide as its kind of service and coloured by its riders per hour (the most on a stretch
+between two stops 1 473):
 
 ```{image} _static/figures/plot_transit_lines.png
 :alt: The transit lines of DOTNET after the run, by riders per hour.
 ```
 
-The choice of one pair, from zone `z037` to zone `z026`: of its 149 trips per hour, 48.5 % by car over three
-routes and 51.3 % by bike over six:
+The choice of one pair, from zone `z037` to zone `z026`: of its 149 trips per hour, 48.3 % by car and 51.6 % by
+bike, each over six routes:
 
 ```{image} _static/figures/plot_choice_tree.png
 :alt: The choice tree of the pair z037 to z026: modes by share and logsum, then routes by probability.
 ```
 
-The convergence of the run: the mode gap fell under 0.005 at the fifth mode iteration. On the right, the residual
-of the car route flows over the iterations of the last car assignment, the link-based SUE: it jumps up at the
-iterations where new routes joined the sets (each time the residual had fallen under `search_gap`, 0.001; the plot
-shows the residual after they joined), and stops under 0.0001:
+The convergence of the run: the mode gap fell under 0.005 at the seventh mode iteration. On the right, the
+residual of the car route flows over the iterations of the last car assignment, the route-based SUE: it falls
+steadily and stops under 0.0001. (Under the link-based SUE, the default, it jumps up at the iterations where new
+routes join the sets, each time the residual has fallen under `search_gap`.)
 
 ```{image} _static/figures/plot_run_convergence.png
 :alt: The convergence of the DOTNET run: the mode loop, and the car assignment of its last iteration.
