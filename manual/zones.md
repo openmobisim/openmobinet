@@ -33,7 +33,7 @@ lower speeds on urban links or by time added where trips enter and leave the net
 latter: a connector that serves cars takes 5 minutes by car (its `car_time_min`), the time to park and to walk
 between the car and the trip's end, at each end of a car trip; speeds and capacities stay as the data give them,
 and bikes and walkers take the connector at their own speeds. Its car trips between its own zones then average
-16.7 km/h door to door (3.76 km in 13.5 minutes, at the default run) instead of about 47 km/h without the
+16.2 km/h door to door (3.92 km in 14.5 minutes, at the default run) instead of about 47 km/h without the
 connectors' time.
 
 ## Giving zones a centroid: `network.connect`
