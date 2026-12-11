@@ -175,8 +175,8 @@ def _moved_right(line, distance, east):
 
 #: The gap between a band and its street's centre line, as a share of the widest band, and the width of a band's
 #: outline in points: the two directions of a street stand apart.
-GAP = 0.15
-OUTLINE = 0.4
+GAP = 0.06
+OUTLINE = 0.3
 
 
 def _bands(lines, widths, gap, east):
@@ -428,8 +428,8 @@ def flows(result, network, mode="car", color=None, width=None, ax=None, cmap=Non
     """One mode's links of a run as bands, each direction beside its street's centre line, coloured by `color`: a
     column of the result's links table, `volume_capacity` by default for cars with a capacity and `flow` otherwise,
     or of the network's links table. Each band is as wide as `width` (a column of either table; the widest
-    `max_width` of the map's size): by default its capacity (`capacity_veh_h`) for cars with a capacity, at least a
-    quarter of the widest so that every street shows, otherwise the same for every link; `width="flow"` draws each
+    `max_width` of the map's size): by default its capacity (`capacity_veh_h`) for cars with a capacity, at least 0.3
+    of the widest so that every street shows, otherwise the same for every link; `width="flow"` draws each
     band as wide as its flow. The mode's other links are grey lines beneath; connectors thin dashed lines."""
     links = result.links
     if links is None or mode not in set(links["mode"]):
@@ -441,7 +441,7 @@ def flows(result, network, mode="car", color=None, width=None, ax=None, cmap=Non
         capacity = network._links["capacity_veh_h"] if "capacity_veh_h" in network._links.columns else None
         if mode == "car" and capacity is not None and capacity.notna().any():
             capacity = pd.to_numeric(capacity, errors="coerce")
-            width = pd.Series(capacity.clip(lower=0.25 * capacity.max()).to_numpy(), index=network._links["link_id"]).rename("capacity_veh_h")
+            width = pd.Series(capacity.clip(lower=0.3 * capacity.max()).to_numpy(), index=network._links["link_id"]).rename("capacity_veh_h")
         else:
             width = pd.Series(1.0, index=network._links["link_id"])
     unit = FLOW_UNITS.get(mode, "per hour")
