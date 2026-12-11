@@ -1,5 +1,6 @@
-"""Figures of the manual made by a script: the congested car minutes of DOTNET as a matrix (page Skims) and the
-optimal strategy of the example network of Spiess and Florian (1989), its graph and its two steps (page Transit).
+"""Figures of the manual made by a script: the congested car minutes of DOTNET as a matrix (page Skims), the
+optimal strategy of the example network of Spiess and Florian (1989), its graph and its two steps (page Transit),
+and DOTNET's opportunities within 15 minutes by bike with the Lorenz curves of four modes (page Accessibility).
 
 Usage: python figures.py      writes them into `manual/_static/figures/`
 """
@@ -29,6 +30,30 @@ def skims_figure():
     ax = omn.plot.od_matrix(skims, value="time_min", class_id="car_and_bike")
     ax.figure.savefig(FIGURES / "skims_car_minutes.png", dpi=150, bbox_inches="tight")
     plt.close(ax.figure)
+
+
+def accessibility_figure():
+    """DOTNET at the defaults with skims of every pair (class car_and_bike): the trips attracted that each zone
+    reaches within 15 minutes by bike, and the Lorenz curves of that measure for four modes, each zone weighed by
+    the trips it sends."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        dotnet = omn.case("dotnet")
+        result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, skim_pairs="all")
+    trips = dotnet.demand.table
+    attracted = trips.groupby("destination")["trips_per_h"].sum()
+    produced = trips.groupby("origin")["trips_per_h"].sum()
+    skims = result.skims[result.skims["class_id"] == "car_and_bike"]
+    within = omn.accessibility.contour(skims, attracted, threshold=15)
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 5.5), gridspec_kw={"width_ratios": [1.25, 1]})
+    bike = within[within["mode"] == "bike"].set_index("zone_id")["accessibility"]
+    omn.plot.zones(dotnet.network, bike, ax=left, label="trips attracted within 15 min by bike")
+    for mode in ["car", "transit", "bike", "walk"]:
+        one = within[within["mode"] == mode].set_index("zone_id")["accessibility"]
+        omn.plot.lorenz(one, weights=produced, ax=right, label=mode)
+    right.set_xlabel("cumulative share of the trips sent")
+    right.set_ylabel("cumulative share of the trips attracted within 15 min")
+    _save(fig, "accessibility_dotnet.png")
 
 
 # The example network of Spiess and Florian (1989): stops O, X, Y, D in a row (the paper's A and B are O and D
@@ -223,4 +248,5 @@ if __name__ == "__main__":
     print(check_strategy())
     strategies_figures()
     skims_figure()
+    accessibility_figure()
     print(f"written into {FIGURES}")

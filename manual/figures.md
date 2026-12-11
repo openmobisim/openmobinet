@@ -26,6 +26,7 @@ red, bike teal, walk gold, transit blue).
 | `choice_tree(result, origin, destination, class_id=None, max_routes=6, ...)` | The choice of one pair of zones as a tree: its trips, split by mode (each with its share, its logsum and its ASC when not 0; "ASC differs by class" when the classes added differ), then by route (each with its probability and time), every branch as thick as its trips. |
 | `convergence(result, ...)` | The gap of a run against its iterations, on a logarithmic axis, one line per model. |
 | `run_convergence(result, ...)` | The convergence of `omn.run`: the mode loop (the mode gap and the car's gap at each mode iteration) beside the car's gap over the iterations of its last assignment, each stopping gap as a dashed line. |
+| `lorenz(values, weights=None, ...)` | The Lorenz curve of a value over zones (`omn.accessibility.lorenz`) with the line of equality and its Gini coefficient in the legend; several calls on one `ax` draw several curves (see [Accessibility](accessibility)). |
 | `theme()` | Gives every matplotlib figure drawn after it the look of these figures (the paper theme), for figures drawn beside them. |
 
 ## Examples from a run of DOTNET

@@ -1,7 +1,8 @@
 """Figures (matplotlib): a network by any column as colour and width, zones as areas with their centroids and
 connectors, zones filled by a value, desire lines, routes, the convergence of a run, volume over capacity; and of a
 run: one mode's flows, the transit lines with their riders, an origin-destination matrix, the mode shares, the
-choice of one pair of zones as a tree, and the convergence of the mode loop beside the car's.
+choice of one pair of zones as a tree, and the convergence of the mode loop beside the car's; and the Lorenz curve
+of any value over zones.
 
 Where the figures show: in a Jupyter notebook (also in VS Code's and PyCharm's notebooks) each one shows below its
 cell; in a script, they all show when it calls `matplotlib.pyplot.show()` (PyCharm shows them in its plots pane, VS
@@ -710,3 +711,27 @@ def run_convergence(result, axes=None, path=None):
     named = assignment_name("car", car_settings)  # SUE and DUE only under congestion
     _title(right, f"the cars: {named[1]}" if named else "the cars")
     return _saved(axes, path)
+
+
+def lorenz(values, weights=None, ax=None, label=None, path=None):
+    """The Lorenz curve of `values` over zones (`omn.accessibility.lorenz`: the zones sorted from the least value,
+    the cumulative share of zones, or of their `weights`, against the cumulative share of the value), with the line
+    of equality and the curve's Gini coefficient in the legend. Several calls on one `ax` draw several curves, each
+    in the next colour, for example one per mode."""
+    from openmobinet import accessibility
+
+    ax = _axes(ax, figsize=(5.5, 5.5))
+    curve = accessibility.lorenz(values, weights)
+    if not any(line.get_gid() == "equality" for line in ax.get_lines()):
+        ax.plot([0.0, 1.0], [0.0, 1.0], color=MUTED, linewidth=0.8, linestyle="dashed", label="equality", gid="equality")
+    drawn = sum(line.get_gid() == "lorenz" for line in ax.get_lines())
+    name = f"{label or 'Lorenz curve'}: Gini {accessibility._gini_of(curve):.3f}"
+    ax.plot(curve["weight_share"].to_numpy(), curve["value_share"].to_numpy(), color=KINDS[drawn % len(KINDS)], linewidth=1.6,
+            marker="o" if len(curve) <= 60 else None, markersize=3, label=name, gid="lorenz")  # fmt: skip
+    ax.set_xlim(0.0, 1.0)
+    ax.set_ylim(min(0.0, float(curve["value_share"].min())), 1.0)
+    ax.set_xlabel("cumulative share of zones" if weights is None else "cumulative share of the weight")
+    ax.set_ylabel("cumulative share of the value")
+    _style(ax, grid=True)
+    _legend(ax, loc="upper left")
+    return _saved(ax, path)

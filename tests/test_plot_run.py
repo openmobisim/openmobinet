@@ -15,7 +15,7 @@ from test_plot import case as plot_case  # the figures' network with a zone's ou
 
 NODES = pd.DataFrame({"node_id": ["n1", "n2", "n3", "n4"], "x_m": [0.0, 1000.0, 1000.0, 0.0], "y_m": [0.0, 0.0, 1000.0, 1000.0]})
 RING = [("n1", "n2"), ("n2", "n3"), ("n3", "n4"), ("n4", "n1")]
-FIGURES = ("network", "zones", "desire_lines", "routes", "convergence", "volume_capacity", "flows", "transit_lines", "od_matrix", "mode_shares", "choice_tree", "run_convergence")  # fmt: skip
+FIGURES = ("network", "zones", "desire_lines", "routes", "convergence", "volume_capacity", "flows", "transit_lines", "od_matrix", "mode_shares", "choice_tree", "run_convergence", "lorenz")  # fmt: skip
 
 
 @pytest.fixture(autouse=True)
@@ -237,6 +237,7 @@ def figure_calls():
         "mode_shares": lambda path: omn.plot.mode_shares(modes_result(), path=path),
         "choice_tree": lambda path: omn.plot.choice_tree(modes_result(), "A", "B", path=path),
         "run_convergence": lambda path: omn.plot.run_convergence(omn.Result({"settings": {}}, iterations=iterations), path=path),
+        "lorenz": lambda path: omn.plot.lorenz([1.0, 2.0, 4.0], path=path),
     }
 
 

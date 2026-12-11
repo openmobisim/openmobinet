@@ -1,6 +1,6 @@
 """openmobinet: a static, multimodal network model of cars, bikes, walkers and transit."""
 
-from openmobinet import _core, convert, plot
+from openmobinet import _core, accessibility, convert, plot
 from openmobinet.assign import assign
 from openmobinet.cases import Case, case, read_case, write_case
 from openmobinet.classes import Classes
@@ -25,6 +25,7 @@ __all__ = [
     "TableWarning",
     "Transit",
     "__version__",
+    "accessibility",
     "assign",
     "assign_transit",
     "case",
