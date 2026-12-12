@@ -1,7 +1,9 @@
 # Functions
 
-Every public function, class, method and property of openmobinet, with its signature and its docstring (the text
-`help()` shows), grouped as the manual's pages; each group names the page that explains it. The settings of the
+Every public function, class, method, property and table of openmobinet, with its call and its docstring (the text
+`help()` shows), grouped as the manual's pages; each group names the pages that explain it. A method is called on an
+object of its class, written in lower case (`network.close(link_ids)` on a network made by `omn.Network` or
+`omn.case(...).network`); a class's own functions on the class (`omn.Result.open(folder)`). The settings of the
 models (`assign`, `assign_transit`, `run`, `skim`) are on the page [Parameters](parameters), each with its unit, its
 default and its source; the columns of the input tables on [The tables](tables), those of the results on
 [Reading results](results). This page is written from the docstrings by `manual/make/reference.py`.
@@ -44,7 +46,7 @@ without zone points or without transit lines has no file of them: a `zone_points
 there earlier) are removed, so that the folder reads back as this case. No other file of the folder is
 touched.
 
-### `omn.Case`
+### `omn.Case` (a class)
 
 ```python
 omn.Case(name, network, demand, classes=None, transit=None, settings=None, source=None, zone_points=None)
@@ -64,7 +66,7 @@ are left out of a run).
 
 Explained on the pages [The tables](tables), [Zones, centroids and connectors](zones), [Changing a network](changing-a-network), [The interactive map](map).
 
-### `omn.Network`
+### `omn.Network` (a class)
 
 ```python
 omn.Network(nodes, links, zones=None, *, bike_speed=15.0, walk_speed=4.8, credit=None)
@@ -116,7 +118,7 @@ The network's parameters as a dict: `bike_speed` and `walk_speed` in km/h.
 #### `omn.Network.close`
 
 ```python
-omn.Network.close(link_ids)
+network.close(link_ids)
 ```
 
 A new network without the links `link_ids` (a closure). An id that is not a link raises a ValueError.
@@ -124,7 +126,7 @@ A new network without the links `link_ids` (a closure). An id that is not a link
 #### `omn.Network.update`
 
 ```python
-omn.Network.update(link_ids, **columns)
+network.update(link_ids, **columns)
 ```
 
 A new network whose links `link_ids` take the given values, for example `capacity_veh_h=1800`.
@@ -135,7 +137,7 @@ on the other links.
 #### `omn.Network.add_links`
 
 ```python
-omn.Network.add_links(table)
+network.add_links(table)
 ```
 
 A new network with the rows of `table` (a links table, or its path) appended to the links.
@@ -143,7 +145,7 @@ A new network with the rows of `table` (a links table, or its path) appended to 
 #### `omn.Network.with_column`
 
 ```python
-omn.Network.with_column(name, values)
+network.with_column(name, values)
 ```
 
 A new network whose links have the column `name`, added or replaced.
@@ -154,7 +156,7 @@ A new network whose links have the column `name`, added or replaced.
 #### `omn.Network.replace`
 
 ```python
-omn.Network.replace(nodes=None, links=None, zones=None)
+network.replace(nodes=None, links=None, zones=None)
 ```
 
 A new network with the tables given replaced, the others kept.
@@ -162,7 +164,7 @@ A new network with the tables given replaced, the others kept.
 #### `omn.Network.summary`
 
 ```python
-omn.Network.summary()
+network.summary()
 ```
 
 A table of counts: per mode the links, their length (km) and the connectors apart, for car the range of
@@ -171,7 +173,7 @@ capacity (veh/h); then the nodes, centroids and zones (all, drawn as areas, on a
 #### `omn.Network.map`
 
 ```python
-omn.Network.map(path, color=None, width=None, mode=None, transit=None, title=None, source=None)
+network.map(path, color=None, width=None, mode=None, transit=None, title=None, source=None)
 ```
 
 Write an interactive map of the network: one self-contained HTML page at `path` (opened from disk in a
@@ -187,7 +189,7 @@ network's `credit` ("" for none).
 #### `omn.Network.check`
 
 ```python
-omn.Network.check(max_connector_m=500.0)
+network.check(max_connector_m=500.0)
 ```
 
 A table of the network's problems, one row each: `kind`, `id` (a zone, node or link), `mode`, `what`.
@@ -203,7 +205,7 @@ An empty table: no problem found. It never raises.
 #### `omn.Network.connect`
 
 ```python
-omn.Network.connect(k=3, modes=('car', 'bike', 'walk'), min_gap_m=100, max_length_m=250, car_speed_km_h=30, capacity_veh_h=99999, not_on=('motorway', 'motorway_link', 'trunk', 'trunk_link'))
+network.connect(k=3, modes=('car', 'bike', 'walk'), min_gap_m=100, max_length_m=250, car_speed_km_h=30, capacity_veh_h=99999, not_on=('motorway', 'motorway_link', 'trunk', 'trunk_link'))
 ```
 
 A new network in which every zone that names no node has a centroid and connectors; other zones are
@@ -221,9 +223,9 @@ and `capacity_veh_h` as given. A zone without a point is left without a node.
 
 ## Demand
 
-Explained on the page [The tables](tables).
+Explained on the pages [The tables](tables), [Changing a network](changing-a-network).
 
-### `omn.Demand`
+### `omn.Demand` (a class)
 
 ```python
 omn.Demand(table, network)
@@ -253,7 +255,7 @@ The demand table (a copy).
 #### `omn.Demand.summary`
 
 ```python
-omn.Demand.summary()
+demand.summary()
 ```
 
 A table with one row per class and set of modes, then one for all rows: the rows, the trips per hour,
@@ -262,7 +264,7 @@ the zones with trips (as origin or destination), and the trips per hour inside o
 #### `omn.Demand.matrix`
 
 ```python
-omn.Demand.matrix(*, class_id=None)
+demand.matrix(*, class_id=None)
 ```
 
 The trips per hour as a zones-by-zones table (origins as rows, destinations as columns), of all classes
@@ -271,7 +273,7 @@ or of one, every zone of the network in its table order.
 #### `omn.Demand.scale`
 
 ```python
-omn.Demand.scale(factor)
+demand.scale(factor)
 ```
 
 A new demand with every row's trips per hour multiplied by `factor`. Its rows are the original's, already
@@ -282,7 +284,7 @@ reads one (warning `invalid_trips`).
 #### `omn.Demand.replace`
 
 ```python
-omn.Demand.replace(table)
+demand.replace(table)
 ```
 
 A new demand on the same network from another table (read as `from_table` reads a table).
@@ -290,7 +292,7 @@ A new demand on the same network from another table (read as `from_table` reads 
 #### `omn.Demand.unknown_classes`
 
 ```python
-omn.Demand.unknown_classes(class_ids)
+demand.unknown_classes(class_ids)
 ```
 
 The class of each row whose `class_id` is not in `class_ids`, one entry per row (empty: none).
@@ -299,7 +301,7 @@ The class of each row whose `class_id` is not in `class_ids`, one entry per row 
 
 Explained on the page [Classes and costs](classes-and-costs).
 
-### `omn.Classes`
+### `omn.Classes` (a class)
 
 ```python
 omn.Classes(classes=None)
@@ -327,7 +329,7 @@ The class identifiers, in the order given.
 #### `omn.Classes.table`
 
 ```python
-omn.Classes.table()
+classes.table()
 ```
 
 The classes as a table: one row per class, its car equivalent, its barred column, every coefficient.
@@ -335,16 +337,16 @@ The classes as a table: one row per class, its car equivalent, its barred column
 #### `omn.Classes.to_dict`
 
 ```python
-omn.Classes.to_dict()
+classes.to_dict()
 ```
 
 The classes as the dict `Classes(...)` takes; `barred` is left out where it is none.
 
 ## Transit
 
-Explained on the page [Transit](transit).
+Explained on the pages [Transit](transit), [The tables](tables).
 
-### `omn.Transit`
+### `omn.Transit` (a class)
 
 ```python
 omn.Transit(lines, line_stops, stops, network, stop_gap_max=1500.0)
@@ -471,7 +473,7 @@ assignment). Its record holds the car's relative gap (`found.gap`) and the mode 
 
 ## Routes and skims
 
-Explained on the pages [Route sets](route-sets), [Skims](skims).
+Explained on the pages [Route sets](route-sets), [Skims](skims), [Reading results](results).
 
 ### `omn.skim`
 
@@ -529,7 +531,7 @@ over the route's links (the ASC is no cost).
 
 Explained on the pages [Reading results](results), [The interactive map](map).
 
-### `omn.Result`
+### `omn.Result` (a class)
 
 ```python
 omn.Result(record, **tables)
@@ -548,7 +550,7 @@ transit routes of the choice of mode.
 #### `omn.Result.summary`
 
 ```python
-omn.Result.summary()
+result.summary()
 ```
 
 A table of what the run found (`quantity`, `mode`, `value`, `unit`), read from its record: per mode the
@@ -559,7 +561,7 @@ the mode gap; the iterations and what stopped them, the trips inside one zone, t
 #### `omn.Result.routes_between`
 
 ```python
-omn.Result.routes_between(origin, destination, class_id=None, mode='car')
+result.routes_between(origin, destination, class_id=None, mode='car')
 ```
 
 The routes the trips of a mode assigned to shortest routes take from zone `origin` to zone
@@ -581,7 +583,7 @@ has its routes in the `routes` table.
 #### `omn.Result.map`
 
 ```python
-omn.Result.map(path, network=None, transit=None, mode=None, color=None, width=None, title=None, source=None, max_pairs=2000)
+result.map(path, network=None, transit=None, mode=None, color=None, width=None, title=None, source=None, max_pairs=2000)
 ```
 
 Write an interactive map of the result: one self-contained HTML page at `path`. Prints the page's
@@ -607,7 +609,7 @@ unless `source` is given.
 #### `omn.Result.save`
 
 ```python
-omn.Result.save(folder)
+result.save(folder)
 ```
 
 Write each table as `<name>.parquet` and the record as `run_record.toml` into `folder` (made when
@@ -623,11 +625,39 @@ omn.Result.open(folder)
 
 The result saved in `folder`.
 
+#### `omn.Result.links` (a table)
+
+The table `links` of a result; its columns are on the page [Reading results](results).
+
+#### `omn.Result.link_classes` (a table)
+
+The table `link_classes` of a result; its columns are on the page [Reading results](results).
+
+#### `omn.Result.iterations` (a table)
+
+The table `iterations` of a result; its columns are on the page [Reading results](results).
+
+#### `omn.Result.routes` (a table)
+
+The table `routes` of a result; its columns are on the page [Reading results](results).
+
+#### `omn.Result.skims` (a table)
+
+The table `skims` of a result; its columns are on the page [Reading results](results).
+
+#### `omn.Result.modes` (a table)
+
+The table `modes` of a result; its columns are on the page [Reading results](results).
+
+#### `omn.Result.lines` (a table)
+
+The table `lines` of a result; its columns are on the page [Reading results](results).
+
 ## Warnings
 
 Explained on the page [The tables](tables).
 
-### `omn.TableWarning`
+### `omn.TableWarning` (a class)
 
 ```python
 omn.TableWarning
@@ -1011,10 +1041,10 @@ There is no default threshold. A zone whose value is missing or infinite before 
 
 Explained on the page [Optimisation](optimisation).
 
-### `omn.optimize.Search`
+### `omn.optimize.Search` (a class)
 
 ```python
-omn.optimize.Search(best, history, evaluated, seconds, warnings=<factory>)
+omn.optimize.Search(best, history, evaluated, seconds, warnings)
 ```
 
 What a search found. `best`: the best selections, one row each (the genetic algorithm: the fittest; NSGA-II:

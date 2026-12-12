@@ -33,3 +33,14 @@ def test_the_functions_page_names_every_public_object():
         elif name != "__version__":
             names.append(name)
     assert [n for n in names if f"### `omn.{n}`" not in text] == []
+
+
+def test_the_functions_page_names_every_public_member_of_every_class():
+    # Every name of a class's own namespace that does not start with an underscore: methods, properties, the tables of
+    # a result (descriptors), class methods.
+    text = maker().page()
+    classes = [(name, getattr(omn, name)) for name in omn.__all__ if inspect.isclass(getattr(omn, name))]
+    for module in [getattr(omn, name) for name in omn.__all__ if inspect.ismodule(getattr(omn, name))]:
+        classes += [(f"{module.__name__.split('.')[-1]}.{n}", v) for n, v in vars(module).items() if inspect.isclass(v) and not n.startswith("_") and v.__module__ == module.__name__]  # fmt: skip
+    missing = [f"{name}.{member}" for name, cls in classes if not issubclass(cls, Warning) for member in vars(cls) if not member.startswith("_") and f"`omn.{name}.{member}`" not in text]  # fmt: skip
+    assert missing == []

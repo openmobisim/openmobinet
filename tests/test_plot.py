@@ -137,6 +137,83 @@ def test_positions_in_degrees_are_drawn_with_the_aspect_of_their_latitude():
     assert ax.get_aspect() == pytest.approx(2.0, rel=1e-12)
 
 
+# --- The scale bar of a map ------------------------------------------------------------------------------------------
+def square(side_m=10_000.0):
+    """Four nodes on a square of `side_m` metres, joined in a ring."""
+    nodes = pd.DataFrame({"node_id": ["a", "b", "c", "d"], "x_m": [0.0, side_m, side_m, 0.0], "y_m": [0.0, 0.0, side_m, side_m]})
+    ring = [("a", "b"), ("b", "c"), ("c", "d"), ("d", "a")]
+    links = pd.DataFrame({"link_id": [f"{u}{v}" for u, v in ring], "upstream": [u for u, _ in ring],
+                          "downstream": [v for _, v in ring], "modes": "car", "car_speed_km_h": 50.0})  # fmt: skip
+    return omn.Network.from_tables(nodes, links)
+
+
+def scale_bar(ax):
+    """The map's one scale bar: its length in the unit of x, and its label in metres."""
+    bars = [artist for artist in ax.artists if artist.get_gid() == "openmobinet scale bar"]
+    assert len(bars) == 1
+    number, unit = bars[0].txt_label.get_text().split()
+    return bars[0].size_bar.get_children()[0].get_width(), float(number) * (1000.0 if unit == "km" else 1.0)
+
+
+def test_a_scale_bar_in_metres_is_as_long_as_its_label():
+    length, label = scale_bar(omn.plot.network(square()))
+    assert length == pytest.approx(label, rel=1e-12)
+
+
+def test_a_scale_bar_in_degrees_is_as_long_as_its_label_by_the_haversine_distance():
+    # Around 52 degrees north: the bar's length in degrees of longitude, measured as a great-circle distance along the
+    # map's mean latitude (radius 6 371 008.8 m, the network's), equals its label.
+    nodes = pd.DataFrame({"node_id": ["a", "b"], "lon_deg": [4.30, 4.45], "lat_deg": [51.95, 52.05]})
+    links = pd.DataFrame({"link_id": ["ab"], "upstream": ["a"], "downstream": ["b"], "modes": ["car"], "car_speed_km_h": [50.0]})
+    degrees, label = scale_bar(omn.plot.network(omn.Network.from_tables(nodes, links)))
+    lat, half = np.radians(52.0), np.radians(degrees) / 2
+    metres = 2 * 6_371_008.8 * np.arcsin(np.cos(lat) * np.sin(half))
+    assert metres == pytest.approx(label, rel=1e-4)
+
+
+def test_a_scale_bar_is_a_round_length_of_at_most_a_fifth_of_the_map():
+    # A length of 1, 2 or 5 times a power of ten, at most a fifth of the map's longer side and more than a fifth of
+    # the next smaller round length's share (round lengths are at most 2.5 times apart). A square of 17 km: a fifth of
+    # its side with margins is about 3.9 km, so 3 km or 5 km would be found here if the rule were other.
+    ax = omn.plot.network(square(17_000.0))
+    _, label = scale_bar(ax)
+    longer = max(np.ptp(ax.get_xlim()), np.ptp(ax.get_ylim()))
+    leading = label / 10 ** np.floor(np.log10(label))
+    assert leading in (1.0, 2.0, 5.0) and longer / 12.5 < label <= longer / 5
+
+
+def test_a_map_drawn_in_layers_keeps_one_scale_bar():
+    network = square()
+    ax = omn.plot.network(network)
+    omn.plot.routes(network, pd.DataFrame({"links": ["ab;bc"]}), ax=ax)
+    assert len([a for a in ax.artists if a.get_gid() == "openmobinet scale bar"]) == 1
+
+
+def test_a_zoom_draws_the_scale_bar_again_for_the_new_width():
+    ax = omn.plot.network(square())
+    ax.set_xlim(0.0, 1_000.0)
+    ax.set_ylim(0.0, 1_000.0)
+    _, label = scale_bar(ax)
+    assert label <= 1_000.0 / 5
+
+
+def test_the_scale_bar_lies_below_the_map():
+    # A small map (3 inches), where the margin matplotlib leaves round the data is thinner than the bar.
+    ax = omn.plot.network(square(), ax=plt.subplots(figsize=(3, 3))[1])
+    ax.figure.canvas.draw()
+    bar = [a for a in ax.artists if a.get_gid() == "openmobinet scale bar"][0].get_window_extent()
+    assert bar.y1 < ax.transData.transform((0.0, 0.0))[1]
+
+
+def test_a_tight_layout_keeps_the_scale_bar_in_the_figure():
+    fig, axes = plt.subplots(1, 3, figsize=(12, 4.2))
+    for ax in axes:
+        omn.plot.network(square(), ax=ax)
+    fig.tight_layout()
+    fig.canvas.draw()
+    assert min(a.get_window_extent().y0 for ax in axes for a in ax.artists) >= 0
+
+
 def test_the_two_directions_of_a_street_lie_side_by_side():
     """n1 to n2 runs east, so it is drawn south of its centre line (its right), and n2 to n1 north of it."""
     network, _ = case()

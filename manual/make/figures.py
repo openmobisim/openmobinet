@@ -82,18 +82,20 @@ def accessibility_figure():
 
 
 def cases_figures():
-    """The zones of the two built-in cases (page Zones): DOTNET's 41 zones on nodes, Delft's 34 centroids with their
-    connectors and its 16 outside zones on nodes."""
+    """The zones of the two built-in cases (page Zones), drawn on large axes so that connectors and both directions
+    of a street show: DOTNET's zones on nodes, Delft's centroids with their connectors and its outside zones on nodes."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         cases = {"dotnet": omn.case("dotnet"), "delft": omn.case("delft")}
-    titles = {"dotnet": "DOTNET: 41 zones, each on a network node",
-              "delft": "Delft: 34 zones with a centroid and connectors, 16 outside zones on nodes"}  # fmt: skip
     for name, case in cases.items():
-        ax = omn.plot.network(case.network, mode="car", zones=True)
+        zones, centroids = case.network.zones, len(case.network.centroids)
+        title = (f"DOTNET: {len(zones)} zones, each on a network node" if name == "dotnet" else
+                 f"Delft's car links: {centroids} zones with a centroid and connectors, {len(zones) - centroids} outside zones on nodes")  # fmt: skip
+        fig, ax = plt.subplots(figsize=(13, 13))
+        omn.plot.network(case.network, mode="car", zones=True, ax=ax)
         ax.legend(loc="lower left")  # the markers' labels: centroid, zone on a node
-        ax.set_title(titles[name])
-        _save(ax.figure, f"case_{name}.png")
+        ax.set_title(title)
+        _save(fig, f"case_{name}.png")
 
 
 def appraisal_figure():
