@@ -63,6 +63,9 @@ page gives the works its formulas come from.
 - [Accessibility](accessibility): how many opportunities each zone reaches, by the contour, gravity and logsum
   measures of Geurs and van Wee (2004), and how equally they are spread, by the Lorenz curve and the Gini
   coefficient.
+- [Appraisal](appraisal): what a change of the network is worth and to whom, after Rietveld (2013): the
+  travellers' benefit by the rule of half, hours, kilometres and emissions, net present value and benefit-cost
+  ratio, a weighted score over several criteria, and the zones that win or lose.
 
 ## References
 
@@ -121,6 +124,7 @@ tests
 :caption: Add-ons
 
 accessibility
+appraisal
 ```
 
 ```{toctree}

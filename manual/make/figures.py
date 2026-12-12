@@ -1,6 +1,7 @@
 """Figures of the manual made by a script: the congested car minutes of DOTNET as a matrix (page Skims), the
 optimal strategy of the example network of Spiess and Florian (1989), its graph and its two steps (page Transit),
-and DOTNET's opportunities within 15 minutes by bike with the Lorenz curves of four modes (page Accessibility).
+DOTNET's opportunities within 15 minutes by bike with the Lorenz curves of four modes (page Accessibility), and
+the benefit per trip of a wider road by zone (page Appraisal).
 
 Usage: python figures.py      writes them into `manual/_static/figures/`
 """
@@ -78,6 +79,23 @@ def accessibility_figure():
     right.set_xlabel("cumulative share of the trips sent")
     right.set_ylabel("cumulative share of the trips arriving within 15 min")
     _save(fig, "accessibility_dotnet.png")
+
+
+def appraisal_figure():
+    """DOTNET, cars by DUE to a gap of 1e-6: the benefit per trip of the trips departing each zone when the most
+    congested car link (car:32-26, 310 veh/h) gets 50 % more capacity, by the rule of half, in euro cents."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        dotnet = omn.case("dotnet")
+        settings = {"routes": {"car": "shortest"}, "gap": 1e-6}
+        base = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, **settings)
+        wider = dotnet.network.update(["car:32-26"], capacity_veh_h=465.0)
+        road = omn.run(wider, dotnet.demand, dotnet.classes, dotnet.transit, **settings)
+    benefit = omn.appraisal.rule_of_half(base, road)
+    cents = 100 * benefit.groupby("origin")["benefit_eur_h"].sum() / benefit.groupby("origin")["trips_base_per_h"].sum()
+    fig, ax = plt.subplots(figsize=(7.5, 6))
+    omn.plot.zones(dotnet.network, cents, ax=ax, cmap="openmobinet_change", center=0, label="euro cents per trip departing")
+    _save(fig, "appraisal_dotnet.png")
 
 
 # The example network of Spiess and Florian (1989): stops O, X, Y, D in a row (the paper's A and B are O and D
@@ -273,5 +291,6 @@ if __name__ == "__main__":
     strategies_figures()
     skims_figure()
     accessibility_figure()
+    appraisal_figure()
     run_figures()
     print(f"written into {FIGURES}")
