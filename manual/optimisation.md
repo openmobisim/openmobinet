@@ -189,6 +189,21 @@ against 9) but evaluates 35 % fewer selections, since a selection met again is n
 a run of the model, that is what counts. pymoo's bookkeeping is faster (its sorting into fronts is vectorised), which
 counts only when an evaluation is cheap.
 
+The same comparison on a problem of DOTNET: ten projects (four bike routes and six streets or roads), every one of
+the 1 024 selections run once beforehand, the net present value within a budget, and its trade-off with the CO2
+emitted (a front of three selections within the budget). Twenty seeds each. At the same population and generations
+pymoo's searches find the optimum and the front more often, as each of their generations brings only new
+selections; at the same number of runs of the model ours do as well:
+
+| Search | Population × generations | Optimum found (seeds of 20) | Evaluations, mean |
+|---|---|---|---|
+| `optimize.genetic` | 20 × 15 | 13 | 170 |
+| `optimize.genetic` | 20 × 30 | 18 | 250 |
+| pymoo `GA` | 20 × 15 | 18 | 300 |
+| `optimize.nsga2`, the whole front | 30 × 20 | 13 | 286 |
+| `optimize.nsga2`, the whole front | 30 × 45 | 20 | 411 |
+| pymoo `NSGA2`, the whole front | 30 × 20 | 20 | 600 |
+
 ## Warnings
 
 | Name | When |
