@@ -91,7 +91,7 @@ def cases_figures():
               "delft": "Delft: 34 zones with a centroid and connectors, 16 outside zones on nodes"}  # fmt: skip
     for name, case in cases.items():
         ax = omn.plot.network(case.network, mode="car", zones=True)
-        ax.legend(loc="lower left")  # the markers' labels: centroid, zone on a node (the scale bar is lower right)
+        ax.legend(loc="lower left")  # the markers' labels: centroid, zone on a node
         ax.set_title(titles[name])
         _save(ax.figure, f"case_{name}.png")
 

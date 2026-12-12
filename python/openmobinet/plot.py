@@ -12,7 +12,7 @@ the file's address is printed as a clickable link.
 
 Each function draws on the axes `ax` (new axes when none is given) and returns them. Positions in longitude and
 latitude are drawn with the aspect 1 / cos(mean latitude), so that a metre is as long east as north; positions in
-metres with equal axes. A map shows no coordinates on its axes, and a scale bar in its lower right corner instead.
+metres with equal axes. A map shows no coordinates on its axes, and a scale bar below its lower right corner instead.
 
 The colours are those of openmobisim, the sibling simulator, in its light theme. Numbers are drawn with its two
 ramps: `openmobinet_volume` (light to dark blue) for flows and other volumes, `openmobinet_delay` (teal, gold, red,
@@ -143,7 +143,7 @@ def _east_scale(network):
 
 def _finish(ax, network):
     """A map: a metre as long east as north, no axes (a position's coordinates tell a reader nothing), and a scale
-    bar in its lower right corner."""
+    bar below its lower right corner."""
     ax.set_aspect(1.0 / _east_scale(network))
     ax.autoscale_view()
     ax.set_facecolor(SURFACE)
@@ -158,8 +158,8 @@ def _finish(ax, network):
 
 
 def _scale_bar(ax, network):
-    """A bar of a round length, at most a fifth of the map's width, in its lower right corner; one per map, so a map
-    drawn in layers (a network, then routes on it) keeps one."""
+    """A bar of a round length, at most a fifth of the map's width, below its lower right corner; one per map, so a
+    map drawn in layers (a network, then routes on it) keeps one."""
     from mpl_toolkits.axes_grid1.anchored_artists import AnchoredSizeBar
 
     for artist in [a for a in ax.artists if a.get_gid() == SCALE_BAR]:
@@ -171,8 +171,9 @@ def _scale_bar(ax, network):
         return
     metres = lengths[-1]
     label = f"{metres / 1000:g} km" if metres >= 1000 else f"{metres:g} m"
-    bar = AnchoredSizeBar(ax.transData, metres / per_unit, label, "lower right", pad=0.3, borderpad=0.2, sep=3,
-                          color=MUTED, frameon=False, size_vertical=0, fontproperties={"size": 8})  # fmt: skip
+    bar = AnchoredSizeBar(ax.transData, metres / per_unit, label, "upper right", pad=0.3, borderpad=0.2, sep=3,
+                          color=MUTED, frameon=False, size_vertical=0, fontproperties={"size": 8},
+                          bbox_to_anchor=(1.0, 0.0), bbox_transform=ax.transAxes)  # below the map, clear of its links  # fmt: skip
     bar.set_gid(SCALE_BAR)
     ax.add_artist(bar)
 
