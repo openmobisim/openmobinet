@@ -7,7 +7,8 @@ address is printed. In a Jupyter notebook each figure shows below its cell; in a
 `matplotlib.pyplot.show()`.
 
 Positions in longitude and latitude are drawn so that a metre is as long east as north; positions in metres with
-equal axes. The colours are openmobisim's: numbers by two ramps, `openmobinet_volume` (light to dark blue) for
+equal axes. A map shows no coordinates on its axes, which tell a reader nothing, and a scale bar in its lower right
+corner instead: a round length (1, 2 or 5 times a power of ten metres) of at most a fifth of the map's width. The colours are openmobisim's: numbers by two ramps, `openmobinet_volume` (light to dark blue) for
 flows and other volumes and `openmobinet_delay` (teal, gold, red, dark red) for ratios such as volume over
 capacity; and one ramp per mode, `openmobinet_car`, `openmobinet_bike`, `openmobinet_walk` and `openmobinet_transit`
 (a pale tint to the mode's colour to a dark shade), for maps of several modes side by side; and `openmobinet_change`

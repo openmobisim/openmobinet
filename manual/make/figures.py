@@ -1,7 +1,7 @@
 """Figures of the manual made by a script: the congested car minutes of DOTNET as a matrix (page Skims), the
 optimal strategy of the example network of Spiess and Florian (1989), its graph and its two steps (page Transit),
 DOTNET's opportunities within 15 minutes by bike with the Lorenz curves of four modes (page Accessibility), and
-the benefit per trip of a wider road by zone (page Appraisal).
+the benefit per trip of a wider road by zone (page Appraisal), the zones of the two built-in cases (page Zones).
 
 Usage: python figures.py      writes them into `manual/_static/figures/`
 """
@@ -79,6 +79,21 @@ def accessibility_figure():
     right.set_xlabel("cumulative share of the trips sent")
     right.set_ylabel("cumulative share of the trips arriving within 15 min")
     _save(fig, "accessibility_dotnet.png")
+
+
+def cases_figures():
+    """The zones of the two built-in cases (page Zones): DOTNET's 41 zones on nodes, Delft's 34 centroids with their
+    connectors and its 16 outside zones on nodes."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        cases = {"dotnet": omn.case("dotnet"), "delft": omn.case("delft")}
+    titles = {"dotnet": "DOTNET: 41 zones, each on a network node",
+              "delft": "Delft: 34 zones with a centroid and connectors, 16 outside zones on nodes"}  # fmt: skip
+    for name, case in cases.items():
+        ax = omn.plot.network(case.network, mode="car", zones=True)
+        ax.legend(loc="lower left")  # the markers' labels: centroid, zone on a node (the scale bar is lower right)
+        ax.set_title(titles[name])
+        _save(ax.figure, f"case_{name}.png")
 
 
 def appraisal_figure():
@@ -281,7 +296,8 @@ def check_strategy():
     flow = result.lines.set_index(["line_id", "stop_id"])["flow"]
     found = {key: float(flow[key]) for key in VOLUMES}
     assert all(abs(found[key] - VOLUMES[key]) < 1e-12 for key in VOLUMES), found
-    skims = run(network, transit, [(stop, "D", "everyone", "transit", 1.0) for stop in ("O", "X", "Y")]).skims.set_index("origin")["cost"]
+    # the strategy's expected cost (`cost` is the cheapest single route since the skims of every pair)
+    skims = run(network, transit, [(stop, "D", "everyone", "transit", 1.0) for stop in ("O", "X", "Y")]).skims.set_index("origin")["strategy_cost"]
     assert all(abs(float(skims[stop]) - EXPECTED[stop]) < 1e-9 for stop in ("O", "X", "Y")), skims
     return pd.concat([pd.Series(found), skims])
 
@@ -292,5 +308,6 @@ if __name__ == "__main__":
     skims_figure()
     accessibility_figure()
     appraisal_figure()
+    cases_figures()
     run_figures()
     print(f"written into {FIGURES}")

@@ -37,6 +37,7 @@ pip install openmobinet
 - [The choice of mode](mode-choice): the nested logit, the logsum and the mode loop.
 - [Transit](transit): optimal strategies and logit transit routes, waits and the parts of a journey.
 - [Parameters](parameters): every setting with its unit, its default and where that default comes from.
+- [Functions](reference): every public function, class, method and property, with its signature and its docstring.
 
 ## Results
 
@@ -101,6 +102,7 @@ path-size-logit
 mode-choice
 transit
 parameters
+reference
 ```
 
 ```{toctree}
