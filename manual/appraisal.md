@@ -147,7 +147,7 @@ appraisal.benefit_cost_ratio(yearly, 2_000_000, 0.04, 30, upkeep=200_000) # 0.77
 ```
 
 The base stops its mode loop after 5 iterations at the default `mode_gap` of 0.005 (about 8 s); the second run needs
-48 mode iterations for 0.001 (about a minute). Their floor, 89.0 euros per hour, comes almost all from the mode loop:
+63 mode iterations for 0.001 (about 80 s). Their floor, 89.0 euros per hour, comes almost all from the mode loop:
 a car gap ten times smaller moves the benefit by 11 euros per hour. Part of the error is common to two runs made
 alike and cancels in their difference: the wider road gains 487.5 euros per hour at the default `mode_gap` and 460.3
 when both runs are asked for 0.001.
