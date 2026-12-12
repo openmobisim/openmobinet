@@ -10,7 +10,8 @@ Positions in longitude and latitude are drawn so that a metre is as long east as
 equal axes. The colours are openmobisim's: numbers by two ramps, `openmobinet_volume` (light to dark blue) for
 flows and other volumes and `openmobinet_delay` (teal, gold, red, dark red) for ratios such as volume over
 capacity; and one ramp per mode, `openmobinet_car`, `openmobinet_bike`, `openmobinet_walk` and `openmobinet_transit`
-(a pale tint to the mode's colour to a dark shade), for maps of several modes side by side. Every `cmap` argument
+(a pale tint to the mode's colour to a dark shade), for maps of several modes side by side; and `openmobinet_change`
+(dark red, red, pale, blue, dark blue) for a change between two situations, losses red and gains blue. Every `cmap` argument
 takes these names or any matplotlib colour map. Each mode has its colour (car red, bike teal, walk gold, transit
 blue). Where links or lines are bands, each direction lies beside its street's centre line, with a small gap and a
 thin outline between the two.
@@ -18,7 +19,7 @@ thin outline between the two.
 | Function | What it draws |
 |---|---|
 | `network(network, color=None, width=None, mode=None, values=None, zones=False, ...)` | A network's links, each beside its centre line so that the two directions lie side by side, coloured and as wide as a link column or a Series by `link_id` (looked up first in `values`, such as a result's `links`); with `zones=True`, the zones' outlines, centroids and zones on nodes. |
-| `zones(network, values, ...)` | Each zone filled by a value: a Series by `zone_id` or a column of the zones table. |
+| `zones(network, values, cmap="openmobinet_volume", label=None, center=None, ...)` | Each zone filled by a value: a Series by `zone_id` or a column of the zones table. With `center` (for example `center=0` and `cmap="openmobinet_change"`), the scale reaches as far below the centre as above, so that the centre takes the ramp's middle colour. |
 | `desire_lines(demand, network, ...)` | One straight line per pair of zones with trips, both directions added, as wide as its trips per hour. |
 | `routes(network, routes, ...)` | The routes of a routes table (its `links` column), one colour each, over the network in grey. |
 | `flows(result, network, mode="car", color=None, width=None, ...)` | One mode's links of a run as bands: for cars as wide as their capacity (at least 0.3 of the widest, so that every street shows), for the other modes all alike, or as wide as `width` (`width="flow"`: their flow); coloured by volume over capacity (cars with a capacity) or flow, or by `color`. |

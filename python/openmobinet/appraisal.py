@@ -1,0 +1,273 @@
+"""Appraisal: what a change of the network is worth, and to whom.
+
+An add-on for analysis, made for teaching, after Rietveld (2013), "Appraisal methods for transport policy": the
+benefit of a scenario to the travellers by the rule of half, the hours, kilometres and emissions of a run's
+vehicles, the net present value and the benefit-cost ratio of a project, a weighted score of alternatives over
+several criteria (multi-criteria analysis), and the zones that win or lose.
+
+**Rule of half.** A market is one origin zone i, one destination zone j, one class k and one mode m. With T its trips
+per hour and c its price, the mean generalised cost of one of its trips, in the base (0) and in the scenario (1):
+
+    benefit = 1/2 (T0 + T1) (c0 - c1)                       in the class's cost units per hour
+    benefit in euros = benefit / beta_k                     beta_k the class's coefficient `money_eur`
+
+The travellers who stay in the market gain T0 (c0 - c1), those who join it half of that each (Rietveld 2013, p.
+331). Only trips between two different zones inside the study area count (both of kind `inside`). The price of a
+market is the mean cost of its trips over the routes its travellers use, without the alternative-specific
+constant: under logit routes the route costs weighted by the routes' probabilities (the result's `routes`); for a
+mode assigned to shortest routes (all-or-nothing, the DUE) the cost of the cheapest route at the final times, which
+every route a DUE uses costs; for transit assigned by optimal strategies the strategy's expected cost.
+"""
+
+import numpy as np
+import pandas as pd
+
+from openmobinet import tables
+from openmobinet.accessibility import _by_zone
+
+#: The columns that make a market.
+MARKET = ["origin", "destination", "class_id", "mode"]
+#: Words for which way a criterion is better, in `weighted_score`.
+BETTER = ("more", "less")
+
+
+def vehicle_hours(result, mode="car", connectors=False):
+    """The hours travelled per hour by the mode's vehicles (travellers for bike and walk): the sum over the mode's
+    links of flow times time. Connectors are left out unless `connectors` is true (as in `Result.summary`)."""
+    links = _links_of(result, mode, connectors)
+    return float(np.nansum(links["flow"].to_numpy() * links["time_min"].to_numpy()) / 60.0)
+
+
+def vehicle_km(result, network=None, mode="car", connectors=False):
+    """The kilometres travelled per hour by the mode's vehicles: the sum over the mode's links of flow times length.
+    `network` is the network the run was made on (by default the result's own, kept in memory)."""
+    links = _links_of(result, mode, connectors)
+    km = _lengths_km(result, network, links)
+    return float(np.nansum(links["flow"].to_numpy() * km))  # as `Result.summary`: a link without a flow adds nothing
+
+
+def emissions(result, factor, network=None, mode="car", connectors=False):
+    """The kilograms emitted per hour by the mode's vehicles: the sum over its links of flow times length times the
+    emission factor, in grams per vehicle kilometre. `factor` is one number, or a function that takes the links'
+    speeds at the final times (km/h, a numpy array) and gives each link's factor: emissions per kilometre change
+    with speed, and so with congestion. There is no default factor: it depends on the fleet, the pollutant and the
+    year."""
+    links = _links_of(result, mode, connectors)
+    km = _lengths_km(result, network, links)
+    flow = links["flow"].to_numpy(dtype=float)
+    if callable(factor):
+        hours = links["time_min"].to_numpy(dtype=float) / 60.0
+        with np.errstate(divide="ignore", invalid="ignore"):
+            speed = np.where(hours > 0, km / hours, np.inf)
+        grams = np.asarray(factor(speed), dtype=float) * np.ones(len(links))
+    else:
+        grams = np.full(len(links), float(factor))
+    used = flow > 0  # a link without flow emits nothing, whatever its factor
+    unknown = used & ~np.isfinite(grams)
+    tables.warn({}, "missing_factors", links["link_id"][unknown], "used link(s) whose emission factor is not a number: counted as emitting nothing")  # fmt: skip
+    return float(np.sum(np.where(used & ~unknown, flow * km * grams, 0.0)) / 1000.0)
+
+
+def rule_of_half(base, scenario, network=None):
+    """The benefit of `scenario` against `base` (two results of `omn.run` on the same zones and classes) to the
+    travellers of each market (origin, destination, class, mode), by the rule of half (see the module's text).
+
+    One row per market with trips in either run: `origin`, `destination`, `class_id`, `mode`, `trips_base_per_h`,
+    `trips_scenario_per_h`, `cost_base`, `cost_scenario` (the market's price, in the class's cost units),
+    `benefit` (cost units per hour) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
+    zones' kinds are read from `network` (by default the base's network): only pairs of two different inside zones
+    count. A market without a price in one of the runs (no route) is left out, counted and warned."""
+    network = network if network is not None else base.network
+    inside = _inside_zones(network)
+    counts = {}
+    before, after = _markets(base, inside, "base"), _markets(scenario, inside, "scenario")
+    order = [*MARKET, "trips_base_per_h", "trips_scenario_per_h", "cost_base", "cost_scenario", "benefit", "benefit_eur_h"]
+    if len(before) == 0 and len(after) == 0:  # no trips between two different inside zones
+        return pd.DataFrame({name: pd.Series(dtype=object if name in MARKET else float) for name in order})
+    table = before.merge(after, on=MARKET, how="outer", suffixes=("_base", "_scenario"))
+    for name in ("trips_base_per_h", "trips_scenario_per_h"):
+        table[name] = table[name].fillna(0.0)
+    table = table[(table["trips_base_per_h"] > 0) | (table["trips_scenario_per_h"] > 0)].reset_index(drop=True)
+    priced = np.isfinite(table["cost_base"].to_numpy(dtype=float)) & np.isfinite(table["cost_scenario"].to_numpy(dtype=float))
+    names = table["origin"] + " to " + table["destination"] + ", " + table["class_id"] + ", " + table["mode"]
+    tables.warn(counts, "markets_without_a_price", names[~priced], "market(s) without a route in one of the two runs: left out (the rule of half needs a price in both)")  # fmt: skip
+    table = table[priced].reset_index(drop=True)
+    trips = table["trips_base_per_h"] + table["trips_scenario_per_h"]
+    table["benefit"] = 0.5 * trips * (table["cost_base"] - table["cost_scenario"])
+    table["benefit_eur_h"] = table["benefit"] / table["class_id"].map(_money(base, scenario, set(table["class_id"]), counts)).astype(float)
+    return table[order].sort_values(MARKET, ignore_index=True)
+
+
+def net_present_value(benefits, investment, rate, years, upkeep=0.0, residual=0.0):
+    """The net present value of a project: NPV = -I + sum over t = 1..N of (B_t - M_t) / (1 + r)^t + R / (1 + r)^N.
+
+    `benefits` (B) and `upkeep` (M) are one amount for each year 1 to N, or a list of N amounts; `investment` (I) is
+    paid in year 0; `residual` (R) is the project's value left at year N; `rate` (r) the discount rate per year, for
+    example 0.04; `years` (N) the appraisal period. There is no default rate or period: both are a country's choice."""
+    b, m, factors = _discounting(benefits, upkeep, rate, years)
+    return float(-investment + np.sum((b - m) * factors) + residual * factors[-1])
+
+
+def benefit_cost_ratio(benefits, investment, rate, years, upkeep=0.0, residual=0.0):
+    """The benefit-cost ratio of a project: the present value of the benefits and the residual value over the
+    investment and the present value of the upkeep (the arguments as `net_present_value`). Where the upkeep and the
+    residual value are put moves the ratio, not the net present value. Missing (warned) when the costs are 0."""
+    b, m, factors = _discounting(benefits, upkeep, rate, years)
+    costs = investment + np.sum(m * factors)
+    if costs == 0:
+        tables.warn({}, "zero_costs", [investment], "project(s) without investment or upkeep: no benefit-cost ratio")
+        return float("nan")
+    return float((np.sum(b * factors) + residual * factors[-1]) / costs)
+
+
+def weighted_score(table, weights, better):
+    """A weighted score of alternatives over criteria (multi-criteria analysis, by weighted summation).
+
+    `table` has one row per alternative (the base among them) and one column per criterion; `weights` gives each
+    criterion's weight (a dict); `better` says for each weighted criterion whether `"more"` or `"less"` is better.
+    Each criterion is scaled from 0 (the worst alternative) to 1 (the best), s = (x - worst) / (best - worst); the
+    score is the sum over the criteria of weight times s. A criterion equal for every alternative separates none:
+    each gets 0.5 (warned). Returns the scaled criteria and `score`, one row per alternative."""
+    missing = [name for name in weights if name not in table.columns]
+    if missing:
+        raise ValueError(f"weighted_score: {missing} are not columns of the table; its columns are {list(table.columns)}")
+    unsaid = [name for name in weights if better.get(name) not in BETTER]
+    if unsaid:
+        raise ValueError(f"weighted_score: say for {unsaid} whether 'more' or 'less' is better (`better`)")
+    counts, scaled = {}, pd.DataFrame(index=table.index)
+    for name in weights:
+        x = pd.to_numeric(table[name], errors="coerce").astype(float)
+        low, high = x.min(), x.max()
+        if not high > low:
+            tables.warn(counts, "criteria_without_spread", [name], "criterion (criteria) equal for every alternative: scaled to 0.5 for each")  # fmt: skip
+            scaled[name] = np.where(x.notna(), 0.5, np.nan)
+            continue
+        scaled[name] = (x - low) / (high - low) if better[name] == "more" else (high - x) / (high - low)
+    tables.warn(counts, "missing_values", [str(a) for a in scaled.index[scaled.isna().any(axis=1)]], "alternative(s) with a missing value of a criterion: no score")  # fmt: skip
+    scaled["score"] = sum(float(weights[name]) * scaled[name] for name in weights)
+    return scaled
+
+
+def winners_losers(before, after, threshold, relative=True):
+    """The zones that win, lose or stay as they were between two situations, by any value per zone (an
+    accessibility, a benefit per traveller): `before` and `after` are Series (or dicts) indexed by `zone_id`.
+
+    One row per zone: `zone_id`, `before`, `after`, `change` (after - before), `change_pct` (100 change / |before|;
+    missing where before is 0) and `label`: `winner` when the change is above `threshold`, `loser` when below
+    minus `threshold`, `unchanged` otherwise; with `relative` (the default) the threshold is in per cent of the
+    value before, and a zone at 0 before and above 0 after is `newly reached`; without, it is in the value's unit.
+    There is no default threshold. A zone whose value is missing or infinite before or after is left out (warned)."""
+    first, second = _by_zone(before), _by_zone(after)
+    if first is None or second is None:
+        raise ValueError("winners_losers: before and after must be Series (or dicts) indexed by zone_id")
+    table = pd.DataFrame({"before": first, "after": second})
+    gone = table.index[~np.isfinite(table.to_numpy(dtype=float)).all(axis=1)]
+    tables.warn({}, "missing_values", list(gone), "zone(s) without a finite value before or after: left out")
+    table = table.drop(index=gone)
+    table["change"] = table["after"] - table["before"]
+    base = table["before"].abs()
+    table["change_pct"] = np.where(base > 0, 100.0 * table["change"] / base.where(base > 0, 1.0), np.nan)
+    measure = table["change_pct"] if relative else table["change"]
+    label = np.where(measure > threshold, "winner", np.where(measure < -threshold, "loser", "unchanged"))
+    if relative:
+        label = np.where((table["before"] == 0) & (table["after"] > 0), "newly reached", label)
+        label = np.where((table["before"] == 0) & (table["after"] < 0), "loser", label)
+    table["label"] = label
+    return table.rename_axis("zone_id").reset_index()
+
+
+def _links_of(result, mode, connectors):
+    """The rows of the result's `links` of the mode, connectors left out unless asked for."""
+    if result.links is None:
+        raise ValueError("appraisal: the result has no links table")
+    if mode not in set(result.links["mode"]):
+        raise ValueError(f"appraisal: the result has no links of mode '{mode}'; it has {sorted(set(result.links['mode']))}")
+    links = result.links[result.links["mode"] == mode]
+    if not connectors:
+        links = links[links["road_class"] != "connector"]
+    return links
+
+
+def _lengths_km(result, network, links):
+    """The lengths of `links` in km, from the network the run was made on."""
+    network = network if network is not None else result.network
+    if network is None:
+        raise ValueError("appraisal: give the network the run was made on (a result opened from a folder holds none)")
+    metres = network._links.set_index("link_id")["length_m"].reindex(links["link_id"]).to_numpy(dtype=float)
+    unknown = ~np.isfinite(metres)
+    tables.warn({}, "links_not_in_network", links["link_id"][unknown], "link(s) of the result not in the network given: counted as 0 km (give the network the run was made on)")  # fmt: skip
+    return np.where(unknown, 0.0, metres) / 1000.0
+
+
+def _inside_zones(network):
+    """The ids of the zones inside the study area (kind `inside`, the default); refused when there is no network."""
+    if network is None:
+        raise ValueError("rule_of_half: give the network (a result opened from a folder holds none): its zones say which are inside")  # fmt: skip
+    zones = network._zones
+    kind = zones["kind"].fillna("inside") if "kind" in zones.columns else pd.Series("inside", index=zones.index)
+    return set(tables.as_text(zones.loc[kind == "inside", "zone_id"]))
+
+
+def _markets(result, inside, name):
+    """Per market of `result` between two different inside zones, its trips per hour and its price."""
+    if result.modes is None:
+        raise ValueError(f"rule_of_half: the {name} is not a result of omn.run (it has no modes table)")
+    optimum = [m for m, s in result.record.get("settings", {}).items() if isinstance(s, dict) and s.get("objective") == "system"]
+    if optimum:
+        raise ValueError(f"rule_of_half: the {name} assigns {optimum} at the system optimum, whose routes of one pair cost differently and are not kept: there is no price of its trips (appraise runs at the user equilibrium)")  # fmt: skip
+    modes = result.modes.assign(origin=tables.as_text(result.modes["origin"]), destination=tables.as_text(result.modes["destination"]))
+    keep = (modes["origin"] != modes["destination"]) & modes["origin"].isin(inside) & modes["destination"].isin(inside)
+    trips = modes[keep].groupby(MARKET, as_index=False)["trips_per_h"].sum().rename(columns={"trips_per_h": f"trips_{name}_per_h"})
+    return trips.merge(_prices(result), on=MARKET, how="left").rename(columns={"cost": f"cost_{name}"})
+
+
+def _prices(result):
+    """The price of each market of `result`: the mean cost of its trips over the routes they use (see the module)."""
+    skims = result.skims
+    price = skims["cost"].astype(float)
+    if "strategy_cost" in skims.columns:  # transit by optimal strategies: the strategy's expected cost
+        strategy = skims["strategy_cost"].astype(float)
+        price = price.where(~((skims["mode"] == "transit") & strategy.notna()), strategy)
+    prices = skims[MARKET].assign(cost=price.to_numpy())
+    routes = result.routes
+    if routes is not None and len(routes):  # logit routes: the route costs weighted by their probabilities
+        weighted = routes.assign(weighted=routes["probability"] * routes["cost"])
+        mean = weighted.groupby(MARKET, as_index=False)[["weighted", "probability"]].sum()
+        mean["mean"] = mean["weighted"] / mean["probability"]
+        prices = prices.merge(mean[[*MARKET, "mean"]], on=MARKET, how="left")
+        prices["cost"] = prices["mean"].where(prices["mean"].notna(), prices["cost"])
+        prices = prices.drop(columns="mean")
+    for column in ("origin", "destination"):
+        prices[column] = tables.as_text(prices[column])
+    return prices
+
+
+def _money(base, scenario, used, counts):
+    """Each class's coefficient `money_eur` (cost units per euro); missing (warned) where a class of `used` has none."""
+    classes = base.record.get("classes", {})
+    if scenario.record.get("classes", {}) != classes:
+        tables.warn(counts, "classes_differ", ["the two runs"], "pair(s) of runs with different classes: their costs are not comparable")  # fmt: skip
+    money = {k: one.get("coefficients", {}).get("money_eur", 0.0) for k, one in classes.items()}
+    tables.warn(counts, "no_money_coefficient", [k for k, v in money.items() if not v and k in used], "class(es) without a coefficient money_eur: no benefit in euros")  # fmt: skip
+    return {k: (v if v else np.nan) for k, v in money.items()}
+
+
+def _discounting(benefits, upkeep, rate, years):
+    """The yearly benefits and upkeep of years 1 to N as arrays, and each year's discount factor 1 / (1 + r)^t."""
+    if years != int(years) or years < 1:
+        raise ValueError(f"appraisal: the appraisal period must be a whole number of years, at least one (not {years})")
+    years = int(years)
+    if not rate > -1:
+        raise ValueError("appraisal: the discount rate must be above -1 (0.04 is 4 per cent)")
+    factors = 1.0 / (1.0 + float(rate)) ** np.arange(1, years + 1)
+    return _yearly(benefits, years, "benefits"), _yearly(upkeep, years, "upkeep"), factors
+
+
+def _yearly(amount, years, name):
+    """One amount for every year 1 to N, or a list of N amounts, as an array."""
+    if np.ndim(amount) == 0:
+        return np.full(years, float(amount))
+    values = np.asarray(amount, dtype=float)
+    if len(values) != years:
+        raise ValueError(f"appraisal: {len(values)} amounts of {name} for an appraisal period of {years} years")
+    return values

@@ -43,7 +43,9 @@ RAMP_DELAY = ("#04938e", "#ce9c0f", "#ef4b53", "#6b0014")  # from free flow to t
 # One ramp per mode, from a pale tint through the mode's colour to a dark shade: maps of several modes side by side.
 RAMP_MODES = {"car": ("#fde4e5", "#ef4b53", "#6b1418"), "bike": ("#d8f1ef", "#04938e", "#013d3b"),
               "walk": ("#f8eecd", "#ce9c0f", "#5c4506"), "transit": ("#d5eef8", "#099acf", "#033f55")}  # fmt: skip
-RAMPS = {"openmobinet_volume": RAMP_VOLUME, "openmobinet_delay": RAMP_DELAY} | {f"openmobinet_{m}": r for m, r in RAMP_MODES.items()}
+# Losses in red, no change pale, gains in blue: a change between two situations, centred on zero (`zones(center=0)`).
+RAMP_CHANGE = ("#6b1418", "#ef4b53", "#eef1f4", "#099acf", "#033f55")
+RAMPS = {"openmobinet_volume": RAMP_VOLUME, "openmobinet_delay": RAMP_DELAY, "openmobinet_change": RAMP_CHANGE} | {f"openmobinet_{m}": r for m, r in RAMP_MODES.items()}
 # Past the six kinds, words take the mode colours, so that ten words are told apart; then the colours repeat.
 CATEGORIES = KINDS + tuple(MODES.values())
 GREY = BASE
@@ -98,7 +100,9 @@ def _colormap(cmap):
     import matplotlib as mpl
 
     if isinstance(cmap, str) and cmap in RAMPS:
-        return mpl.colors.LinearSegmentedColormap.from_list(cmap, RAMPS[cmap])
+        # The change ramp has an odd number of steps, so that its middle step, no change, is exactly its middle colour.
+        steps = 257 if cmap == "openmobinet_change" else 256
+        return mpl.colors.LinearSegmentedColormap.from_list(cmap, RAMPS[cmap], N=steps)
     return cmap
 
 
@@ -199,14 +203,18 @@ def _link_values(network, values, name):
     return series.reindex(links["link_id"]).to_numpy()
 
 
-def _colors(values, cmap):
-    """Colours for values: a colour map for numbers (with what a colour bar needs), one colour per word otherwise."""
+def _colors(values, cmap, center=None):
+    """Colours for values: a colour map for numbers (with what a colour bar needs), one colour per word otherwise.
+    With `center`, the numbers' scale reaches as far below `center` as above it, so `center` takes the map's middle."""
     import matplotlib as mpl
 
     if pd.api.types.is_numeric_dtype(pd.Series(values).dropna().infer_objects()):
         numbers = pd.to_numeric(pd.Series(values), errors="coerce").to_numpy(dtype=float)
         finite = numbers[np.isfinite(numbers)]
         low, high = (float(finite.min()), float(finite.max())) if len(finite) else (0.0, 1.0)
+        if center is not None:
+            reach = max(abs(low - center), abs(high - center)) or 1.0
+            low, high = center - reach, center + reach
         norm = mpl.colors.Normalize(low, high if high > low else low + 1.0)
         mappable = mpl.cm.ScalarMappable(norm, _colormap(cmap))
         colors = mappable.to_rgba(np.nan_to_num(numbers, nan=low))
@@ -301,11 +309,13 @@ def _draw_zones(ax, net):
     ax.plot(points[~is_centroid, 0], points[~is_centroid, 1], "s", markersize=5, label="zone on a node", **ring)
 
 
-def zones(network, values, ax=None, cmap="openmobinet_volume", label=None, path=None):
+def zones(network, values, ax=None, cmap="openmobinet_volume", label=None, center=None, path=None):
     """Fill each zone's outline by a value; a zone without an outline is a coloured square at its point.
 
     `values` is a Series whose index is `zone_id`, or the name of a column of the zones table. `cmap` is a colour
-    map or its name; `openmobinet_delay` draws openmobisim's ramp for ratios.
+    map or its name; `openmobinet_delay` draws openmobisim's ramp for ratios. For a change between two situations,
+    give `center=0` with `cmap="openmobinet_change"`: losses red, gains blue, no change pale, the scale as far below
+    zero as above.
     """
     import matplotlib as mpl
 
@@ -315,7 +325,7 @@ def zones(network, values, ax=None, cmap="openmobinet_volume", label=None, path=
         label = label or values
         values = net._zones.set_index("zone_id")[values]
     values = pd.Series(values.to_numpy(), index=tables.as_text(pd.Series(values.index)).to_numpy())
-    colors, mappable, _ = _colors(pd.to_numeric(values.reindex(net._zones["zone_id"]), errors="coerce").to_numpy(), cmap)
+    colors, mappable, _ = _colors(pd.to_numeric(values.reindex(net._zones["zone_id"]), errors="coerce").to_numpy(), cmap, center)
     outlines = _outlines(net)
     has_area = np.array([outline is not None for outline in outlines], dtype=bool)
     areas = [outline for outline in outlines if outline is not None]
