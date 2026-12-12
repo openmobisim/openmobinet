@@ -1,6 +1,6 @@
 # The methods and their tests
 
-openmobinet's test suite, in the folder `tests/` of the repository, holds 40 files of 1 012 test functions, run with
+openmobinet's test suite, in the folder `tests/` of the repository, holds 41 files of 1 054 test functions, run with
 `pytest`. Its rule is that no expected value is the package's own output: every value a test compares with comes
 from theory, from a derivation by hand, from a published result, from another tool (networkx, or a brute force
 written in the test), or from a property that must hold (conservation of flow, a bound, the same result at any
@@ -54,6 +54,7 @@ number of threads). There are two kinds:
 | The interactive map | The page's data read back: positions, flows, zones, journeys, the names of the assignments; a self-contained file | Hand values and the tables the page was written from |
 | Figures | What is drawn, sizes and colours | Counts and areas by hand; openmobisim's colours |
 | Accessibility (an add-on) | The contour, gravity and logsum measures (a pair at the threshold, a zone's own opportunities, a pair without a route, the opportunities in the logsum, its unit, zones far away), each class and mode apart, the warnings; the Gini coefficient and the Lorenz curve, with and without weights | Hand values on three zones; on DOTNET, the contour against networkx's least times; the Gini coefficient against its sorted formula and against the mean difference over every pair written in the test, and twice the area under the Lorenz curve by trapezoids |
+| Appraisal (an add-on) | Vehicle hours, kilometres and emissions (one factor, a factor by speed, connectors apart); the rule of half per market (its benefit, in euros by the class's money coefficient, a price rise, the price of a mode on logit routes, on shortest routes and of transit by strategies, only pairs of two different inside zones, a market without a route); net present value and benefit-cost ratio (constant amounts, year by year, residual value, a rate of zero); the weighted score; winners and losers | Hand values; the rule of half of two runs against the two-zone fixed points of car and bike found by bisection in the test; a run against itself gains nothing; the present value of an annuity by its closed form; the weighted score on Rietveld's (2013) Table 14.4 |
 | The built-in cases | Zones, demand and transit lines | Recounted from the published trips and timetables of openmobisim's example cases (Zenodo), with readers written in the tests; file checksums |
 
 Some tests compare one output of the package with another where that is the property to check: the GMNS Plus

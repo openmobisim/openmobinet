@@ -137,6 +137,11 @@ planning.
 *Transportation Science*, 16(1), 45–55. [doi:10.1287/trsc.16.1.45](https://doi.org/10.1287/trsc.16.1.45). The
 method of successive averages.
 
+(rietveld-2013)=
+**Rietveld, P. (2013).** Appraisal methods for transport policy. In B. van Wee, J. A. Annema and D. Banister (eds.),
+*The Transport System and Transport Policy: An Introduction*, Edward Elgar, Cheltenham, 329–352. Social
+cost-benefit analysis, the rule of half, discounting, multi-criteria analysis, winners and losers.
+
 (sheffi-1985)=
 **Sheffi, Y. (1985).** *Urban Transportation Networks: Equilibrium Analysis with Mathematical Programming
 Methods.* Prentice-Hall, Englewood Cliffs, New Jersey. The user equilibria, deterministic and stochastic, and the

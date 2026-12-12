@@ -165,6 +165,20 @@ def test_the_zone_with_the_largest_value_takes_the_top_colour_of_the_map():
     assert tuple(color) == rgba(RAMP_VOLUME[-1])  # zone S has the most jobs, 120; the default map is the volume's
 
 
+def test_with_center_a_zone_at_the_center_takes_the_middle_colour_of_the_change_ramp():
+    """Zone S at 0, zone T at 5, centred on 0: the scale runs from -5 to 5, so S sits in its middle."""
+    network, _ = case()
+    ax = omn.plot.zones(network, pd.Series({"S": 0.0, "T": 5.0}), cmap="openmobinet_change", center=0.0)
+    assert tuple(ax.collections[0].get_facecolor()[0]) == rgba("#eef1f4")  # the change ramp: red, pale, blue
+
+
+def test_with_center_the_scale_reaches_as_far_below_the_center_as_above():
+    """Zone S at -4, zone T at 2, centred on 0: the scale runs from -4 to 4, so S takes the ramp's first colour."""
+    network, _ = case()
+    ax = omn.plot.zones(network, pd.Series({"S": -4.0, "T": 2.0}), cmap="openmobinet_change", center=0.0)
+    assert tuple(ax.collections[0].get_facecolor()[0]) == rgba("#6b1418")  # the change ramp's darkest red
+
+
 def test_desire_lines_add_the_two_directions_of_a_pair():
     """S to T 60 and T to S 40 trips per hour are one line of 100; S to U 80 is a line of 80: widths 8 and 6.4 points
     (were the larger direction taken, 60 against 80: 6 and 8)."""
