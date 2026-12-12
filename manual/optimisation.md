@@ -56,29 +56,33 @@ of the model as it meets different selections (`evaluations` in its `history`).
 tournament=2, seed=0)` keeps a population of selections and makes each generation from the last
 ([Holland 1975](#holland-1975)):
 
-1. **The first population**: `population` selections drawn at random, each project built with probability 1/2.
+1. **The first population**: `population` selections drawn at random, each project built with probability 1/2; a
+   selection drawn twice is kept once, so the first population can be smaller.
 2. **Selection**: each parent is the winner of a tournament, the fittest of `tournament` selections drawn at random.
 3. **Crossover**: with probability `crossover`, two parents are cut at the same two places and exchange the part
-   between the cuts (two-point crossover); otherwise the children are copies of the parents.
+   between the cuts (two-point crossover); otherwise the children are copies of the parents. With fewer than three
+   projects there is no crossover: two cuts need three places.
 4. **Mutation**: each place of a child flips with probability `mutation` (bit-flip mutation), by default
-   $1/n$: one flip per child on average.
+   $1/n$ for $n$ projects: one flip per child on average.
 5. **Survival**: the next population is the fittest `population` selections of parents and children together, each
    selection once. A parent stays as long as no child beats it, so the best selection is never lost (elitism).
 
 The search stops after `generations` populations, the first included, so it evaluates at most `population` times
-`generations` selections. The same arguments give the same search (`seed`). Keeping only the best few parents
-instead of the best of parents and children together found the optimum far less often in a comparison with pymoo
-(below).
+`generations` selections. The same arguments give the same search (`seed`). This survival of the fittest of parents
+and children together is that of NSGA-II and of pymoo's genetic algorithm; it differs from the textbook's
+generational scheme, in which the children replace their parents but for a few of the best (the elites).
 
-**A budget** $B$ is kept by a penalty on the money spent above it. With $u_i$ the place of project $i$, $c_i$ its
-cost and $\lambda$ the `penalty`:
+**A budget** $B$ is kept by a penalty on the money spent above it. With $u_i$ equal to 1 when project $i$ is built
+and 0 when not, $c_i$ its cost and $\lambda$ the `penalty`:
 
 $$F(u) = f(u) - \lambda \, \max\left(0, \; \sum_i c_i u_i - B\right).$$
 
 There is no default penalty. Too small a penalty, and a selection above the budget can be fitter than every one
 within it: the search then breaks the budget. Too large a penalty is safe only when selections within the budget are
 easy to find; a penalty larger than the most a selection can gain from one unit of money above the budget keeps
-every best selection within it.
+every best selection within it. A best selection above the budget is warned (`best_above_budget`). A selection that
+costs the budget to within a millionth of a millionth of it is within it, so that 0.1 + 0.2 is within a budget of
+0.3.
 
 ## NSGA-II: several objectives
 
@@ -91,39 +95,54 @@ $$f_k(u) \ge f_k(v) \text{ for every objective } k, \quad f_k(u) > f_k(v) \text{
 The Pareto front is the set of selections that no selection dominates: along it, one objective gains only where
 another loses. `nsga2(fitness, costs, budget=None, population=50, generations=50, crossover=0.8, mutation=None,
 seed=0)` searches for it ([Deb et al. 2002](#deb-2002)); `fitness(selection)` returns two numbers or more, as a
-dict whose keys name the objectives or as a tuple (named `objective_1`, `objective_2`, ...). Each generation:
+dict whose keys name the objectives or as a tuple (named `objective_1`, `objective_2`, ...), the same objectives for
+every selection; they are compared by name. Each generation:
 
 1. **Fronts**: the population is sorted into fronts, like peeling an onion: first the selections no other
    dominates, then those dominated only by the first front, and so on.
-2. **Crowding distance**: on each front, each selection's distance to its two neighbours, summed over the
+2. **Crowding distance**: on each front, the distance between each selection's two neighbours, summed over the
    objectives, each divided by its range on the front; the two ends of each objective count as infinitely far:
 
    $$d_i = \sum_k \frac{f_k(i_{\text{next}}) - f_k(i_{\text{previous}})}{f_k^{\max} - f_k^{\min}}.$$
 
 3. **Children**: parents are chosen by tournaments of two, the selection on the better front winning, or on the same
-   front the one farther from its neighbours; crossover and mutation as in the genetic algorithm.
+   front the one farther from its neighbours (by the distance computed on its whole front when it survived);
+   crossover and mutation as in the genetic algorithm.
 4. **Survival**: of parents and children together, each selection once, whole fronts are kept while they fit in the
    population, and the last front that does not fit keeps its selections farthest from their neighbours.
 
 **A budget** is kept by constrained domination ([Deb et al. 2002](#deb-2002), section VI), which needs no penalty: a
 selection within the budget dominates every selection above it, and of two selections above it the one that spends
-less above it dominates.
+less above it dominates; two selections equally far above it do not dominate each other. A front that holds
+selections above the budget (when no selection within it was found) is warned (`best_above_budget`).
 
 ## What a search returns
 
-A `Search` with four parts:
+A `Search` with five parts:
 
 | Part | What it holds |
 |---|---|
 | `best` | The best selections, one row each: for `genetic` the fittest, for `nsga2` the first front of the last population. |
-| `history` | One row per generation: `generation`, `evaluations` (different selections evaluated so far), and for `genetic` the `best` and `mean` fitness of the population, for `nsga2` its `front_size` and how many of it are `within_budget`. |
+| `history` | One row per generation: `generation`, `evaluations` (different selections evaluated so far), and for `genetic` the `best` and `mean` fitness with the penalty of the population (the mean over the fitnesses that are numbers), for `nsga2` the size of the population's first front (`front_size`) and how many selections of the population are `within_budget`. |
 | `evaluated` | Every selection evaluated, one row each, in the order they were met. |
 | `seconds` | The run time of the search. |
+| `warnings` | The count of each warning (below). |
 
 The rows of `best` and `evaluated` have `selection` (the selection as a string of 0 and 1, such as `"1001"`),
-`projects` (the names of the projects built, from the keys of `costs`), the objective (`value` and `fitness`, the
-value less the penalty, for `genetic`; one column per objective for `nsga2`), `cost`, `within_budget` and
-`generation` (the generation that first met it).
+`projects` (the names of the projects built, from the keys of `costs`), the objective (`value`, what `fitness`
+returned, and `penalised`, the value less the penalty, for `genetic`; one column per objective for `nsga2`), `cost`,
+`within_budget` and `generation` (the generation that first met it).
+
+## An example: DOTNET
+
+The code of the first section searches four congested streets of DOTNET for the best selection within 4 million
+euros, at most two streets. It evaluates 11 of the 16 selections in 15 s and returns `0110` (the streets `car:8-14`
+and `car:25-26`) at a net present value of 5.12 million euros. Trying all 16 selections (22 s) finds the best within
+the budget to be `0011` (`car:25-26` and `car:13-14`) at 5.62 million euros: four generations of at most eight
+selections were too few to meet it. With four projects, trying every selection is cheaper and sure; a search pays
+when the selections are too many to try. The two differ by 0.50 million euros, about 58 euros per hour over 30 years
+of 500 hours, less than the noise floor of two runs at the default `mode_gap` (89 euros per hour, see
+[Appraisal](appraisal)): at that precision the two selections are not told apart.
 
 ## How many evaluations
 
@@ -142,35 +161,43 @@ and a lecture-sized search of 100 over 50 more than two hours. Three things help
 
 ## Against pymoo
 
-Our two searches against pymoo 0.6.2's genetic algorithm and NSGA-II, with the same operators (a random first
-population, two-point crossover, bit-flip mutation at $1/n$, duplicates removed), on a problem of 20 projects whose
-optimum and front were found by trying all 1 048 576 selections: values and costs drawn at random, 15 pairs of
-projects worth more or less together than apart, a budget of 40 % of the total cost. Ten seeds each.
+Our two searches against pymoo 0.6.2's genetic algorithm and NSGA-II, with the same operators and rates (a random
+first population, two-point crossover with probability 0.8, bit-flip mutation at $1/n$, duplicates removed), on a
+problem of 20 projects whose optimum and front were found by trying all 1 048 576 selections: values and costs drawn
+at random, 15 pairs of projects worth more or less together than apart. The genetic algorithms keep a budget of 40 %
+of the total cost, ours by a penalty larger than any gain, pymoo's by putting selections within the budget first;
+NSGA-II has no budget here. Ten seeds each.
 
 | Search | Population × generations | Optimum found (seeds of 10) | Mean shortfall from the optimum (%) | Evaluations, mean | Seconds per search, mean |
 |---|---|---|---|---|---|
-| `optimize.genetic` | 40 × 50 | 6 | 0.61 | 1 300 | 0.06 |
-| pymoo `GA` | 40 × 50 | 7 | 0.69 | 2 000 | 0.08 |
-| `optimize.genetic` | 100 × 50 | 10 | 0.00 | 3 092 | 0.16 |
-| pymoo `GA` | 100 × 50 | 10 | 0.00 | 5 000 | 0.18 |
+| `optimize.genetic` | 20 × 25 | 2 | 4.90 | 374 | 0.02 |
+| pymoo `GA` | 20 × 25 | 0 | 4.66 | 500 | 0.03 |
+| `optimize.genetic` | 40 × 50 | 6 | 0.61 | 1 300 | 0.07 |
+| pymoo `GA` | 40 × 50 | 9 | 0.14 | 2 000 | 0.09 |
+| `optimize.genetic` | 100 × 50 | 10 | 0.00 | 3 092 | 0.17 |
+| pymoo `GA` | 100 × 50 | 10 | 0.00 | 5 000 | 0.20 |
 
 | Search | Population × generations | Points of the true front found (of 78), mean | Hypervolume, share of the true front's, mean | Evaluations, mean | Seconds per search, mean |
 |---|---|---|---|---|---|
-| `optimize.nsga2` | 40 × 50 | 33.6 | 0.987 | 1 392 | 1.20 |
-| pymoo `NSGA2` | 40 × 50 | 34.1 | 0.991 | 2 000 | 0.07 |
-| `optimize.nsga2` | 100 × 100 | 77.4 | 0.999 | 4 897 | 12.98 |
-| pymoo `NSGA2` | 100 × 100 | 77.9 | 1.000 | 10 000 | 0.35 |
+| `optimize.nsga2` | 40 × 50 | 33.7 | 0.989 | 1 402 | 0.21 |
+| pymoo `NSGA2` | 40 × 50 | 34.4 | 0.989 | 2 000 | 0.08 |
+| `optimize.nsga2` | 100 × 100 | 77.9 | 1.000 | 4 916 | 1.87 |
+| pymoo `NSGA2` | 100 × 100 | 77.7 | 1.000 | 10 000 | 0.39 |
 
-Both find about as good selections; ours evaluate fewer, since a selection met again is not run again, which is what
-counts when an evaluation is a run of the model. pymoo's bookkeeping is much faster (its sorting into fronts is
-vectorised), which counts only when an evaluation is cheap.
+NSGA-II finds fronts as good as pymoo's. The genetic algorithm is a little behind at the middle size (6 optima of 10
+against 9) but evaluates 35 % fewer selections, since a selection met again is not run again; when an evaluation is
+a run of the model, that is what counts. pymoo's bookkeeping is faster (its sorting into fronts is vectorised), which
+counts only when an evaluation is cheap.
 
 ## Warnings
 
 | Name | When |
 |---|---|
-| `fitness_not_a_number` | The fitness of a selection (or one of its objectives) is not a finite number; the selection counts as the worst. |
+| `fitness_not_a_number` | The fitness of a selection (or one of its objectives) is not a finite number; the selection counts as the worst (minus infinity, in every objective for `nsga2`). |
+| `best_above_budget` | The best selection of `genetic` is above the budget (the penalty is too small), or the front of `nsga2` holds selections above it (none within it was found). |
 
 Refused with an error, as the work cannot be done: fewer than two projects, or a cost that is not a number of 0 or
-more; a budget without a penalty for `genetic`; a population below 2, no generation, or a crossover or mutation
-probability outside 0 to 1; a fitness of fewer than two objectives for `nsga2`.
+more; a budget that is not a number of 0 or more; a budget without a penalty of 0 or more for `genetic`; a population
+below 2, no generation, a tournament below 1, or a crossover or mutation probability outside 0 to 1; a fitness of
+more than one number for `genetic`; for `nsga2`, a fitness of fewer than two objectives, or of other objectives for
+another selection.
