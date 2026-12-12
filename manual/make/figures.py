@@ -12,6 +12,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 import openmobinet as omn  # noqa: E402
@@ -32,8 +33,31 @@ def skims_figure():
     plt.close(ax.figure)
 
 
+def run_figures():
+    """The examples of the page Figures: a run of DOTNET with the route-based SUE for cars (route sets made once, so
+    that its convergence falls without the jumps of routes joining): car flows, transit lines coloured by riders,
+    the choice of one pair, the convergence. Prints the numbers the page quotes."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        dotnet = omn.case("dotnet")
+        result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, route_set="fixed")
+    for name, draw in {
+        "plot_flows_car.png": lambda: omn.plot.flows(result, dotnet.network, mode="car"),
+        "plot_transit_lines.png": lambda: omn.plot.transit_lines(dotnet.transit, result, dotnet.network, color="riders"),
+        "plot_choice_tree.png": lambda: omn.plot.choice_tree(result, "z037", "z026"),
+        "plot_run_convergence.png": lambda: omn.plot.run_convergence(result),
+    }.items():
+        _save(np.ravel(draw())[0].figure, name)
+    pair = result.modes[(result.modes["origin"] == "z037") & (result.modes["destination"] == "z026")]
+    shares = pair.groupby("mode")["trips_per_h"].sum()
+    routes = result.routes[(result.routes["origin"] == "z037") & (result.routes["destination"] == "z026")]
+    modes = result.iterations[result.iterations["model"] == "modes"]
+    print(f"z037 to z026: {shares.sum():.0f} trips/h; " + ", ".join(f"{m} {100 * v / shares.sum():.1f} % over {routes.loc[routes['mode'] == m, 'route'].nunique()} routes" for m, v in shares.items()))
+    print(f"mode iterations {len(modes)}, mode gap {modes['gap'].iloc[-1]:.4f}; riders per hour, the most on a stretch {result.lines['flow'].max():.0f}")
+
+
 def accessibility_figure():
-    """DOTNET at the defaults with skims of every pair (class car_and_bike): the trips attracted that each zone
+    """DOTNET at the defaults with skims of every pair (class car_and_bike): the trips arriving that each zone
     reaches within 15 minutes by bike, and the Lorenz curves of that measure for four modes, each zone weighed by
     the trips it sends."""
     with warnings.catch_warnings():
@@ -41,18 +65,18 @@ def accessibility_figure():
         dotnet = omn.case("dotnet")
         result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, skim_pairs="all")
     trips = dotnet.demand.table
-    attracted = trips.groupby("destination")["trips_per_h"].sum()
+    arriving = trips.groupby("destination")["trips_per_h"].sum()
     produced = trips.groupby("origin")["trips_per_h"].sum()
     skims = result.skims[result.skims["class_id"] == "car_and_bike"]
-    within = omn.accessibility.contour(skims, attracted, threshold=15)
+    within = omn.accessibility.contour(skims, arriving, threshold=15)
     fig, (left, right) = plt.subplots(1, 2, figsize=(12, 5.5), gridspec_kw={"width_ratios": [1.25, 1]})
     bike = within[within["mode"] == "bike"].set_index("zone_id")["accessibility"]
-    omn.plot.zones(dotnet.network, bike, ax=left, label="trips attracted within 15 min by bike")
+    omn.plot.zones(dotnet.network, bike, ax=left, cmap="openmobinet_bike", label="trips arriving within 15 min by bike")
     for mode in ["car", "transit", "bike", "walk"]:
         one = within[within["mode"] == mode].set_index("zone_id")["accessibility"]
         omn.plot.lorenz(one, weights=produced, ax=right, label=mode)
     right.set_xlabel("cumulative share of the trips sent")
-    right.set_ylabel("cumulative share of the trips attracted within 15 min")
+    right.set_ylabel("cumulative share of the trips arriving within 15 min")
     _save(fig, "accessibility_dotnet.png")
 
 
@@ -249,4 +273,5 @@ if __name__ == "__main__":
     strategies_figures()
     skims_figure()
     accessibility_figure()
+    run_figures()
     print(f"written into {FIGURES}")
