@@ -1014,13 +1014,13 @@ Explained on the page [Optimisation](optimisation).
 ### `omn.optimize.Search`
 
 ```python
-omn.optimize.Search(best, history, evaluated, seconds)
+omn.optimize.Search(best, history, evaluated, seconds, warnings=<factory>)
 ```
 
 What a search found. `best`: the best selections, one row each (the genetic algorithm: the fittest; NSGA-II:
 its final front); `history`: one row per generation; `evaluated`: every selection evaluated, one row each;
-`seconds`: the run time. Each selection is shown as a string of 0 and 1 (`selection`) and by the names of its
-projects (`projects`), with its `cost` and `within_budget`.
+`seconds`: the run time; `warnings`: the count of each warning. Each selection is shown as a string of 0 and 1
+(`selection`) and by the names of its projects (`projects`), with its `cost` and `within_budget`.
 
 ### `omn.optimize.genetic`
 
@@ -1033,11 +1033,12 @@ The selection of projects with the greatest fitness, by a genetic algorithm.
 `fitness(selection)` returns one number, the larger the better; `costs` gives each project's cost (a list, or
 a dict or Series whose keys name the projects). With a `budget`, a selection that costs more loses `penalty`
 times the money above it (no default: too small a penalty lets the budget be broken, too large one leaves the
-search no way through selections above it). `population` selections, `generations` populations evaluated (the
-random first one included), so at most population x generations evaluations; `mutation` is the probability
-that one place flips (by default 1 / number of projects: one flip per child on average). Seeded: the same
-arguments give the same search. Returns a `Search`; its `best` has the columns `value` (the fitness) and
-`fitness` (with the penalty).
+search no way through selections above it). `population` selections at most (a selection drawn twice is kept
+once), `generations` populations evaluated (the random first one included), so at most population x generations
+evaluations; `mutation` is the probability that one place flips (by default 1 / number of projects: one flip per
+child on average); with fewer than three projects there is no crossover (two cuts need three places). Seeded: the
+same arguments give the same search. Returns a `Search`; its `best` has the columns `value` (what `fitness`
+returned) and `penalised` (the value less the penalty).
 
 ### `omn.optimize.nsga2`
 
@@ -1048,7 +1049,7 @@ omn.optimize.nsga2(fitness, costs, budget=None, population=50, generations=50, c
 The selections of projects that no other selection beats on every objective (the Pareto front), by NSGA-II.
 
 `fitness(selection)` returns two or more numbers, each the larger the better: a dict (its keys name the
-objectives) or a tuple (`objective_1`, `objective_2`, ...). `costs`, `budget`, `population`, `generations`,
-`crossover`, `mutation` and `seed` as in `genetic`; a budget is kept by constrained domination. A selection is
-at most once in a population. Returns a `Search`; its `best` is the first front of the last population, with
-one column per objective.
+objectives) or a tuple (`objective_1`, `objective_2`, ...), the same objectives for every selection. `costs`,
+`budget`, `population`, `generations`, `crossover`, `mutation` and `seed` as in `genetic`; a budget is kept by
+constrained domination. A selection is at most once in a population. Returns a `Search`; its `best` is the first
+front of the last population, with one column per objective.
