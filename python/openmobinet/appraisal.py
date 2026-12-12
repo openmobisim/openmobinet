@@ -43,7 +43,7 @@ def vehicle_km(result, network=None, mode="car", connectors=False):
     `network` is the network the run was made on (by default the result's own, kept in memory)."""
     links = _links_of(result, mode, connectors)
     km = _lengths_km(result, network, links)
-    return float(np.nansum(links["flow"].to_numpy() * km))
+    return float(np.nansum(links["flow"].to_numpy() * km))  # as `Result.summary`: a link without a flow adds nothing
 
 
 def emissions(result, factor, network=None, mode="car", connectors=False):
@@ -63,7 +63,9 @@ def emissions(result, factor, network=None, mode="car", connectors=False):
     else:
         grams = np.full(len(links), float(factor))
     used = flow > 0  # a link without flow emits nothing, whatever its factor
-    return float(np.nansum(np.where(used, flow * km * grams, 0.0)) / 1000.0)
+    unknown = used & ~np.isfinite(grams)
+    tables.warn({}, "missing_factors", links["link_id"][unknown], "used link(s) whose emission factor is not a number: counted as emitting nothing")  # fmt: skip
+    return float(np.sum(np.where(used & ~unknown, flow * km * grams, 0.0)) / 1000.0)
 
 
 def rule_of_half(base, scenario, network=None):
@@ -79,6 +81,9 @@ def rule_of_half(base, scenario, network=None):
     inside = _inside_zones(network)
     counts = {}
     before, after = _markets(base, inside, "base"), _markets(scenario, inside, "scenario")
+    order = [*MARKET, "trips_base_per_h", "trips_scenario_per_h", "cost_base", "cost_scenario", "benefit", "benefit_eur_h"]
+    if len(before) == 0 and len(after) == 0:  # no trips between two different inside zones
+        return pd.DataFrame({name: pd.Series(dtype=object if name in MARKET else float) for name in order})
     table = before.merge(after, on=MARKET, how="outer", suffixes=("_base", "_scenario"))
     for name in ("trips_base_per_h", "trips_scenario_per_h"):
         table[name] = table[name].fillna(0.0)
@@ -89,8 +94,7 @@ def rule_of_half(base, scenario, network=None):
     table = table[priced].reset_index(drop=True)
     trips = table["trips_base_per_h"] + table["trips_scenario_per_h"]
     table["benefit"] = 0.5 * trips * (table["cost_base"] - table["cost_scenario"])
-    table["benefit_eur_h"] = table["benefit"] / table["class_id"].map(_money(base, scenario, counts)).astype(float)
-    order = [*MARKET, "trips_base_per_h", "trips_scenario_per_h", "cost_base", "cost_scenario", "benefit", "benefit_eur_h"]
+    table["benefit_eur_h"] = table["benefit"] / table["class_id"].map(_money(base, scenario, set(table["class_id"]), counts)).astype(float)
     return table[order].sort_values(MARKET, ignore_index=True)
 
 
@@ -152,13 +156,13 @@ def winners_losers(before, after, threshold, relative=True):
     missing where before is 0) and `label`: `winner` when the change is above `threshold`, `loser` when below
     minus `threshold`, `unchanged` otherwise; with `relative` (the default) the threshold is in per cent of the
     value before, and a zone at 0 before and above 0 after is `newly reached`; without, it is in the value's unit.
-    There is no default threshold. A zone without a value in both is left out (warned)."""
+    There is no default threshold. A zone whose value is missing or infinite before or after is left out (warned)."""
     first, second = _by_zone(before), _by_zone(after)
     if first is None or second is None:
         raise ValueError("winners_losers: before and after must be Series (or dicts) indexed by zone_id")
     table = pd.DataFrame({"before": first, "after": second})
-    gone = table.index[table.isna().any(axis=1)]
-    tables.warn({}, "missing_values", list(gone), "zone(s) without a value before or after: left out")
+    gone = table.index[~np.isfinite(table.to_numpy(dtype=float)).all(axis=1)]
+    tables.warn({}, "missing_values", list(gone), "zone(s) without a finite value before or after: left out")
     table = table.drop(index=gone)
     table["change"] = table["after"] - table["before"]
     base = table["before"].abs()
@@ -176,6 +180,8 @@ def _links_of(result, mode, connectors):
     """The rows of the result's `links` of the mode, connectors left out unless asked for."""
     if result.links is None:
         raise ValueError("appraisal: the result has no links table")
+    if mode not in set(result.links["mode"]):
+        raise ValueError(f"appraisal: the result has no links of mode '{mode}'; it has {sorted(set(result.links['mode']))}")
     links = result.links[result.links["mode"] == mode]
     if not connectors:
         links = links[links["road_class"] != "connector"]
@@ -188,11 +194,13 @@ def _lengths_km(result, network, links):
     if network is None:
         raise ValueError("appraisal: give the network the run was made on (a result opened from a folder holds none)")
     metres = network._links.set_index("link_id")["length_m"].reindex(links["link_id"]).to_numpy(dtype=float)
-    return metres / 1000.0
+    unknown = ~np.isfinite(metres)
+    tables.warn({}, "links_not_in_network", links["link_id"][unknown], "link(s) of the result not in the network given: counted as 0 km (give the network the run was made on)")  # fmt: skip
+    return np.where(unknown, 0.0, metres) / 1000.0
 
 
 def _inside_zones(network):
-    """The ids of the zones inside the study area (kind `inside`, the default); None when there is no network."""
+    """The ids of the zones inside the study area (kind `inside`, the default); refused when there is no network."""
     if network is None:
         raise ValueError("rule_of_half: give the network (a result opened from a folder holds none): its zones say which are inside")  # fmt: skip
     zones = network._zones
@@ -204,6 +212,9 @@ def _markets(result, inside, name):
     """Per market of `result` between two different inside zones, its trips per hour and its price."""
     if result.modes is None:
         raise ValueError(f"rule_of_half: the {name} is not a result of omn.run (it has no modes table)")
+    optimum = [m for m, s in result.record.get("settings", {}).items() if isinstance(s, dict) and s.get("objective") == "system"]
+    if optimum:
+        raise ValueError(f"rule_of_half: the {name} assigns {optimum} at the system optimum, whose routes of one pair cost differently and are not kept: there is no price of its trips (appraise runs at the user equilibrium)")  # fmt: skip
     modes = result.modes.assign(origin=tables.as_text(result.modes["origin"]), destination=tables.as_text(result.modes["destination"]))
     keep = (modes["origin"] != modes["destination"]) & modes["origin"].isin(inside) & modes["destination"].isin(inside)
     trips = modes[keep].groupby(MARKET, as_index=False)["trips_per_h"].sum().rename(columns={"trips_per_h": f"trips_{name}_per_h"})
@@ -231,21 +242,21 @@ def _prices(result):
     return prices
 
 
-def _money(base, scenario, counts):
-    """Each class's coefficient `money_eur` (cost units per euro); missing (warned) where a class has none."""
+def _money(base, scenario, used, counts):
+    """Each class's coefficient `money_eur` (cost units per euro); missing (warned) where a class of `used` has none."""
     classes = base.record.get("classes", {})
     if scenario.record.get("classes", {}) != classes:
         tables.warn(counts, "classes_differ", ["the two runs"], "pair(s) of runs with different classes: their costs are not comparable")  # fmt: skip
     money = {k: one.get("coefficients", {}).get("money_eur", 0.0) for k, one in classes.items()}
-    tables.warn(counts, "no_money_coefficient", [k for k, v in money.items() if not v], "class(es) without a coefficient money_eur: no benefit in euros")  # fmt: skip
+    tables.warn(counts, "no_money_coefficient", [k for k, v in money.items() if not v and k in used], "class(es) without a coefficient money_eur: no benefit in euros")  # fmt: skip
     return {k: (v if v else np.nan) for k, v in money.items()}
 
 
 def _discounting(benefits, upkeep, rate, years):
     """The yearly benefits and upkeep of years 1 to N as arrays, and each year's discount factor 1 / (1 + r)^t."""
+    if years != int(years) or years < 1:
+        raise ValueError(f"appraisal: the appraisal period must be a whole number of years, at least one (not {years})")
     years = int(years)
-    if years < 1:
-        raise ValueError("appraisal: the appraisal period must be at least one year")
     if not rate > -1:
         raise ValueError("appraisal: the discount rate must be above -1 (0.04 is 4 per cent)")
     factors = 1.0 / (1.0 + float(rate)) ** np.arange(1, years + 1)

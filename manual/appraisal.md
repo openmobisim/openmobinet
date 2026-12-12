@@ -46,6 +46,9 @@ alternative-specific constant (which is no cost, and would cancel in $c^0 - c^1$
   route a DUE uses costs;
 - transit by optimal strategies: the strategy's expected cost (`strategy_cost` of the skims).
 
+A run at the system optimum (`objective="system"`) is refused: the routes it gives one pair cost differently and are
+not kept, so its trips have no price.
+
 It is not the logsum: a logsum over $n$ routes of equal cost is that cost less up to `nest_scale` $\ln n$, a bonus for
 having several routes that no traveller pays (see [The choice of mode](mode-choice)).
 
@@ -56,8 +59,10 @@ base's own (a result opened from a folder holds none, so give it there).
 **How the runs are made.** Run the base and the scenario alike, the cars by DUE (`routes={"car": "shortest"}`) to a
 small gap: every route a pair uses then costs the same, so each market has one price that does not depend on the
 scale of a route choice. The difference between two runs holds their errors of convergence as well as the project
-([Boyce, Ralevic-Dekic and Bar-Gera 2004](#boyce-2004)); run the base twice, at its gap and at a smaller one, and
-take the benefit between those two runs as the floor below which a scenario's benefit means nothing.
+([Boyce, Ralevic-Dekic and Bar-Gera 2004](#boyce-2004)), and in `omn.run` two loops converge: the cars' equilibrium
+(`gap`) and the choice of mode (`mode_gap`). Run the base twice, the second time with both converged further, and
+take the benefit between those two runs of one network as the **floor**: a scenario's benefit near it cannot be told
+from noise. On DOTNET the mode loop holds most of it (the example below).
 
 ## Hours, kilometres and emissions
 
@@ -120,7 +125,49 @@ as above.
 
 ## An example: DOTNET
 
-EXAMPLE
+```python
+import openmobinet as omn
+from openmobinet import appraisal
+
+dotnet = omn.case("dotnet")
+def run(network, **settings):
+    return omn.run(network, dotnet.demand, dotnet.classes, dotnet.transit, routes={"car": "shortest"}, gap=1e-6, **settings)
+
+base = run(dotnet.network)
+again = run(dotnet.network, mode_gap=0.001, mode_iterations=100)         # the base, its mode loop converged further
+appraisal.rule_of_half(base, again)["benefit_eur_h"].sum()               # the floor: 89.0 euros per hour
+
+wider = dotnet.network.update(["car:32-26"], capacity_veh_h=465)          # the most congested car link, 310 veh/h, +50 %
+road = run(wider)
+benefit = appraisal.rule_of_half(base, road)
+benefit.groupby("mode")["benefit_eur_h"].sum()                            # car 487.5 euros per hour, the other modes 0
+yearly = benefit["benefit_eur_h"].sum() * 500                             # 500 hours a year: 243 766 euros
+appraisal.net_present_value(yearly, 2_000_000, 0.04, 30, upkeep=200_000)  # -1 243 204 euros
+appraisal.benefit_cost_ratio(yearly, 2_000_000, 0.04, 30, upkeep=200_000) # 0.77
+```
+
+The base stops its mode loop after 5 iterations at the default `mode_gap` of 0.005 (about 8 s); the second run needs
+48 mode iterations for 0.001 (about a minute). Their floor, 89.0 euros per hour, comes almost all from the mode loop:
+a car gap ten times smaller moves the benefit by 11 euros per hour. Part of the error is common to two runs made
+alike and cancels in their difference: the wider road gains 487.5 euros per hour at the default `mode_gap` and 460.3
+when both runs are asked for 0.001.
+
+The street `car:32-26` is a residential street of 1 km at 30 km/h, loaded to 1.89 times its capacity. With 50 % more
+capacity it draws 263 more cars an hour (587 to 850 veh/h) and its time falls from 5.86 to 5.35 minutes. The car's
+hours fall from 2 774.7 to 2 735.1 per hour (`appraisal.vehicle_hours`), its kilometres rise from 114 122 to 114 190
+per hour (`appraisal.vehicle_km`) and its CO2 from 17 118 to 17 128 kg per hour at 150 g per kilometre
+(`appraisal.emissions`): drivers come to the faster street from longer routes. With the illustrative values above (a
+discount rate of 4 %, 30 years, an investment of 2 M€ and 200 k€ a year of upkeep) the project is not worth its cost.
+Not every market gains: 1 262 of 18 680 lose, 3.0 euros per hour in all against 490.5 gained, most of them from the
+zone at the street's downstream end.
+
+```{figure} _static/figures/appraisal_dotnet.png
+:alt: DOTNET's zones coloured by the benefit per trip departing each zone when the street car:32-26 gets 50 % more capacity.
+
+The benefit per trip of the trips departing each DOTNET zone when the street `car:32-26`, south-west of the centre,
+gets 50 % more capacity, in euro cents: gains in blue, losses in red. The long car trips from the edge gain most;
+z015, at the street's downstream end, and z019 lose a little.
+```
 
 ## Warnings
 
@@ -129,13 +176,16 @@ Each is counted under its name and shown once per call, and the work goes on (se
 | Name | When |
 |---|---|
 | `markets_without_a_price` | A market has trips in one run but no route in one of them; the rule of half needs a price in both, so it is left out. |
+| `links_not_in_network` | A link of the result is not in the network given for the kilometres or the emissions; it counts as 0 km. |
+| `missing_factors` | The emission factor of a used link is not a number; the link counts as emitting nothing. |
 | `no_money_coefficient` | A class has no `money_eur`; its benefit in euros is missing. |
 | `classes_differ` | The two runs have different classes; their costs are not comparable. |
 | `zero_costs` | A project has neither investment nor upkeep; it has no benefit-cost ratio. |
 | `criteria_without_spread` | A criterion of `weighted_score` is equal for every alternative; it scales to 0.5. |
-| `missing_values` | A criterion's value is missing (the alternative has no score), or a zone of `winners_losers` has no value before or after (it is left out). |
+| `missing_values` | A criterion's value is missing (the alternative has no score), or a zone of `winners_losers` has a missing or infinite value before or after (it is left out). |
 
-Refused with an error, as the work cannot be done: a run that is not of `omn.run` (no `modes` table) given to
-`rule_of_half`; a result opened from a folder without its network, for the kilometres, the emissions and the zones'
-kinds; a discount rate at or below $-1$ or a period below one year; a list of yearly amounts of another length than
-the period; a weighted criterion that is not a column of the table, or without its direction.
+Refused with an error, as the work cannot be done: a run that is not of `omn.run` (no `modes` table), or a run at the
+system optimum, given to `rule_of_half`; a result opened from a folder without its network, for the kilometres, the
+emissions and the zones' kinds; a mode the result has no links of; a discount rate at or below $-1$, or a period
+that is not a whole number of years of at least one; a list of yearly amounts of another length than the period; a
+weighted criterion that is not a column of the table, or without its direction.
