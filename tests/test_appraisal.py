@@ -345,6 +345,96 @@ def test_on_a_run_transit_by_optimal_strategies_is_priced_by_the_strategys_expec
     assert four_modes()["transit"] == pytest.approx(0.1 * (0.5 / 0.15 + (0.1 * 6.0 + 0.05 * 5.0) / 0.15))  # 0.9
 
 
+# --- Logit routes: the rule of half per route ---------------------------------------------------------------------
+# Each route of a market on logit routes is an alternative with its own price: benefit = sum over r of
+# 1/2 (T0 P0_r + T1 P1_r) (c0_r - c1_r). Market A to B, class c, bike, 100 trips/h in both runs:
+#   route a: p 0.7 -> 0.6 at 1.0 -> 1.0;  route b: p 0.2 -> 0.2 at 2.0 -> 2.0;  route c: p 0.1 -> 0.2 at 3.0 -> 2.6
+# The mean cost rises from 1.4 to 1.52 (the rule of half on it would give 1/2 (200)(-0.12) = -12, a loss), although
+# no route became dearer; per route only c gains: 1/2 (10 + 20)(3.0 - 2.6) = 6.0 cost units per hour.
+def on_routes(trips, routes, times=None, network=None):
+    """A result of omn.run made by hand with one market, A to B, class c, bike: `routes` (links, probability, cost)
+    its logit routes; `times` (link to bike minutes) its links table; `network` kept as the run's network."""
+    classes = {"c": {"car_equivalent": 1.0, "coefficients": {"bike_ride_min": 0.1, "money_eur": 0.5}}}
+    modes = pd.DataFrame([("A", "B", "c", "bike", "bike", 0.0, 0.0, 1.0, trips)], columns=MODES_COLUMNS)
+    skims = pd.DataFrame([("A", "B", "c", "bike", min(cost for _, _, cost in routes), NAN)], columns=["origin", "destination", "class_id", "mode", "cost", "strategy_cost"])
+    table = pd.DataFrame([("A", "B", "c", "bike", links, p, cost) for links, p, cost in routes], columns=["origin", "destination", "class_id", "mode", "links", "probability", "cost"])
+    links = None if times is None else pd.DataFrame({"link_id": list(times), "mode": "bike", "time_min": list(times.values())})
+    result = Result({"classes": classes}, modes=modes, skims=skims, routes=table, links=links)
+    result.network = network
+    return result
+
+
+def test_on_logit_routes_a_dear_route_made_cheaper_gains_though_the_mean_cost_rises():
+    base = on_routes(100.0, [("a", 0.7, 1.0), ("b", 0.2, 2.0), ("c", 0.1, 3.0)])
+    scenario = on_routes(100.0, [("a", 0.6, 1.0), ("b", 0.2, 2.0), ("c", 0.2, 2.6)])
+    assert appraisal.rule_of_half(base, scenario, zones_network())["benefit"].iloc[0] == pytest.approx(6.0)
+
+
+# A route that leaves the set, or joins it, is priced in the run that lacks it by its links at that run's times.
+# Bike links a (A to B), b1 and b2 (through M1), c1 and c2 (through M2); 0.1 per minute. Base: a 10 min, b1 b2 c1 c2
+# 10 min each; routes a (p 0.6, cost 1.0) and b1;b2 (0.4, 2.0). Scenario: c1 5 min; routes a (0.7, 1.0) and c1;c2
+# (0.3, 1.5): b1;b2 left the set at 2.0 still, c1;c2 cost 2.0 in the base. Per route: a 1/2 (60 + 70)(0) = 0,
+# b1;b2 1/2 (40 + 0)(2.0 - 2.0) = 0, c1;c2 1/2 (0 + 30)(2.0 - 1.5) = 7.5 cost units per hour. (Priced by the mean
+# cost of the run that lacks it instead, b1;b2 would gain 1/2 (40)(2.0 - 1.15) = 17 and c1;c2 lose 1.5.)
+def three_ways():
+    nodes = pd.DataFrame({"node_id": ["A", "B", "M1", "M2"], "x_m": [0.0, 2000.0, 1000.0, 1000.0], "y_m": [0.0, 0.0, 1000.0, -1000.0]})
+    pairs = [("a", "A", "B"), ("b1", "A", "M1"), ("b2", "M1", "B"), ("c1", "A", "M2"), ("c2", "M2", "B")]
+    links = pd.DataFrame([(i, u, v, "bike", 1000.0) for i, u, v in pairs], columns=["link_id", "upstream", "downstream", "modes", "length_m"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
+
+
+def test_on_logit_routes_a_route_one_run_lacks_is_priced_by_its_links_at_that_runs_times():
+    network, ten = three_ways(), dict.fromkeys(["a", "b1", "b2", "c1", "c2"], 10.0)
+    base = on_routes(100.0, [("a", 0.6, 1.0), ("b1;b2", 0.4, 2.0)], ten, network)
+    scenario = on_routes(100.0, [("a", 0.7, 1.0), ("c1;c2", 0.3, 1.5)], ten | {"c1": 5.0}, network)
+    assert appraisal.rule_of_half(base, scenario, network)["benefit"].iloc[0] == pytest.approx(7.5)
+
+
+def test_on_logit_routes_the_two_runs_sharing_no_route_give_the_rule_of_half_on_the_mean_costs():
+    """BASE's and SCENARIO's bike routes carry no links, so no route is shared: 1/2 (50 + 40)(3.5 - 2.5) = 45."""
+    row = market(appraisal.rule_of_half(BASE, SCENARIO, zones_network()), "A", "B", "c", "bike")
+    assert row["benefit"] == pytest.approx(45.0)
+
+
+# On two runs of omn.run: 100 bike trips/h from A to B on three routes of 2, 3 and 5 km (8, 12 and 20 min at 15 km/h;
+# costs 0.8, 1.2 and 2.0 at 0.1 per minute), sharing no link; the 5 km route made faster, 18.75 km/h (16 min, 1.6).
+# At the nest scale 0.5 the shares are exp(-c / 0.5) over their sum: the long route's 0.0590 before, 0.1224 after.
+# The mean cost rises from 0.988 to 1.007, yet the market gains 1/2 (100 x 0.0590 + 100 x 0.1224)(2.0 - 1.6).
+def faster_long_route():
+    nodes = pd.DataFrame({"node_id": ["A", "B", "M", "L"], "x_m": [0.0, 2000.0, 1000.0, 1000.0], "y_m": [0.0, 0.0, 1118.0, -2291.0]})
+    pairs = [("short", "A", "B", 2000.0), ("m1", "A", "M", 1500.0), ("m2", "M", "B", 1500.0), ("l1", "A", "L", 2500.0), ("l2", "L", "B", 2500.0)]
+    links = pd.DataFrame([(i, u, v, "bike", m) for i, u, v, m in pairs], columns=["link_id", "upstream", "downstream", "modes", "length_m"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
+        demand = omn.Demand.from_table(pd.DataFrame([("A", "B", "c", "bike", 100.0)], columns=DEMAND_COLUMNS), network)
+        classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 0.1, "money_eur": 0.5}}})
+        faster = network.update(["l1", "l2"], bike_speed_km_h=18.75)
+        return omn.run(network, demand, classes), omn.run(faster, demand, classes)
+
+
+def long_share(long_cost):
+    weights = [math.exp(-c / 0.5) for c in (0.8, 1.2, long_cost)]
+    return weights[2] / sum(weights)
+
+
+def test_on_a_run_a_faster_dear_bike_route_is_a_gain_by_the_rule_of_half_per_route():
+    base, scenario = faster_long_route()
+    benefit = appraisal.rule_of_half(base, scenario)["benefit"].iloc[0]
+    assert benefit == pytest.approx(0.5 * (100 * long_share(2.0) + 100 * long_share(1.6)) * (2.0 - 1.6))
+
+
+def test_on_a_run_the_mean_cost_of_that_market_rises_all_the_same():
+    """Why the price per route: the mean cost rises, dE/dc = P (1 - (c - E) / mu) < 0 for the long route."""
+    base, scenario = faster_long_route()
+    row = appraisal.rule_of_half(base, scenario).iloc[0]
+    mean = [0.8 * (1 - s - m) + 1.2 * m + c * s for c, s, m in ((2.0, long_share(2.0), math.exp(-2.4) / (math.exp(-1.6) + math.exp(-2.4) + math.exp(-4.0))),
+                                                              (1.6, long_share(1.6), math.exp(-2.4) / (math.exp(-1.6) + math.exp(-2.4) + math.exp(-3.2))))]
+    assert (row["cost_base"], row["cost_scenario"]) == (pytest.approx(mean[0]), pytest.approx(mean[1]))
+
+
 # --- Net present value and benefit-cost ratio ------------------------------------------------------------------
 def annuity(rate, years):
     """The present value of 1 a year for years 1 to N: (1 - (1 + r)^-N) / r."""

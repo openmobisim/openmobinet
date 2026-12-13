@@ -41,13 +41,36 @@ the same pair: they count once as leaving one market and once as joining the oth
 alternative-specific constant (which is no cost, and would cancel in $c^0 - c^1$ anyway):
 
 - a mode on logit routes (the SUE, or bikes by default): $c = \sum_r P_r \, c_r$, the costs of the pair's routes
-  weighted by their probabilities, from the result's `routes`;
+  weighted by their probabilities, from the result's `routes`; its benefit is reckoned per route (below);
 - a mode on shortest routes (all-or-nothing, the DUE): the cost of the cheapest route at the final times, which every
   route a DUE uses costs;
 - transit by optimal strategies: the strategy's expected cost (`strategy_cost` of the skims).
 
 A run at the system optimum (`objective="system"`) is refused: the routes it gives one pair cost differently and are
 not kept, so its trips have no price.
+
+**Logit routes: the rule of half per route.** Under logit routes a market's travellers spread over routes of
+different costs, and their mean cost can rise although no route became dearer. A route that becomes cheaper draws
+travellers to it from the others:
+
+$$\frac{\partial \bar c}{\partial c_r} = P_r \left(1 - \frac{c_r - \bar c}{\mu}\right),$$
+
+where $\bar c = \sum_s P_s \, c_s$ is the mean cost, $P_r$ and $c_r$ are route $r$'s probability and cost, and $\mu$
+is the `nest_scale`. When the route costs more than the mean by more than $\mu$, the derivative is negative: making it
+cheaper raises the mean cost. The travellers who move to it choose it for reasons the model does not see (the random
+part of their utility), so the mean of the costs it does see does not measure what they gain. Each route is
+therefore an alternative with its own price, as each mode is a market of its own:
+
+$$\Delta CS_{ijkm} = \sum_r \tfrac{1}{2} \left(T^0 P^0_r + T^1 P^1_r\right)\left(c^0_r - c^1_r\right) / \beta_k ,$$
+
+over the routes of either run, with $P_r = 0$ in a run whose set lacks route $r$. A route is priced in each run by its
+cost there: from that run's `routes` where its set holds it, otherwise summed over its links at that run's final
+times with the class's coefficients (car, bike and walk, on the network the run kept). A route a run cannot price (a
+link it lacks, a result opened from a folder, a transit route outside its set) takes the market's mean cost in that
+run. No market then loses unless some link became dearer, and when the two runs share no route the sum is the rule
+of half on the mean costs, which the columns `cost_base` and `cost_scenario` keep. On DOTNET, with the bike links
+from z039 to z020 at 20 km/h instead of 15, the rule of half on the mean costs made 660 of 3 240 bike markets lose,
+27.7 euros per hour in all; per route none loses, and the bikes gain 1 451.0 euros per hour instead of 1 597.0.
 
 It is not the logsum: a logsum over $n$ routes of equal cost is that cost less up to `nest_scale` $\ln n$, a bonus for
 having several routes that no traveller pays (see [The choice of mode](mode-choice)).

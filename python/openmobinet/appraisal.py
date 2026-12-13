@@ -17,12 +17,27 @@ market is the mean cost of its trips over the routes its travellers use, without
 constant: under logit routes the route costs weighted by the routes' probabilities (the result's `routes`); for a
 mode assigned to shortest routes (all-or-nothing, the DUE) the cost of the cheapest route at the final times, which
 every route a DUE uses costs; for transit assigned by optimal strategies the strategy's expected cost.
+
+**Logit routes: the rule of half per route.** Under logit routes the market's travellers spread over several routes
+of different costs, and the mean cost of a trip can rise although no route became dearer: a route that becomes
+cheaper but still costs more than the mean by more than the nest scale mu draws travellers from cheaper routes
+(dE/dc_r = P_r (1 - (c_r - E) / mu), E the mean cost, P_r and c_r the route's probability and cost). So each route
+r of the market is an alternative with its own price, as each mode is a market of its own:
+
+    benefit = sum over r of 1/2 (T0 P0_r + T1 P1_r) (c0_r - c1_r)
+
+over the routes of either run, P_r 0 in a run whose set lacks r. A route is priced in a run by its cost there: from
+the run's routes where its set holds it, else summed over its links at the run's final link times with the class's
+coefficients (car, bike and walk, on the network the run kept); a route a run cannot price (a link it lacks, a
+result opened from a folder, a transit route outside its set) takes the market's mean cost in that run. No market
+loses when no link becomes dearer; when the two runs share no route the sum is the formula above with the mean
+costs, which the columns `cost_base` and `cost_scenario` keep.
 """
 
 import numpy as np
 import pandas as pd
 
-from openmobinet import tables
+from openmobinet import costs, tables
 from openmobinet.accessibility import _by_zone
 
 #: The columns that make a market.
@@ -74,7 +89,8 @@ def rule_of_half(base, scenario, network=None):
 
     One row per market with trips in either run: `origin`, `destination`, `class_id`, `mode`, `trips_base_per_h`,
     `trips_scenario_per_h`, `cost_base`, `cost_scenario` (the market's price, in the class's cost units),
-    `benefit` (cost units per hour) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
+    `benefit` (cost units per hour; for a mode on logit routes summed over the market's routes, each priced in
+    both runs) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
     zones' kinds are read from `network` (by default the base's network): only pairs of two different inside zones
     count. A market without a price in one of the runs (no route) is left out, counted and warned."""
     network = network if network is not None else base.network
@@ -94,6 +110,8 @@ def rule_of_half(base, scenario, network=None):
     table = table[priced].reset_index(drop=True)
     trips = table["trips_base_per_h"] + table["trips_scenario_per_h"]
     table["benefit"] = 0.5 * trips * (table["cost_base"] - table["cost_scenario"])
+    by_routes = _route_benefits(base, scenario, table)  # markets on logit routes: the rule of half per route
+    table["benefit"] = np.where(np.isnan(by_routes), table["benefit"], by_routes)
     table["benefit_eur_h"] = table["benefit"] / table["class_id"].map(_money(base, scenario, set(table["class_id"]), counts)).astype(float)
     return table[order].sort_values(MARKET, ignore_index=True)
 
@@ -240,6 +258,63 @@ def _prices(result):
     for column in ("origin", "destination"):
         prices[column] = tables.as_text(prices[column])
     return prices
+
+
+def _route_benefits(base, scenario, table):
+    """For each market of `table` whose mode is on logit routes in either run, the rule of half summed over its
+    routes (see the module); NaN for the other markets, and for a market whose route shares in a run with trips do
+    not sum to one."""
+    found = []
+    for name, result in (("base", base), ("scenario", scenario)):
+        routes = result.routes
+        if routes is not None and len(routes):
+            one = routes[[*MARKET, "probability", "cost"]].assign(run=name)
+            one["route"] = tables.as_text(routes["links"]).to_numpy() if "links" in routes.columns else [f"{name} {i}" for i in range(len(routes))]
+            for column in ("origin", "destination"):
+                one[column] = tables.as_text(one[column])
+            found.append(one)
+    if not found:
+        return np.full(len(table), np.nan)
+    found = pd.concat(found, ignore_index=True)
+    markets = table[[*MARKET, "trips_base_per_h", "trips_scenario_per_h", "cost_base", "cost_scenario"]]
+    routes = found[[*MARKET, "route"]].drop_duplicates().merge(markets, on=MARKET).reset_index(drop=True)
+    for name, result in (("base", base), ("scenario", scenario)):
+        mine = found.loc[found["run"] == name, [*MARKET, "route", "probability", "cost"]]
+        routes = routes.merge(mine.rename(columns={"probability": f"p_{name}", "cost": f"c_{name}"}), on=[*MARKET, "route"], how="left")
+        routes[f"p_{name}"] = routes[f"p_{name}"].fillna(0.0)
+        missing = routes[f"c_{name}"].isna().to_numpy()
+        routes.loc[missing, f"c_{name}"] = _route_costs(result, routes[missing])
+        routes[f"c_{name}"] = routes[f"c_{name}"].fillna(routes[f"cost_{name}"])  # unpriced: the market's mean cost
+    trips = routes["p_base"] * routes["trips_base_per_h"] + routes["p_scenario"] * routes["trips_scenario_per_h"]
+    routes["benefit"] = 0.5 * trips * (routes["c_base"] - routes["c_scenario"])
+    summed = routes.groupby(MARKET, as_index=False).agg(benefit=("benefit", "sum"), p_base=("p_base", "sum"), p_scenario=("p_scenario", "sum"))
+    summed = markets.merge(summed, on=MARKET, how="left")
+    whole = [(summed[f"trips_{name}_per_h"] == 0) | ((summed[f"p_{name}"] - 1.0).abs() < 1e-9) for name in ("base", "scenario")]
+    return summed["benefit"].where(whole[0] & whole[1]).to_numpy(dtype=float)
+
+
+def _route_costs(result, routes):
+    """The cost in `result` of each route of `routes` (its links joined by `;` in `route`): its class's cost of each
+    link at the run's final link times, summed; NaN where the run cannot price it (no network kept, a mode other
+    than car, bike and walk, a link it lacks or bars)."""
+    out = np.full(len(routes), np.nan)
+    network, links = result.network, result.links
+    classes = {k: {"coefficients": v.get("coefficients", {}), "barred": v.get("barred")} for k, v in result.record.get("classes", {}).items()}
+    if network is None or links is None or len(routes) == 0:
+        return out
+    ids = tables.as_text(network._links["link_id"]).to_numpy()
+    kinds = pd.DataFrame({"class_id": routes["class_id"].to_numpy(), "mode": routes["mode"].to_numpy()})
+    for (class_id, mode), rows in kinds.groupby(["class_id", "mode"]):
+        if mode not in costs.TIME_COEFFICIENT or class_id not in classes:
+            continue
+        mine = links[links["mode"] == mode]
+        times = pd.Series(mine["time_min"].to_numpy(dtype=float), index=tables.as_text(mine["link_id"]))
+        cost = pd.Series(costs.class_cost(network, classes, class_id, mode, times.reindex(ids).to_numpy()), index=ids)
+        parts = pd.Series(routes["route"].to_numpy()[rows.index], index=rows.index).str.split(";").explode()
+        values = pd.Series(cost.reindex(parts.to_numpy()).to_numpy(), index=parts.index)  # NaN: a link the run lacks
+        whole = np.isfinite(values).groupby(level=0).all()
+        out[whole.index] = np.where(whole, values.groupby(level=0).sum(), np.nan)
+    return out
 
 
 def _money(base, scenario, used, counts):

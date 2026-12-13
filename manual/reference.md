@@ -982,7 +982,8 @@ travellers of each market (origin, destination, class, mode), by the rule of hal
 
 One row per market with trips in either run: `origin`, `destination`, `class_id`, `mode`, `trips_base_per_h`,
 `trips_scenario_per_h`, `cost_base`, `cost_scenario` (the market's price, in the class's cost units),
-`benefit` (cost units per hour) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
+`benefit` (cost units per hour; for a mode on logit routes summed over the market's routes, each priced in
+both runs) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
 zones' kinds are read from `network` (by default the base's network): only pairs of two different inside zones
 count. A market without a price in one of the runs (no route) is left out, counted and warned.
 

@@ -143,12 +143,12 @@ def settings_of(mode, given, counts=None):
 
 def settings_used(run):
     """The settings a run used, for its record: those of the congestion only under congestion, those of the logit
-    only under logit routes; there, the settings of a set that grows only when it does (`route_set` is then
-    `grown`), and `step_exponent` for successive averages, `method` for another method."""
+    only under logit routes; there `route_set` always (`fixed` or `grown`), the settings of a set that grows only
+    when it does, and `step_exponent` for successive averages, `method` for another method."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
-        grown = ["route_set", "search_routes", "seed_routes"] if run["route_set"] == "grown" else []
-        used += ["nest_scale", "max_routes", "link_penalty", "path_size_penalty", *grown]
+        grown = ["search_routes", "seed_routes"] if run["route_set"] == "grown" else []
+        used += ["route_set", "nest_scale", "max_routes", "link_penalty", "path_size_penalty", *grown]
         if run["congestion"]:
             used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent" if run["method"] == "msa" else "method"]
             used += ["search_gap"] if grown else []

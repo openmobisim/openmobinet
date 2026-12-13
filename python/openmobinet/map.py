@@ -626,7 +626,7 @@ def assignment_name(mode, settings):
     if mode == "transit":
         return {"strategies": ["strategies", "optimal strategies"], "logit": ["logit", "stochastic assignment (logit)"]}.get(routes)
     if settings.get("congestion", mode == "car"):
-        if routes == "logit":  # a record without `route_set` is of a route-based SUE
+        if routes == "logit":  # `route_set`: fixed (route-based) or grown (link-based)
             if settings.get("route_set") == "grown":
                 return ["SUE link-based", "stochastic user equilibrium, link-based (SUE)"]
             return ["SUE route-based", "stochastic user equilibrium, route-based (SUE)"]

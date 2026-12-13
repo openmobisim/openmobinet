@@ -103,6 +103,29 @@ def test_a_pair_without_demand_is_searched_at_the_last_costs():
     assert skims.loc[("Q", "D"), "logsum"] == pytest.approx(11.5, rel=1e-9)
 
 
+# Under the route-based SUE every pair's set is made at free-flow cost, a pair without demand's too (the user,
+# 2026-12-13). The same network with one route a pair (`max_routes` 1): O to D keeps link a (10 min at free flow),
+# all 2 000 cars on it: 10 x (1 + 0.15 x 2^4) = 34 min. Q's route made at free flow is by O and a (11 min); at the
+# final times it costs 1 + 34 = 35 min, its logsum (one route), though c costs 11.5 then.
+def test_under_the_route_based_sue_a_pair_without_demand_keeps_the_route_made_at_free_flow():
+    demand = demand_of(CONGESTED, [("O", "D", "everyone", "car", 2000.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(CONGESTED, demand, mode="car", routes="logit", route_set="fixed", gap=1e-9, max_routes=1, skim_pairs="all")
+    assert result.skims.set_index(["origin", "destination"]).loc[("Q", "D"), "logsum"] == pytest.approx(35.0, rel=1e-9)
+
+
+def test_under_the_route_based_sue_every_class_without_demand_keeps_the_route_made_at_free_flow():
+    # A second class without any demand: all its pairs are searched, Q to D among them, at its free-flow cost too.
+    demand = demand_of(CONGESTED, [("O", "D", "everyone", "car", 2000.0)])
+    classes = omn.Classes({"everyone": {}, "others": {}})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(CONGESTED, demand, classes, mode="car", routes="logit", route_set="fixed", gap=1e-9, max_routes=1, skim_pairs="all")
+    skims = result.skims.set_index(["origin", "destination", "class_id"])
+    assert skims.loc[("Q", "D", "others"), "logsum"] == pytest.approx(35.0, rel=1e-9)
+
+
 def test_the_skims_of_every_pair_hold_every_pair_of_zones():
     assert len(congested(skim_pairs="all").skims) == 3 * 3
 

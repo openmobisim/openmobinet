@@ -99,7 +99,8 @@ logsum), `share` (of the row's trips) and `trips_per_h`.
 ## The record
 
 `result.record` holds the package's `version`; the `model` (`assign`, `assign_transit` or `run`)
-and for an assignment its `mode`; the `settings` the model used (for a run, per mode); the network's `parameters`;
+and for an assignment its `mode`; the `settings` the model used (for a run, per mode; under logit routes always
+`route_set`, `fixed` or `grown`); the network's `parameters`;
 the `classes` with all their coefficients; the counts of the `network`, the `demand` and the `transit` lines;
 every warning met, with its count (`warnings`); what the model found (`found`); and its run time in `seconds`.
 `found` holds the iterations, the gap and what stopped the loop (`stopped_by`), the mode gap of a run, the trips

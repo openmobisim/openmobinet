@@ -19,17 +19,20 @@ A skim gives each pair two costs, neither with the mode's alternative-specific c
   the route's path size (see [The choice of mode](mode-choice)). For a pair with
   demand, the set is the routes its assignment used (at most `max_routes`, those of lowest cost at the final
   times): the logsum the choice of mode takes. For a pair without demand, and before any assignment, the set is
-  that of the route-set search of a fixed set (see [Route sets](route-sets)), done at the last costs. Walkers take
-  their shortest path alone, so walking's logsum is its cost.
+  that of the route-set search of a fixed set (see [Route sets](route-sets)), done at the last costs; after a
+  route-based SUE it is done at free-flow cost, as that SUE made the sets of the pairs with demand, and costed at
+  the last costs. Walkers take their shortest path alone, so walking's logsum is its cost.
 
 A logsum is the expected satisfaction of a choice among routes, written as a cost: every route's cost counts, and
 more routes of similar cost make it better (lower). So compare the logsums of two runs only over the same routes.
-Under the route-based SUE (`route_set = "fixed"`) a pair with demand keeps the routes its set was made with at free
-flow, so its logsum moves only with those routes' costs, never by a change of routes: on both built-in cases every
-such car logsum gets worse at demand x1.5 and again at x2, none better. Under the DUE (the routes its equilibrium
-uses, which congestion brings into use one by one) and the link-based SUE (whose sets grow with congestion), and for
-a pair without demand under any of them (its routes searched at each run's own costs), the set changes from one
-run to another: such a logsum can get better while every one of its routes gets worse.
+Under the route-based SUE (`route_set = "fixed"`) every pair, with demand or without, keeps the routes its set was
+made with at free flow, so its logsum moves only with those routes' costs, never by a change of routes: on both
+built-in cases every car logsum of a pair with demand gets worse at demand x1.5 and again at x2, none better, and on
+Delft (one class choosing among the four modes) no pair's car logsum, with demand or without, gets better from
+demand x0.5 to x1. Under the DUE (the routes
+its equilibrium uses, which congestion brings into use one by one) and the link-based SUE (whose sets grow with
+congestion), and for a pair without demand under them (its routes searched at each run's own costs), the set
+changes from one run to another: such a logsum can get better while every one of its routes gets worse.
 
 openmobinet gives skims in two ways:
 
