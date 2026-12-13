@@ -32,8 +32,8 @@ links at the run's final link times with the class's coefficients (car, bike and
 A route a run cannot price (a link it lacks, a transit route outside its set, a result opened from a folder: warned)
 takes the market's mean cost in that run, bounded so that a route of the scenario only is priced in the base at
 least at its scenario cost (it brings no loss by appearing) and a route of the base only is priced in the scenario
-at least at its base cost (no gain by disappearing). No market then loses unless some link became dearer or a route
-was closed. The columns `cost_base` and `cost_scenario` keep the mean costs.
+at least at its base cost (no gain by disappearing). No market then loses unless some link became dearer, a route
+was closed, or a route left the set of a run that cannot price it by its links. The columns `cost_base` and `cost_scenario` keep the mean costs.
 """
 
 import numpy as np

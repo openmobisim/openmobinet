@@ -72,7 +72,8 @@ outside its set) takes the market's mean cost in that run, bounded by its own co
 scenario only is priced in the base at no less than its scenario cost, so it brings no loss by appearing, and a
 route of the base only is priced in the scenario at no less than its base cost, so it brings no gain by
 disappearing. A new route cheaper than the base's mean cost thus gains half its saving on that mean, the rule of
-half for a new alternative. No market then loses unless a link became dearer or a route was closed. A result opened
+half for a new alternative. No market then loses unless a link became dearer, a route was closed, or a route left
+the set of a run that cannot price it by its links. A result opened
 from a folder keeps no network: give it its own (`result.network = network`), or its routes are priced by the bound
 alone (warning `routes_without_network`). The columns `cost_base` and `cost_scenario` keep the mean costs.
 
