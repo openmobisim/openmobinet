@@ -110,6 +110,8 @@ or zone clicked. [The interactive map](map) describes it in full.
 
 ## Where to go next
 
+- [Guides](guides) gives a path through the manual, the common tasks with the page that explains each, and the
+  usual mistakes with how to notice them.
 - [The tables](tables) gives every column of the input tables, and [The built-in cases](cases) the two cases that
   come with the package and the converters of other formats.
 - [Classes and costs](classes-and-costs) explains how every cost is made, and [Assignments](assignments) how each
