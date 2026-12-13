@@ -9,7 +9,7 @@ import os
 project = "openmobinet"
 author = "Bahman Madadi"
 copyright = "2026, Bahman Madadi"  # noqa: A001 (Sphinx's name)
-release = os.environ.get("OPENMOBINET_VERSION", "0.1.0")
+release = os.environ.get("OPENMOBINET_VERSION", "0.2.0")
 version = release
 
 extensions = ["myst_nb", "sphinx_copybutton", "sphinx.ext.mathjax"]
