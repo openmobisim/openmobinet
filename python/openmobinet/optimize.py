@@ -11,8 +11,8 @@ a quantity, return it with a minus sign.
 two parents, each the winner of a tournament (the fitter of `tournament` selections drawn at random), are cut at
 two points and exchange the part between the cuts (two-point crossover, with probability `crossover`); each place of
 a child then flips with probability `mutation` (bit-flip mutation). The next population is the fittest of parents and
-children together, each selection once: a parent stays as long as no child beats it (elitism), the scheme of NSGA-II
-and of pymoo's genetic algorithm. A budget B is kept by a penalty on the money spent above it, with u_i = 1 when
+children together, each selection once: a parent stays as long as no child beats it (elitism), the scheme of
+NSGA-II. A budget B is kept by a penalty on the money spent above it, with u_i = 1 when
 project i is built (0 when not) and c_i its cost:
 
     fitness with the penalty = fitness(u) - penalty * max(0, sum_i c_i u_i - B)
@@ -25,8 +25,10 @@ lost. A budget is kept by constrained domination (Deb et al. 2002, section VI): 
 every selection above it, and of two above it the one that spends less above it wins.
 
 Each selection is evaluated once: a selection met again takes its value from memory, so the number of evaluations
-(runs of the model) is that of the different selections, given in each search's `history`. These are the plain
-algorithms of the lecture, written to be read; packages such as pymoo offer more operators and algorithms.
+(runs of the model) is that of the different selections, given in each search's `history`. Both searches are
+metaheuristics: they look for good selections and usually find them, but prove no selection the best (no exact
+optimisation method is used). They are the plain algorithms, written to be read; packages made for optimisation,
+such as pymoo, offer more operators and algorithms.
 """
 
 import time
