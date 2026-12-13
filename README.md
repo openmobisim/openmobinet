@@ -77,6 +77,12 @@ figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
 - **Costs** per class of travellers (`omn.Classes`): the sum of coefficient times attribute, with times in minutes
   and money in euros. Skims (`omn.skim`) give the cost, the logsum, the time and the length between every two zones.
   Converters (`omn.convert`) read the TNTP files of the Transportation Networks for Research and GMNS Plus folders.
+- **Analysis add-ons**, made for teaching: accessibility (`omn.accessibility`: the contour, gravity and logsum
+  measures, the Lorenz curve and the Gini coefficient), appraisal (`omn.appraisal`: the rule of half, the hours,
+  kilometres and emissions of a run, net present value and benefit-cost ratio, a weighted score over several
+  criteria, the zones that win or lose) and optimisation (`omn.optimize`: which projects to build, by a genetic
+  algorithm within a budget or by NSGA-II over several objectives; both are metaheuristics over any fitness the user
+  writes).
 
 A run returns a `Result` whose tables are pandas data frames: `links` (per link and mode: the flow, the time and
 the volume over capacity), `link_classes` (the flow and cost per link and class), `skims` (per pair of zones, class
@@ -122,6 +128,8 @@ not need openmobisim to run.
   its unit, its default value and where that value comes from.
 - The [manual](https://openmobinet.github.io) explains every method, its settings and its tests, and compares the
   three methods of user equilibrium on five networks whose equilibrium is known.
+- The manual's [guides](https://openmobinet.github.io/guides.html) give a path through it, the common tasks and the
+  usual mistakes; its page [Functions](https://openmobinet.github.io/reference.html) lists every public function.
 - The docstrings of the functions (for example `help(omn.run)`) give their settings and the columns of their tables.
 
 ## Licence

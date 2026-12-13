@@ -38,7 +38,7 @@ of the link at the final times, in its cost units).
 |---|---|---|
 | `origin`, `destination`, `class_id`, `mode` | text | The pair, the class and the mode. |
 | `cost` | cost units | Car, bike, walk: the cost of the cheapest of the pair's routes at the final times (those the assignment used; for a pair without demand, those of the route-set search). Transit: the cost of its cheapest transit route, each line with its own wait, whichever way transit is assigned (the optimal strategy's expected cost is `strategy_cost`). |
-| `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs; walking: its cost; transit: over its cheapest transit routes (see [Skims](skims)). |
+| `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs (after a route-based SUE, at free-flow cost, priced at the final costs); walking: its cost; transit: over its cheapest transit routes (see [Skims](skims)). |
 | `time_min` | min | Along the pair's cheapest route (that of `cost`); transit: the minutes ridden, waited and walked along it. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
 | other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the pair's cheapest route. |
@@ -99,7 +99,8 @@ logsum), `share` (of the row's trips) and `trips_per_h`.
 ## The record
 
 `result.record` holds the package's `version`; the `model` (`assign`, `assign_transit` or `run`)
-and for an assignment its `mode`; the `settings` the model used (for a run, per mode); the network's `parameters`;
+and for an assignment its `mode`; the `settings` the model used (for a run, per mode; under logit routes always
+`route_set`, `fixed` or `grown`); the network's `parameters`;
 the `classes` with all their coefficients; the counts of the `network`, the `demand` and the `transit` lines;
 every warning met, with its count (`warnings`); what the model found (`found`); and its run time in `seconds`.
 `found` holds the iterations, the gap and what stopped the loop (`stopped_by`), the mode gap of a run, the trips

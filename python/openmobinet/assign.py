@@ -143,12 +143,12 @@ def settings_of(mode, given, counts=None):
 
 def settings_used(run):
     """The settings a run used, for its record: those of the congestion only under congestion, those of the logit
-    only under logit routes; there, the settings of a set that grows only when it does (`route_set` is then
-    `grown`), and `step_exponent` for successive averages, `method` for another method."""
+    only under logit routes; there `route_set` always (`fixed` or `grown`), the settings of a set that grows only
+    when it does, and `step_exponent` for successive averages, `method` for another method."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
-        grown = ["route_set", "search_routes", "seed_routes"] if run["route_set"] == "grown" else []
-        used += ["nest_scale", "max_routes", "link_penalty", "path_size_penalty", *grown]
+        grown = ["search_routes", "seed_routes"] if run["route_set"] == "grown" else []
+        used += ["route_set", "nest_scale", "max_routes", "link_penalty", "path_size_penalty", *grown]
         if run["congestion"]:
             used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent" if run["method"] == "msa" else "method"]
             used += ["search_gap"] if grown else []
@@ -540,7 +540,7 @@ def curvature(p, sets, flows, total):
     links = p.felt_time_slope(total)
     if sets is None:
         return links
-    with np.errstate(divide="ignore"):
+    with np.errstate(divide="ignore", over="ignore"):  # infinite on a route without flow, or of a flow too small
         return np.concatenate([links / p.car_weight, *(p.run["nest_scale"] / (p.per_minute[c] * flows[c]) for c in p.ids)])
 
 
@@ -680,7 +680,8 @@ def assign(network, demand, classes=None, mode="car", **settings):
     demand and class, also each zone to itself with trips with `skim_pairs = "demand_and_inside"`, or every pair with
     `skim_pairs = "all"`, made when first read: the cost, time and length of its
     cheapest route at the final times, and its `logsum` over the routes the assignment used, or for a pair without
-    demand over the routes of the search of `route_set = "fixed"` at the final costs), `routes` (under logit routes: every route with
+    demand over the routes of the search of `route_set = "fixed"` at the final costs, after a route-based SUE at
+    free-flow cost), `routes` (under logit routes: every route with
     its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
     of the route flows; the step; the objective), and the record.
 

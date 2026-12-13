@@ -103,6 +103,40 @@ def test_a_pair_without_demand_is_searched_at_the_last_costs():
     assert skims.loc[("Q", "D"), "logsum"] == pytest.approx(11.5, rel=1e-9)
 
 
+# Under the route-based SUE every pair's set is made at free-flow cost, a pair without demand's too. The same network
+# with one route a pair (`max_routes` 1): O to D keeps link a (10 min at free flow), all 2 000 cars on it: 10 x (1 +
+# 0.15 x 2^4) = 34 min. Q's route made at free flow is by O and a (11 min); at the final times it costs 1 + 34 = 35
+# min, its logsum (one route), though c costs 11.5 then.
+def test_under_the_route_based_sue_a_pair_without_demand_keeps_the_route_made_at_free_flow():
+    demand = demand_of(CONGESTED, [("O", "D", "everyone", "car", 2000.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(CONGESTED, demand, mode="car", routes="logit", route_set="fixed", gap=1e-9, max_routes=1, skim_pairs="all")
+    assert result.skims.set_index(["origin", "destination"]).loc[("Q", "D"), "logsum"] == pytest.approx(35.0, rel=1e-9)
+
+
+def test_under_the_route_based_sue_every_class_without_demand_keeps_the_route_made_at_free_flow():
+    # A second class without any demand: all its pairs are searched, Q to D among them, at its free-flow cost too.
+    demand = demand_of(CONGESTED, [("O", "D", "everyone", "car", 2000.0)])
+    classes = omn.Classes({"everyone": {}, "others": {}})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(CONGESTED, demand, classes, mode="car", routes="logit", route_set="fixed", gap=1e-9, max_routes=1, skim_pairs="all")
+    skims = result.skims.set_index(["origin", "destination", "class_id"])
+    assert skims.loc[("Q", "D", "others"), "logsum"] == pytest.approx(35.0, rel=1e-9)
+
+
+def test_under_the_link_based_sue_a_pair_without_demand_is_still_searched_at_the_last_costs():
+    # The sets of a link-based SUE grow at the iterations' costs, so a pair without demand is searched at the last
+    # costs, as after the DUE: O to D's 2 000 cars spread over a and b, a near 11 min; Q's cheapest route at the end
+    # is c, 11.5 min (by O and a about 12), its logsum with one route.
+    demand = demand_of(CONGESTED, [("O", "D", "everyone", "car", 2000.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(CONGESTED, demand, mode="car", routes="logit", route_set="grown", gap=1e-9, max_routes=1, skim_pairs="all")
+    assert result.skims.set_index(["origin", "destination"]).loc[("Q", "D"), "logsum"] == pytest.approx(11.5, rel=1e-9)
+
+
 def test_the_skims_of_every_pair_hold_every_pair_of_zones():
     assert len(congested(skim_pairs="all").skims) == 3 * 3
 
@@ -156,6 +190,19 @@ def test_a_zone_to_itself_takes_its_nearest_zone_not_another():
     network = network_of([("od", "O", "D", 10.0, None), ("oe", "O", "E", 20.0, None)], {"O": 0.0, "D": 5000.0, "E": -5000.0})
     skims = omn.skim(network, mode="car").set_index(["origin", "destination"])
     assert skims.loc[("O", "O"), "cost"] == pytest.approx(5.0, rel=1e-12)
+
+
+# A zone to itself takes the zone nearest by cost, not by time. From O, D is 10 min away on a link whose column
+# `charge` is 100, and E 12 min away on a link whose `charge` is 0; the class pays 1 per minute and 0.1 per unit of
+# `charge`. O to D costs 10 + 0.1 x 100 = 20 and O to E 12 + 0 = 12, so E is the nearest by cost (D by time). O to
+# itself takes 0.5 x E's 12 min = 6 min (by D it would take 0.5 x 10 = 5 min).
+def test_a_zone_to_itself_takes_the_minutes_of_its_nearest_zone_by_cost_not_by_time():
+    nodes = pd.DataFrame({"node_id": ["O", "D", "E"], "x_m": [0.0, 5000.0, -5000.0], "y_m": 0.0})
+    links = pd.DataFrame({"link_id": ["od", "oe"], "upstream": "O", "downstream": ["D", "E"], "modes": "car", "car_time_min": [10.0, 12.0], "charge": [100.0, 0.0]})
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D", "E"], "node_id": ["O", "D", "E"]}))
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.charge": 0.1}}})
+    skims = omn.skim(network, classes, mode="car").set_index(["origin", "destination"])
+    assert skims.loc[("O", "O"), "time_min"] == pytest.approx(6.0, rel=1e-12)
 
 
 def test_a_zone_to_itself_leaves_out_the_modes_asc():
@@ -387,21 +434,50 @@ def test_a_zone_to_itself_by_transit_takes_half_of_its_nearest_zones_cost():
     assert skims.loc[("O", "O", "everyone"), "cost"] == pytest.approx(7.5, rel=1e-12)
 
 
+# Each column of a zone to itself is `intrazonal_share` (0.5) times that of its nearest zone by cost, the optimal
+# strategy's columns too. By the strategy O reaches D and E alike: a wait of 0.5 x 10 = 5 min for the first line and
+# a ride of 10 min, a cost of 15 (the walk on from D to E is not priced). Whichever of the two is the nearest, O to
+# itself has a strategy cost of 0.5 x 15 = 7.5, a first wait of 2.5 min and 5 min in vehicles. (The minutes walked
+# differ between D and E, so they are not checked here.)
+@pytest.mark.parametrize("column, value", [("strategy_cost", 7.5), ("strategy_first_wait_min", 2.5), ("strategy_in_vehicle_min", 5.0)])
+def test_a_zone_to_itself_by_transit_takes_half_of_its_nearest_zones_strategy(column, value):
+    skims = one_line(skim_pairs="all").skims.set_index(["origin", "destination", "class_id"])
+    assert skims.loc[("O", "O", "everyone"), column] == pytest.approx(value, rel=1e-12)
+
+
 def test_transits_skims_of_every_pair_hold_every_pair_of_zones_for_every_class():
     # Three zones: 3 x 3 pairs for each of the two classes, the class without trips among them.
     assert one_line(skim_pairs="all").skims.groupby("class_id").size().to_dict() == {"everyone": 9, "other": 9}
 
 
-# The route-based SUE on two links from O to D: link a of 10 min and 1 000 veh/h, link b of 12 min without a
-# capacity; 3 000 trips, nest_scale 0.5, a time-only class. Link a is first in the set (the cheaper at free flow). At the
-# equilibrium it takes more than 12 min: at 12 or less it would carry at least half the trips, 1 500, and take
-# 10 x (1 + 0.15 x 1.5^4) = 17.6. So the cheapest route at the final times is b, and the skim's cost is 12.
-def test_a_skims_cost_is_its_cheapest_route_also_when_another_comes_first_in_its_set():
-    network = network_of([("a", "O", "D", 10.0, 1000.0), ("b", "O", "D", 12.0, None)], {"O": 0.0, "D": 5000.0})
+# The route-based SUE on two links from O to D: link a of 10 min, 4 000 m and 1 000 veh/h, link b of 12 min, 6 000 m
+# and without a capacity; 3 000 trips, nest_scale 0.5, a time-only class. Link a is first in the set (the cheaper at
+# free flow). At the equilibrium it takes more than 12 min: at 12 or less it would carry at least half the trips (the
+# two routes share no link), 1 500, and take 10 x (1 + 0.15 x 1.5^4) = 17.6. So the cheapest route at the final times
+# is b, and the skim takes b's values: a cost of 12, 12 min and 6 000 m. (Along a, the first route of the set, they
+# would be a's: about 12.27 min, the fixed point's, and 4 000 m.)
+def first_route_not_the_cheapest():
+    nodes = pd.DataFrame({"node_id": ["O", "D"], "x_m": [0.0, 5000.0], "y_m": 0.0})
+    links = pd.DataFrame({
+        "link_id": ["a", "b"], "upstream": "O", "downstream": "D", "modes": "car", "length_m": [4000.0, 6000.0],
+        "car_time_min": [10.0, 12.0], "capacity_veh_h": [1000.0, np.nan],
+    })  # fmt: skip
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
     classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 1.0}}})
     demand = demand_of(network, [("O", "D", "everyone", "car", 3000.0)])
-    skims = omn.assign(network, demand, classes, mode="car", routes="logit", route_set="fixed", nest_scale=0.5).skims
-    assert skims["cost"].tolist() == pytest.approx([12.0], rel=1e-12)
+    return omn.assign(network, demand, classes, mode="car", routes="logit", route_set="fixed", nest_scale=0.5).skims
+
+
+def test_a_skims_cost_is_its_cheapest_route_also_when_another_comes_first_in_its_set():
+    assert first_route_not_the_cheapest()["cost"].tolist() == pytest.approx([12.0], rel=1e-12)
+
+
+def test_a_skims_time_is_along_its_cheapest_route_also_when_another_comes_first_in_its_set():
+    assert first_route_not_the_cheapest()["time_min"].tolist() == pytest.approx([12.0], rel=1e-12)
+
+
+def test_a_skims_length_is_along_its_cheapest_route_also_when_another_comes_first_in_its_set():
+    assert first_route_not_the_cheapest()["length_m"].tolist() == pytest.approx([6000.0], rel=1e-12)
 
 
 # A car link from O to D of 10 min, 4 000 m (given, not the 5 000 m between the nodes) and 200 g of a link column
@@ -442,12 +518,14 @@ def test_with_demand_and_inside_a_zone_to_itself_takes_its_nearest_zone_among_ev
 
 
 def test_with_demand_and_inside_transits_zone_to_itself_takes_half_of_its_nearest_zones_cost():
-    # The line of `one_line`, trips inside O and from O to D: O reaches D and E by transit at 15 each (the walk on from D
-    # to E is not priced), so O to itself takes 0.5 x 15.
+    # The line of `one_line`, the walk from the last stop priced at 1 per minute; trips inside O and from O to E. O
+    # reaches D at 0.5 x 10 + 10 = 15 (a wait and a ride; D stands on the last stop's node) and E at 15 + 112.5 =
+    # 127.5 (9 000 m on from D's stop at 4.8 km/h). The nearest zone among every zone is D, though only E has
+    # trips: O to itself takes 0.5 x 15 = 7.5 (by E, the nearest among the pairs with demand, 63.75).
     network = walk_network_of({"n1": 0, "n2": 9000, "n3": 18000}, [("n1", "n2", True), ("n2", "n3", True)], {"O": "n1", "D": "n2", "E": "n3"})
     transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
-    classes = omn.Classes({"everyone": {"coefficients": {"transit_first_wait_min": 1.0, "transit_in_vehicle_min": 1.0}}})
-    demand = demand_of(network, [("O", "O", "everyone", "transit", 50.0), ("O", "D", "everyone", "transit", 100.0)])
+    classes = omn.Classes({"everyone": {"coefficients": {"transit_first_wait_min": 1.0, "transit_in_vehicle_min": 1.0, "transit_egress_min": 1.0}}})
+    demand = demand_of(network, [("O", "O", "everyone", "transit", 50.0), ("O", "E", "everyone", "transit", 100.0)])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         skims = omn.assign_transit(network, transit, demand, classes, skim_pairs="demand_and_inside").skims

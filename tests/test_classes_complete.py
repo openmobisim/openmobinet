@@ -375,30 +375,30 @@ def test_each_class_takes_its_own_path_size_coefficient():
 # A class's ASC of the mode, `is_car`, is part of no cost: the skims' and the routes' costs
 # leave it out, and it changes no choice between routes. Two links of 10 and 13 min, no congestion; the class pays
 # 1 per minute and has an ASC of 5.
-CONSTANT = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+WITH_ASC = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
 ONE_CLASS = [("A", "B", "c", "car", 100.0)]
 
 
-def test_constant_the_skim_of_shortest_routes_leaves_it_out():
+def test_asc_the_skim_of_shortest_routes_leaves_it_out():
     # The least route costs 10; the ASC of 5 is no part of it.
-    assert run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, congestion=False).skims["cost"].tolist() == [10.0]
+    assert run(parallel([10.0, 13.0]), ONE_CLASS, WITH_ASC, congestion=False).skims["cost"].tolist() == [10.0]
 
 
-def test_constant_each_logit_route_cost_leaves_it_out():
-    routes = run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, routes="logit", congestion=False).routes
+def test_asc_each_logit_route_cost_leaves_it_out():
+    routes = run(parallel([10.0, 13.0]), ONE_CLASS, WITH_ASC, routes="logit", congestion=False).routes
     assert routes.set_index("links")["cost"].to_dict() == pytest.approx({"one": 10.0, "two": 13.0}, rel=1e-12)
 
 
-def test_constant_the_logsum_skim_leaves_it_out():
+def test_asc_the_logsum_skim_leaves_it_out():
     # -nest_scale ln(exp(-10 / nest_scale) + exp(-13 / nest_scale)) at nest_scale = 0.5; the ASC of 5 is no part of it.
     expected = -0.5 * math.log(math.exp(-20.0) + math.exp(-26.0))
-    skims = run(parallel([10.0, 13.0]), ONE_CLASS, CONSTANT, routes="logit", congestion=False).skims
+    skims = run(parallel([10.0, 13.0]), ONE_CLASS, WITH_ASC, routes="logit", congestion=False).skims
     assert skims["logsum"].tolist() == pytest.approx([expected], rel=1e-12)
 
 
 def by_m(capacity=None):
     """Car links from A to B: `direct` (13 min, or 12 min with a capacity) and by M, `am` then `mb` (5 min each:
-    10 min), so that one route has two links and the other one: a constant counted per link would not cancel."""
+    10 min), so that one route has two links and the other one: an ASC counted per link would not cancel."""
     links = {"link_id": ["am", "mb", "direct"], "upstream": ["A", "M", "A"], "downstream": ["M", "B", "B"], "modes": "car"}
     links["car_time_min"] = [5.0, 5.0, 13.0 if capacity is None else 12.0]
     if capacity is not None:
@@ -406,18 +406,18 @@ def by_m(capacity=None):
     return network_of(links, nodes=("A", "M", "B"), zones=("A", "B"))
 
 
-def test_constant_does_not_change_the_logit_shares():
+def test_asc_does_not_change_the_logit_shares():
     # 10 min by M (two links) against 13 min direct, nest_scale = 0.5: P(by M) = 1 / (1 + exp(-(13 - 10) / 0.5)); the
-    # constant is in both routes' costs once, however many links a route has, and cancels.
-    routes = run(by_m(), ONE_CLASS, CONSTANT, routes="logit", congestion=False).routes
+    # ASC is part of neither route's cost (counted once in each it would cancel; counted per link it would not).
+    routes = run(by_m(), ONE_CLASS, WITH_ASC, routes="logit", congestion=False).routes
     assert routes.set_index("links")["probability"]["am;mb"] == pytest.approx(1 / (1 + math.exp(-6.0)), rel=1e-12)
 
 
-def test_constant_does_not_change_the_equilibrium():
+def test_asc_does_not_change_the_equilibrium():
     # 2 000 veh/h; by M two links of 5 min in a row (as one of 10 min at the same flow), direct 12 min, capacity
     # 1 000 each: the route by M carries the root of t1(x) = t2(2 000 - x), with t1 a link of 10 min.
     x1 = bisect(lambda x: bpr(10.0, x) - bpr(12.0, 2000.0 - x), 0.0, 2000.0)
-    flows = run(by_m(1000.0), [("A", "B", "c", "car", 2000.0)], CONSTANT, gap=1e-12).links.set_index("link_id")["flow"]
+    flows = run(by_m(1000.0), [("A", "B", "c", "car", 2000.0)], WITH_ASC, gap=1e-12).links.set_index("link_id")["flow"]
     assert [flows["am"], flows["mb"], flows["direct"]] == pytest.approx([x1, x1, 2000.0 - x1], rel=1e-6)
 
 
