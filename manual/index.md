@@ -66,6 +66,8 @@ page gives the works its formulas come from.
 - [Appraisal](appraisal): what a change of the network is worth and to whom, after Rietveld (2013): the
   travellers' benefit by the rule of half, hours, kilometres and emissions, net present value and benefit-cost
   ratio, a weighted score over several criteria, and the zones that win or lose.
+- [Optimisation](optimisation): which projects to build, by a genetic algorithm within a budget, or by NSGA-II for
+  the trade-off between several objectives (the Pareto front), each selection judged by a run of the model.
 
 ## References
 
@@ -125,6 +127,7 @@ tests
 
 accessibility
 appraisal
+optimisation
 ```
 
 ```{toctree}

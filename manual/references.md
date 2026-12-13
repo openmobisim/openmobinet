@@ -63,6 +63,12 @@ problem. *Transportation Research Part B*, 30(2), 115–131.
 [doi:10.1016/0191-2615(95)00026-7](https://doi.org/10.1016/0191-2615(95)00026-7). Route sets that grow during a
 stochastic user equilibrium.
 
+(deb-2002)=
+**Deb, K., Pratap, A., Agarwal, S., and Meyarivan, T. (2002).** A fast and elitist multiobjective genetic
+algorithm: NSGA-II. *IEEE Transactions on Evolutionary Computation*, 6(2), 182–197.
+[doi:10.1109/4235.996017](https://doi.org/10.1109/4235.996017). Sorting into fronts, the crowding distance, and
+constrained domination.
+
 (delbosc-currie-2011)=
 **Delbosc, A., and Currie, G. (2011).** Using Lorenz curves to assess public transport equity. *Journal of
 Transport Geography*, 19(6), 1252–1259.
@@ -78,6 +84,12 @@ Gini coefficient of a transport supply over a population.
 walking distances to transit stops: identifying redundancies and gaps using variable service areas.
 *Transportation*, 41(1), 193–210. [doi:10.1007/s11116-013-9508-z](https://doi.org/10.1007/s11116-013-9508-z). How
 far travellers walk to a stop.
+
+(farahani-2013)=
+**Farahani, R. Z., Miandoabchi, E., Szeto, W. Y., and Rashidi, H. (2013).** A review of urban transportation
+network design problems. *European Journal of Operational Research*, 229(2), 281–302.
+[doi:10.1016/j.ejor.2013.01.001](https://doi.org/10.1016/j.ejor.2013.01.001). The network design problem, its
+forms and its methods.
 
 (fisk-1980)=
 **Fisk, C. (1980).** Some developments in equilibrium traffic assignment. *Transportation Research Part B*, 14(3),
@@ -105,6 +117,10 @@ accessibility; the contour, potential (gravity) and logsum measures.
 **Gini, C. (1912).** *Variabilità e mutabilità: contributo allo studio delle distribuzioni e delle relazioni
 statistiche.* Tipografia di P. Cuppini, Bologna. The mean difference and the index of concentration (in English:
 Ceriani and Verme 2012).
+
+(holland-1975)=
+**Holland, J. H. (1975).** *Adaptation in Natural and Artificial Systems.* University of Michigan Press, Ann Arbor.
+The genetic algorithm.
 
 (leblanc-1975)=
 **LeBlanc, L. J., Morlok, E. K., and Pierskalla, W. P. (1975).** An efficient approach to solving the road network
@@ -138,9 +154,10 @@ planning.
 method of successive averages.
 
 (rietveld-2013)=
-**Rietveld, P. (2013).** Appraisal methods for transport policy. In B. van Wee, J. A. Annema and D. Banister (eds.),
-*The Transport System and Transport Policy: An Introduction*, Edward Elgar, Cheltenham, 329–352. Social
-cost-benefit analysis, the rule of half, discounting, multi-criteria analysis, winners and losers.
+**Rietveld, P. (2013).** Appraisal methods for transport policy. Chapter 14 in B. van Wee, J. A. Annema and D.
+Banister (eds.), *The Transport System and Transport Policy: An Introduction*, Edward Elgar, Cheltenham, 329–352.
+ISBN 978-0-85793-689-9. Social cost-benefit analysis, the rule of half, discounting, multi-criteria analysis,
+winners and losers.
 
 (sheffi-1985)=
 **Sheffi, Y. (1985).** *Urban Transportation Networks: Equilibrium Analysis with Mathematical Programming
@@ -166,6 +183,11 @@ principles of route choice.
 **Williams, H. C. W. L. (1977).** On the formation of travel demand models and economic evaluation measures of user
 benefit. *Environment and Planning A*, 9(3), 285–344. [doi:10.1068/a090285](https://doi.org/10.1068/a090285). The
 logsum as the cost of a set of options.
+
+(yang-bell-1998)=
+**Yang, H., and Bell, M. G. H. (1998).** Models and algorithms for road network design: a review and some new
+developments. *Transport Reviews*, 18(3), 257–278.
+[doi:10.1080/01441649808717016](https://doi.org/10.1080/01441649808717016). Network design as a bi-level program.
 
 (yen-1971)=
 **Yen, J. Y. (1971).** Finding the K shortest loopless paths in a network. *Management Science*, 17(11), 712–716.
