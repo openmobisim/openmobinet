@@ -5,8 +5,9 @@
 This page describes an add-on: analysis built on the model's results, apart from the model itself, made for
 teaching a university course on the design and optimisation of transport networks. Its two searches are the plain
 algorithms of that course, written to be read: a genetic algorithm ([Holland 1975](#holland-1975)) and NSGA-II
-([Deb et al. 2002](#deb-2002)). Both are metaheuristics: they look for good selections and usually find good ones,
-but they do not prove that a selection is the best. No exact method of optimisation, such as integer programming or
+([Deb et al. 2002](#deb-2002)). Both are metaheuristics: they look for good selections and usually find good ones
+(a test checks that the genetic algorithm finds the best selection of 12 projects, known by trying them all; see
+[The methods and their tests](tests.md#tests-by-method)), but they do not prove that a selection is the best. No exact method of optimisation, such as integer programming or
 branch and bound, is used. Packages made for optimisation, such as [pymoo](https://pymoo.org), offer more
 operators, more algorithms and faster bookkeeping.
 ```

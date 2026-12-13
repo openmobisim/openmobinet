@@ -16,6 +16,8 @@ with how to notice them, and how to find what you need in the manual when you ne
    are chosen by a logit model of those costs. The assignments, the skims and the choice of mode all rest on it.
 4. [The choice of mode](mode-choice): how `omn.run` shares each demand row's trips among the modes the row names,
    and when its loop stops.
+5. [Reading results](results): every table of a result, the record of what a run used and found, and how to save
+   and open a result.
 
 **Then by topic, as the work needs it.**
 
@@ -29,9 +31,8 @@ with how to notice them, and how to find what you need in the manual when you ne
   [The path-size logit](path-size-logit) why the route with the largest share is not always the cheapest.
 - **Transit.** [Transit](transit) gives the parts of a journey and its two assignments, optimal strategies and logit
   transit routes.
-- **Results and skims.** [Reading results](results) gives every table of a result and its record;
-  [Skims](skims) the costs, times and distances between zones; [The interactive map](map) and [Figures](figures)
-  the two ways to look at a run.
+- **Results and skims.** [Skims](skims) gives the costs, times and distances between zones, and
+  [The interactive map](map) and [Figures](figures) the two ways to look at a run.
 - **The add-ons.** [Accessibility](accessibility), [Appraisal](appraisal) and [Optimisation](optimisation) analyse the
   results of runs. Read [Skims](skims) before Accessibility, [Changing a network](changing-a-network) before
   Appraisal, and Appraisal before Optimisation, whose example judges each selection of projects by the rule of half.
@@ -51,7 +52,7 @@ In this table `case` is a case read by `omn.case` or `omn.read_case`, and `resul
 | Look at the demand | `case.demand.summary()`, `case.demand.matrix()`, `omn.plot.desire_lines(case.demand, case.network)` | [The tables](tables.md#demand), [Figures](figures) |
 | Build a network and a demand from my own tables | `omn.Network.from_tables(nodes, links, zones)` and `omn.Demand.from_table(table, network)` | [The tables](tables.md#a-network-from-tables) |
 | Give zones a centroid and connectors | `network.connect()` | [Zones, centroids and connectors](zones.md#giving-zones-a-centroid-networkconnect) |
-| Find the problems of a network | `network.check()` and `network.summary()` | [Zones, centroids and connectors](zones.md#checking-a-network) |
+| Find the problems of a network | `network.check()`; `network.summary()` counts its links, nodes, centroids and zones | [Zones, centroids and connectors](zones.md#checking-a-network), [The tables](tables.md#a-network-from-tables) |
 | Close a link, change a capacity or add a road, and compare two runs | `network.close`, `network.update`, `network.add_links`, each giving a new network; then one run of each and their `modes` and `links` tables side by side | [Changing a network](changing-a-network.md#closing-a-link-two-runs-compared) |
 | Change the demand | `demand.scale(factor)`, `demand.replace(table)` | [Changing a network](changing-a-network) |
 | Put a toll or another link attribute in the cost | a link column `toll_eur`, priced by the class's `money_eur`; any numeric link column by a coefficient `<mode>.<column>` | [Classes and costs](classes-and-costs.md#tolls-and-fares), [A link attribute in the cost](classes-and-costs.md#a-link-attribute-in-the-cost) |
@@ -69,7 +70,7 @@ In this table `case` is a case read by `omn.case` or `omn.read_case`, and `resul
 | Save a result and open it again | `result.save(folder)` and `omn.Result.open(folder)`; the map of an opened result needs its network | [Reading results](results.md#saving-and-opening-a-result) |
 | Save a case as a folder of files | `omn.write_case(case, folder)` and `omn.read_case(folder)` | [The built-in cases](cases.md#a-case-as-a-folder) |
 | Convert a network of the Transportation Networks for Research | `omn.convert.from_tntp(net, trips, node=..., flow=...)` | [The built-in cases](cases.md#other-formats) |
-| Find a setting's unit and default | `help(omn.run)` in Python, or the page of every setting | [Parameters](parameters) |
+| Find a setting's unit and default | the page Parameters gives every setting's unit and default; in Python, `help(omn.assign)` lists the settings' names | [Parameters](parameters) |
 
 ## Checking a run
 
@@ -111,7 +112,8 @@ The run took 2.28 seconds on the laptop of [Getting started](getting-started).
 ## Usual mistakes
 
 Each of these mistakes either stops the work with an error or, worse, gives numbers that look like results but are
-not what was meant. Most show as a warning: search the manual for its name to find the page that explains it.
+not what was meant. About half of them show as a warning: search the manual for a warning's name to find the page
+that explains it. The others warn of nothing, and "How to notice it" gives the sign to look for.
 
 ### Leaving out the classes
 
@@ -119,17 +121,32 @@ not what was meant. Most show as a warning: search the manual for its name to fi
 class, `everyone`. When the demand names other classes, as on both built-in cases, every demand row is of a class
 the run does not have, and it is left out.
 
-**How to notice it.** The warning `rows_of_unknown_class` (on DOTNET, 6 122 rows), and a summary without trips.
+**How to notice it.** The warning `rows_of_unknown_class`. On DOTNET it counts 6 122 rows for `omn.run`, whose
+summary then has no trips, and 3 196 rows for `omn.assign(..., mode="car")`, whose summary shows 0 car trips per
+hour.
 
 **What to do.** Give the case's classes: `omn.run(case.network, case.demand, case.classes, case.transit)`.
+
+### Leaving out the transit lines
+
+**What goes wrong.** `omn.run(case.network, case.demand, case.classes)` without the transit lines leaves transit out
+of every demand row's choice of mode, and the run goes on with the other modes.
+
+**How to notice it.** The warning `modes_removed` (on DOTNET, 6 122 rows), and no transit in the summary. On DOTNET
+walking then takes 15.8 % of the trips instead of 0.3 %, the car 47.7 % instead of 44.2 % and the bike 36.4 % instead
+of 31.3 %.
+
+**What to do.** Give the case's transit lines: `omn.run(case.network, case.demand, case.classes, case.transit)`.
 
 ### Reading `omn.assign` as the traffic of a run
 
 **What goes wrong.** `omn.assign(..., mode="car")` assigns every demand row that names the car as if all its
 travellers drove; only `omn.run` shares the trips among the modes.
 
-**How to notice it.** On DOTNET at the default settings, `omn.assign` puts 23 960 car trips per hour on the network
-and 6 330 car hours per hour, `omn.run` 17 627 car trips per hour and 2 857 car hours per hour.
+**How to notice it.** Nothing warns. The summary of `omn.assign` has no row of shares, and its trips are all those
+of the demand rows that name the car: on DOTNET at the default settings 23 960 car trips per hour and 6 330 hours
+travelled by car per hour, where `omn.run` has 17 627 car trips per hour (a share of 44.2 %) and 2 857 hours
+travelled by car per hour.
 
 **What to do.** Use `omn.run` for the traffic of every mode, and `omn.assign` to study one assignment alone.
 
@@ -138,18 +155,19 @@ and 6 330 car hours per hour, `omn.run` 17 627 car trips per hour and 2 857 car 
 **What goes wrong.** `network.links` (like `network.nodes` and `network.zones`) gives a copy of the table: changing
 it changes nothing in the network, and a run on the network gives the same result as before.
 
-**How to notice it.** `network.links` still shows the old values after the change.
+**How to notice it.** Nothing warns; `network.links` still shows the old values after the change.
 
 **What to do.** Make a new network with `network.update`, `network.with_column`, `network.close`,
 `network.add_links` or `network.replace` (see [Changing a network](changing-a-network)).
 
 ### A column name misspelt
 
-**What goes wrong.** A column the package does not know is kept but not read. A links table with `capcity_veh_h`
-instead of `capacity_veh_h` has no capacities, so its car times never rise with the flow.
+**What goes wrong.** A column the package does not know is kept and carried, but no model reads it unless a class's
+cost names it (a coefficient `<mode>.<column>`). A links table with `capcity_veh_h` instead of `capacity_veh_h` has
+no capacities, so its car times never rise with the flow.
 
 **How to notice it.** When the name looks like a known column, the warning `columns_unread` names it and the column
-it looks like. Here, in a result, `volume_capacity` is also missing on every link.
+it looks like. Here, in a result, the column `volume_capacity` is empty: missing on every link.
 
 **What to do.** Write the name as [The tables](tables) gives it.
 
@@ -158,9 +176,11 @@ it looks like. Here, in a result, `volume_capacity` is also missing on every lin
 **What goes wrong.** The package reads trips per hour, minutes, metres, kilometres per hour, vehicles per hour and
 euros. A day's trips given as trips per hour, for example, load the network many times over.
 
-**How to notice it.** Volumes far above the capacities and trip times far above those of the place. On DOTNET, ten
-times its demand puts 116 of its 136 car links above their capacity (16 at its own demand), raises the mean car
-trip from 9.7 to 30.6 minutes, and leaves some car equilibria above their gap (`gap_not_reached`).
+**How to notice it.** Volumes far above the capacities, trip times far above those of the place, and loops that do
+not converge. On DOTNET, ten times its demand puts 116 of its 136 car links above their capacity (16 at its own
+demand) and raises the mean car trip from 9.7 to 30.6 minutes. The mode loop stops at its 50 iterations with a mode
+gap of 0.016, above its 0.005, and two car equilibria stop above their gap (both warned as `gap_not_reached`); the
+run takes about 40 seconds instead of about 1 second.
 
 **What to do.** Give the trips of the hour the model stands for, and every column in the unit of
 [The tables](tables); `demand.scale(factor)` scales a demand.
@@ -194,8 +214,10 @@ average 38 222 trips per hour over the zones instead of 39 196, as each zone's o
 **What goes wrong.** A skims table has one row per pair, class and mode, and a run's `links` table one row per link
 and mode. A matrix or a sum over such a table mixes the classes or the modes.
 
-**How to notice it.** pandas refuses to make a matrix of a run's whole `skims` table ("Index contains duplicate
-entries, cannot reshape").
+**How to notice it.** pandas's `pivot` refuses to make a matrix of a run's whole `skims` table ("Index contains
+duplicate entries, cannot reshape"). Its `pivot_table` makes one without a word, each cell the mean over the classes
+and modes: on DOTNET, from zone `z037` to zone `z026`, 44.49 minutes, where the car of the class `car_and_bike`
+takes 10.94 minutes.
 
 **What to do.** Select one class and one mode first, as the examples of [Skims](skims.md#an-example-on-dotnet) do.
 
@@ -204,10 +226,12 @@ entries, cannot reshape").
 **What goes wrong.** The difference between two runs holds every difference between them: their settings as well
 as their networks.
 
-**How to notice it.** On DOTNET, the same network run once with the cars at the DUE (to a gap of 0.000001) and once
-at the default stochastic user equilibrium (SUE) gives a benefit of -725.9 euros per hour by the rule of half, though
-nothing was built; for scale, the street of [Appraisal](appraisal.md#an-example-dotnet) widened by 50 % gains 487.5
-euros per hour. Two runs with different classes are warned of (`classes_differ`).
+**How to notice it.** Nothing warns when the settings differ: compare the two runs' `result.record["settings"]`
+(per mode, for example `result.record["settings"]["car"]["routes"]`) and the gaps in their summaries. On DOTNET, a
+base with the cars at the DUE (to a gap of 0.000001) and a scenario on the same network with the cars at the default
+stochastic user equilibrium (SUE) give a benefit of -725.9 euros per hour by the rule of half, though nothing was
+built; for scale, the street of [Appraisal](appraisal.md#an-example-dotnet) widened by 50 % gains 487.5 euros per
+hour. Only two runs with different classes are warned of (`classes_differ`).
 
 **What to do.** Make every run of a comparison by one function of the network alone, as the examples of
 [Appraisal](appraisal.md#an-example-dotnet) and [Optimisation](optimisation.md#a-selection-and-its-fitness) do.
@@ -217,8 +241,11 @@ euros per hour. Two runs with different classes are warned of (`classes_differ`)
 **What goes wrong.** A run stops at its gaps, and what is left of them differs from one run to another. The
 difference between two runs holds those errors as well as the project.
 
-**How to notice it.** On DOTNET, the same network run with the cars at the DUE to a gap of 0.01 and to a gap of
-0.000001 gives a benefit of 185.5 euros per hour by the rule of half, though nothing was built.
+**How to notice it.** Nothing warns, unless a loop stops at its most iterations or seconds (`gap_not_reached`).
+Compare the gaps the two runs were asked for (`result.record["settings"]["car"]["gap"]` and
+`result.record["settings"]["mode_gap"]`) and those they reached (the summary's rows "gap of cars" and "mode gap").
+On DOTNET, a base with the cars at the DUE to a gap of 0.000001 and a scenario on the same network to a gap of 0.01
+give a benefit of 185.5 euros per hour by the rule of half, though nothing was built.
 
 **What to do.** Run both to a small gap, and take the benefit between two runs of one network, the second converged
 further, as the noise floor below which a benefit cannot be told from noise (see
@@ -230,9 +257,11 @@ further, as the noise floor below which a benefit cannot be told from noise (see
 link-based SUE (the cars' default), a pair's routes change from one run to another, so its logsum can get better
 while the cost of its cheapest route rises.
 
-**How to notice it.** On DOTNET, cars alone at the link-based SUE, 463 of the 3 196 pairs and classes have a better
-car logsum at 1.5 times the demand, 438 of them while their cheapest route got dearer; under the route-based SUE
-none does.
+**How to notice it.** Nothing warns. The two runs' `routes` tables hold other routes for the same pair, and the
+record's settings name `route_set` `grown` (`result.record["settings"]["car"]` after `omn.run`). On DOTNET, cars
+alone at the link-based SUE, 1 407 of the 3 196 pairs and classes have another set of routes at 1.5 times the
+demand, and 463 a better car logsum, 438 of them while their cheapest route got dearer; under the route-based SUE no
+set changes and no logsum gets better.
 
 **What to do.** Compare the logsums of two runs only over the same routes: take both from runs whose cars are at the
 route-based SUE (`route_set="fixed"`), whose routes stay the same for every pair with demand (see [Skims](skims)). A
@@ -244,9 +273,10 @@ logsum measure of accessibility means something only as a change between two sit
 **What goes wrong.** `nest_scale` is $1/\mu$, the inverse of the scale $\mu$ of the choice of route: a larger value
 spreads the trips more evenly over the routes, a smaller one makes the choice follow the costs more closely.
 
-**How to notice it.** Of the six bike routes of DOTNET from zone `z037` to zone `z026` (class `bike_only`, by
-`omn.routes`), each of the two of 32 minutes has a probability of 0.0 % at `nest_scale=0.1`, 4.6 % at the default
-0.5 and 12.6 % at 2, beside four routes of 24 minutes.
+**How to notice it.** Nothing warns. In a logit's `routes` table, routes much slower than their pair's fastest
+keep large probabilities, and the record's settings hold the `nest_scale` used. Of the six bike routes of DOTNET
+from zone `z037` to zone `z026` (class `bike_only`, by `omn.routes`), each of the two of 32 minutes has a probability
+of 0.0 % at `nest_scale=0.1`, 4.6 % at the default 0.5 and 12.6 % at 2, beside four routes of 24 minutes.
 
 **What to do.** Set $\mu$ through its inverse (see [Classes and costs](classes-and-costs.md#the-choice-of-route)). In
 `omn.run`, keep `nest_scale` at 1 or below: the nested logit is then consistent with travellers who each choose the
