@@ -148,25 +148,26 @@ def test_the_record_gives_the_mean_time_of_a_transit_trip():
 
 # Every part of a journey, each at its own price (PRICED), with fares. Zone O is 240 m (3 min on foot) before stop S1.
 # From S1 lines A1 (every 10 min, 2 euros, riding 10 min) and A2 (every 20 min, 1 euro, riding 12 min) go to S2; from
-# S2 it is 240 m (3 min) on foot to S3, where line B leaves every 20 min (1.5 euros) for S4 in 8 min; from S4 it is
-# 400 m (5 min) to zone D. At S1, waiting for A1 alone would cost 1.5 x 0.5 x 10 + 10 + 0.6 x 2 = 18.7 before S2;
-# A2's ride and fare, 12 + 0.6 x 1 = 12.6, are below that, so the strategy boards the first of the two to come: a
-# combined frequency of 1/10 + 1/20 = 3/20 per min, A1 two thirds of the boardings and A2 one third. By hand:
+# S2 it is 400 m (5 min) on foot to S3, where line B leaves every 20 min (1.5 euros) for S4 in 8 min; from S4 it is
+# 160 m (2 min) to zone D. The three walks differ, so that a walk counted as another shows. At S1, waiting for A1
+# alone would cost 1.5 x 0.5 x 10 + 10 + 0.6 x 2 = 18.7 before S2; A2's ride and fare, 12 + 0.6 x 1 = 12.6, are below
+# that, so the strategy boards the first of the two to come: a combined frequency of 1/10 + 1/20 = 3/20 per min, A1
+# two thirds of the boardings and A2 one third. By hand:
 #   access walk 3 min                         first wait 0.5 / (3/20) = 10/3 min
-#   in vehicles 2/3 x 10 + 1/3 x 12 + 8 = 56/3 min                transfer walk 3 min
-#   transfer wait 0.5 x 20 = 10 min            transfers 1                  egress walk 5 min
-#   fares 2/3 x 2 + 1/3 x 1 + 1.5 = 19/6 euros                    in all 3 + 10/3 + 56/3 + 3 + 10 + 5 = 43 min
+#   in vehicles 2/3 x 10 + 1/3 x 12 + 8 = 56/3 min                transfer walk 5 min
+#   transfer wait 0.5 x 20 = 10 min            transfers 1                  egress walk 2 min
+#   fares 2/3 x 2 + 1/3 x 1 + 1.5 = 19/6 euros                    in all 3 + 10/3 + 56/3 + 5 + 10 + 2 = 42 min
 EACH_PART = {
-    "access_walk_min": 3.0, "first_wait_min": 10 / 3, "in_vehicle_min": 56 / 3, "transfer_walk_min": 3.0, "transfer_wait_min": 10.0,
-    "transfers": 1.0, "egress_walk_min": 5.0, "fare_eur": 19 / 6, "time_min": 43.0,
+    "access_walk_min": 3.0, "first_wait_min": 10 / 3, "in_vehicle_min": 56 / 3, "transfer_walk_min": 5.0, "transfer_wait_min": 10.0,
+    "transfers": 1.0, "egress_walk_min": 2.0, "fare_eur": 19 / 6, "time_min": 42.0,
 }  # fmt: skip
 
 
 def priced_journey():
-    points = {"n0": -240, "n1": 0, "n2": 5000, "n3": 5240, "n4": 9000, "n5": 9400}
+    points = {"n0": -240, "n1": 0, "n2": 5000, "n3": 5400, "n4": 9000, "n5": 9160}
     network = network_of(points, [("n0", "n1", False), ("n1", "n2", False), ("n2", "n3", False), ("n4", "n5", False)], {"O": "n0", "D": "n5"})
     lines = {"A1": (10.0, 2.0, ["S1", "S2"], [10.0]), "A2": (20.0, 1.0, ["S1", "S2"], [12.0]), "B": (20.0, 1.5, ["S3", "S4"], [8.0])}
-    transit = transit_of(network, {"S1": 0, "S2": 5000, "S3": 5240, "S4": 9000}, lines)
+    transit = transit_of(network, {"S1": 0, "S2": 5000, "S3": 5400, "S4": 9000}, lines)
     return run(network, transit, JOURNEY, PRICED).skims
 
 
@@ -208,8 +209,9 @@ SHARED = {
 
 @pytest.mark.parametrize("routes", ["strategies", "logit"])
 def test_every_pairs_cost_is_its_parts_at_their_coefficients_without_the_asc(dotnet, routes):
-    """DOTNET's lines have no fares; under the logit each pair has one route, so its logsum is that route's cost. The
-    ASC of 0.25 is part of no cost."""
+    """Whichever way transit is assigned, the skims hold the optimal strategy's expected cost and parts, and those
+    are read here: each pair's `strategy_cost` is its parts at the coefficients of SHARED (DOTNET's lines have no
+    fares). The ASC of 0.25 is part of no cost."""
     classes = omn.Classes({class_id: {"coefficients": SHARED} for class_id in dotnet.classes.ids})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)

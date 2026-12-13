@@ -99,10 +99,10 @@ def test_a_fare_is_paid_at_each_boarding_of_a_route():
 
 
 def test_the_modes_asc_is_part_of_no_logsum():
-    # 84.5 without it; the ASC of 5 is part of no logsum.
+    # One route, whose logsum is its cost: 84.5 without the ASC; the ASC of 5 is part of no logsum.
     network, transit = one_transfer()
-    with_constant = run(network, transit, JOURNEY, {**PRICED, "is_transit": 5.0}, routes="logit", max_routes=1)
-    assert cost(with_constant) == pytest.approx([84.5], rel=1e-12)
+    with_asc = run(network, transit, JOURNEY, {**PRICED, "is_transit": 5.0}, routes="logit", max_routes=1)
+    assert logsum_of(with_asc) == pytest.approx([84.5], rel=1e-12)
 
 
 def test_the_routes_table_gives_each_routes_cost_without_the_modes_asc():

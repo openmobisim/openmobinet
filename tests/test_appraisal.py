@@ -66,6 +66,23 @@ def test_emissions_by_speed_take_each_links_factor_at_its_speed():
     assert appraisal.emissions(result, lambda v: 100.0 + 2.0 * v) == pytest.approx(348.0)
 
 
+# A factor by speed takes the speed at the final, congested times. One car link of 6 km, 10 min at free flow and a
+# capacity of 1 000 veh/h, 2 000 cars/h on it (the only route): by the delay function 10 (1 + 0.15 x 2^4) = 34 min,
+# so 6 / (34 / 60) = 10.588 km/h. With f(v) = 100 + 2 v g/km: 121.18 g/km, and 2 000 x 6 x 121.18 / 1 000 =
+# 1 454.1 kg/h. (At the free-flow speed, 36 km/h: 172 g/km and 2 064 kg/h.)
+def test_emissions_by_speed_take_each_links_speed_at_its_final_time():
+    nodes = pd.DataFrame({"node_id": ["A", "B"], "x_m": [0.0, 6000.0], "y_m": 0.0})
+    links = pd.DataFrame(
+        [("ab", "A", "B", "car", 6000.0, 10.0, 1000.0, "street")],
+        columns=["link_id", "upstream", "downstream", "modes", "length_m", "car_time_min", "capacity_veh_h", "road_class"],
+    )
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
+    demand = omn.Demand.from_table(pd.DataFrame([("A", "B", "c", "car", 2000.0)], columns=DEMAND_COLUMNS), network)
+    result = omn.assign(network, demand, omn.Classes({"c": {}}), mode="car", routes="shortest")
+    speed = 6.0 / (10.0 * (1.0 + 0.15 * 2.0**4) / 60.0)
+    assert appraisal.emissions(result, lambda v: 100.0 + 2.0 * v) == pytest.approx(2000.0 * 6.0 * (100.0 + 2.0 * speed) / 1000.0, rel=1e-12)
+
+
 def test_kilometres_of_a_result_opened_from_a_folder_need_its_network(tmp_path):
     network, result = line()
     result.save(tmp_path / "run")
@@ -393,6 +410,19 @@ def test_on_logit_routes_a_route_one_run_lacks_is_priced_by_its_links_at_that_ru
     base = on_routes(100.0, [("a", 0.6, 1.0), ("b1;b2", 0.4, 2.0)], ten, network)
     scenario = on_routes(100.0, [("a", 0.7, 1.0), ("c1;c2", 0.3, 1.5)], ten | {"c1": 5.0}, network)
     assert appraisal.rule_of_half(base, scenario, network)["benefit"].iloc[0] == pytest.approx(7.5)
+
+
+# The same network the other way round: the route the scenario lacks is priced there at the scenario's times. Base:
+# every link 10 min; routes a (p 0.6, cost 1.0) and b1;b2 (0.4, 2.0). Scenario: b1 slowed to 14 min, the other links
+# 10 min; routes a (0.7, 1.0) and c1;c2 (0.3, 2.0). b1;b2 costs 0.1 x (14 + 10) = 2.4 in the scenario, c1;c2
+# 0.1 x (10 + 10) = 2.0 in the base. Per route: a 1/2 (60 + 70)(1.0 - 1.0) = 0, b1;b2 1/2 (40 + 0)(2.0 - 2.4) = -8,
+# c1;c2 1/2 (0 + 30)(2.0 - 2.0) = 0: -8 cost units per hour. (At the base's times b1;b2 would cost 2.0 in the scenario
+# too, and the market would gain 0.)
+def test_on_logit_routes_a_route_the_scenario_lacks_is_priced_by_its_links_at_the_scenarios_times():
+    network, ten = three_ways(), dict.fromkeys(["a", "b1", "b2", "c1", "c2"], 10.0)
+    base = on_routes(100.0, [("a", 0.6, 1.0), ("b1;b2", 0.4, 2.0)], ten, network)
+    scenario = on_routes(100.0, [("a", 0.7, 1.0), ("c1;c2", 0.3, 2.0)], ten | {"b1": 14.0}, network)
+    assert appraisal.rule_of_half(base, scenario, network)["benefit"].iloc[0] == pytest.approx(-8.0)
 
 
 def test_on_logit_routes_a_route_priced_by_its_links_takes_the_classs_other_link_costs_too():
