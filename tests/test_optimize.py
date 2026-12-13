@@ -4,6 +4,7 @@ searches; the operators (two-point crossover, bit-flip mutation, the tournaments
 the crowding distance and the survivors) are checked against values worked out by hand in their comments; the
 searches' tables against the definitions of their columns, computed in the test."""
 
+import inspect
 import itertools
 import math
 import warnings
@@ -81,6 +82,27 @@ def test_genetic_with_a_small_penalty_finds_the_best_penalised_fitness():
     assert found.best.at[0, "penalised"] == fitness
 
 
+def bits_of(evaluated):
+    """The selections of a table of evaluated selections, as rows of 0 and 1."""
+    return np.array([[int(u) for u in text] for text in evaluated["selection"]])
+
+
+def test_the_value_of_each_selection_evaluated_is_what_the_fitness_returned():
+    # The small penalty's run, which meets selections above the budget: each row's value is the additive fitness of
+    # its selection, computed here.
+    found = quiet(optimize.genetic, additive, list(COST), budget=BUDGET, penalty=1.0, **SIZES)
+    assert found.evaluated["value"].tolist() == [additive(s) for s in bits_of(found.evaluated)]
+
+
+def test_the_penalised_fitness_of_each_selection_evaluated_is_its_value_less_the_penalty():
+    # The small penalty's run: each row's penalised fitness is its value less 1 per unit of money above the budget,
+    # value and cost computed here (whole numbers, so exactly).
+    found = quiet(optimize.genetic, additive, list(COST), budget=BUDGET, penalty=1.0, **SIZES)
+    bits = bits_of(found.evaluated)
+    expected = [additive(s) - 1.0 * max(0.0, float(np.dot(COST, s)) - BUDGET) for s in bits]
+    assert found.evaluated["penalised"].tolist() == expected
+
+
 def test_the_penalty_is_the_money_above_the_budget_times_the_penalty():
     # Projects costing 3, 4 and 5 with values 10, 20 and 30, budget 8, penalty 2. The selection 111 costs 12, 4 above
     # the budget: fitness 60 - 2 x 4 = 52. The selection 011 costs 9: 50 - 2 x 1 = 48; 001 costs 5: 30.
@@ -146,6 +168,40 @@ def test_the_mean_is_the_mean_fitness_of_the_population():
     assert np.allclose(found.history["mean"], found.evaluated["penalised"].mean())
 
 
+def test_the_best_is_the_greatest_fitness_of_the_population():
+    # The history's `best` is the greatest fitness with the penalty of the generation's population. Without crossover
+    # and mutation every population is the first one (children are copies of their parents): its best is the
+    # greatest penalised fitness of the selections evaluated up to that generation, computed here.
+    found = optimize.genetic(additive, list(COST), population=20, generations=4, crossover=0.0, mutation=0.0)
+    met = found.evaluated
+    assert found.history["best"].tolist() == [met.loc[met["generation"] <= g, "penalised"].max() for g in range(4)]
+
+
+def test_the_mean_is_that_of_the_fittest_selections_met_so_far():
+    # Survival keeps the fittest `population` selections of parents and children together, each once. A selection
+    # left out is beaten by every one kept, and the least fitness kept never falls, so the population of generation g
+    # holds the `population` greatest fitnesses of all the selections evaluated up to g. With mutation and a
+    # population of 6 over 12 generations many more than 6 are met; the mean of those 6 is computed here.
+    found = optimize.genetic(additive, list(COST), population=6, generations=12)
+    met = found.evaluated
+    fittest = [np.sort(met.loc[met["generation"] <= g, "penalised"].to_numpy())[::-1][:6] for g in range(12)]
+    assert len(met) > 6
+    assert found.history["mean"].tolist() == pytest.approx([np.mean(f) for f in fittest], rel=1e-12)
+
+
+def test_the_history_counts_the_different_selections_evaluated_so_far():
+    # Without crossover and mutation no selection is met after the first population, so at every generation the count
+    # is that of the different selections the fitness was called with, counted here.
+    calls = []
+
+    def counted(s):
+        calls.append(s)
+        return additive(s)
+
+    found = optimize.genetic(counted, list(COST), population=20, generations=4, crossover=0.0, mutation=0.0)
+    assert found.history["evaluations"].tolist() == [len(set(calls))] * 4
+
+
 def test_the_history_has_one_row_per_generation():
     found = optimize.genetic(additive, list(COST), population=10, generations=7)
     assert found.history["generation"].tolist() == list(range(7))
@@ -171,14 +227,26 @@ def test_another_seed_gives_another_search():
 
 
 def test_the_projects_are_named_by_the_keys_of_the_costs():
-    # Only the road is worth building (the bike loses 1): the best selection is 01, named "road".
+    # Every row evaluated: its projects are the keys of the costs whose places are 1, named here from its selection.
     found = optimize.genetic(lambda s: float(s[1] - s[0]), {"bike": 1.0, "road": 2.0}, population=4, generations=3)
-    assert found.best.at[0, "projects"] == "road"
+    named = [", ".join(n for n, u in zip(["bike", "road"], text) if u == "1") for text in found.evaluated["selection"]]
+    assert found.evaluated["projects"].tolist() == named
 
 
 def test_a_fitness_that_is_not_a_number_is_the_worst():
+    # Every row whose project 1 is built has a fitness that is not a number: its penalised fitness, by which the
+    # search ranks, is minus infinity, below every number.
     found = quiet(optimize.genetic, lambda s: math.nan if s[0] else float(sum(s)), [1, 1, 1], population=8, generations=5)
-    assert found.best.at[0, "selection"] == "011"
+    rows = found.evaluated["selection"].str.startswith("1")
+    assert rows.any() and (found.evaluated.loc[rows, "penalised"] == -math.inf).all()
+
+
+def test_a_fitness_of_infinity_is_the_worst():
+    # The docstring: a value that is not a finite number makes the selection the worst, minus infinity. Plus infinity
+    # when project 1 is built: every such row's value is minus infinity.
+    found = quiet(optimize.genetic, lambda s: math.inf if s[0] else float(sum(s)), [1, 1, 1], population=8, generations=5)
+    rows = found.evaluated["selection"].str.startswith("1")
+    assert rows.any() and (found.evaluated.loc[rows, "value"] == -math.inf).all()
 
 
 def test_a_fitness_that_is_not_a_number_is_warned_once():
@@ -193,12 +261,39 @@ def test_a_best_selection_above_the_budget_is_warned():
         optimize.genetic(additive, list(COST), budget=BUDGET, penalty=0.0, population=20, generations=5)
 
 
+def test_a_best_selection_within_the_budget_is_not_warned():
+    # A penalty above the total value makes every selection above the budget worse than every one within it, so the
+    # best is within the budget once one selection within it is met (checked here from the costs).
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        found = optimize.genetic(additive, list(COST), budget=BUDGET, penalty=PENALTY, population=20, generations=5)
+    assert (bits_of(found.evaluated) @ COST <= BUDGET).any()
+    assert [str(w.message) for w in caught if "best_above_budget" in str(w.message)] == []
+
+
+def test_a_search_counts_its_warnings():
+    # The fitness is not a number when project 1 is built: the count is that of such selections evaluated (each once),
+    # counted here; without a budget no other warning is due.
+    found = quiet(optimize.genetic, lambda s: math.nan if s[0] else float(sum(s)), list(COST), population=20, generations=5)
+    assert found.warnings == {"fitness_not_a_number": int(found.evaluated["selection"].str.startswith("1").sum())}
+
+
+def test_a_search_gives_its_run_time():
+    found = optimize.genetic(additive, list(COST), population=10, generations=3)
+    assert found.seconds > 0
+
+
 @pytest.mark.parametrize(
-    "settings",
-    [{"budget": 10.0}, {"budget": -1.0, "penalty": 1.0}, {"budget": math.nan, "penalty": 1.0}, {"budget": 10.0, "penalty": -1.0}],
+    ("settings", "refusal"),
+    [
+        ({"budget": 10.0}, "give the penalty"),
+        ({"budget": -1.0, "penalty": 1.0}, "budget must be a number of 0 or more"),
+        ({"budget": math.nan, "penalty": 1.0}, "budget must be a number of 0 or more"),
+        ({"budget": 10.0, "penalty": -1.0}, "give the penalty"),
+    ],
 )
-def test_a_budget_without_a_penalty_or_below_zero_is_refused(settings):
-    with pytest.raises(ValueError):
+def test_a_budget_without_a_penalty_or_below_zero_is_refused(settings, refusal):
+    with pytest.raises(ValueError, match=refusal):
         optimize.genetic(additive, list(COST), **settings)
 
 
@@ -210,6 +305,31 @@ def test_fewer_than_two_projects_are_refused():
 def test_a_genetic_fitness_of_two_numbers_is_refused():
     with pytest.raises(ValueError, match="one number"):
         optimize.genetic(lambda s: (1.0, 2.0), [1.0, 2.0], population=4, generations=2)
+
+
+def test_the_genetic_algorithms_defaults_are_the_documented_ones():
+    # The manual's signature: population 50, generations 50, crossover 0.8, tournament 2, seed 0, no budget, no
+    # penalty, and the mutation's default left to the number of projects (None).
+    parameters = inspect.signature(optimize.genetic).parameters.values()
+    defaults = {p.name: p.default for p in parameters if p.default is not inspect.Parameter.empty}
+    assert defaults == {"budget": None, "penalty": None, "population": 50, "generations": 50, "crossover": 0.8,
+                        "mutation": None, "tournament": 2, "seed": 0}  # fmt: skip
+
+
+def test_the_default_mutation_is_one_over_the_number_of_projects():
+    # Documented: by default each place flips with probability 1 / n, here 1/12; with the same seed, a search given
+    # 1/12 meets the same selections in the same order.
+    default = optimize.genetic(additive, list(COST), population=10, generations=8)
+    given = optimize.genetic(additive, list(COST), population=10, generations=8, mutation=1 / 12)
+    assert default.evaluated["selection"].tolist() == given.evaluated["selection"].tolist()
+
+
+def test_an_odd_population_evaluates_at_most_population_children_a_generation():
+    # Children come in pairs, so a population of 7 makes 8 a generation, of which 7 are evaluated. With 40 projects
+    # and a mutation of 1/2 each child is a selection drawn at random among 2^40 (about 10^12): nearly every child is
+    # new, so an eighth child evaluated would add an eighth evaluation to its generation.
+    found = optimize.genetic(lambda s: float(sum(s)), [1.0] * 40, population=7, generations=6, mutation=0.5)
+    assert found.history["evaluations"].diff().iloc[1:].max() <= 7
 
 
 # --- The operators --------------------------------------------------------------------------------------------------
@@ -233,9 +353,12 @@ def test_mutation_at_rate_zero_flips_nothing():
 
 
 def test_a_tournament_of_the_whole_population_takes_the_fittest():
+    # Four drawn of four, each once: every draw holds the fittest, (0, 1). Drawn with replacement, a draw would miss it
+    # with probability (3/4)^4 = 0.32, so some of 50 draws would.
     pool = [(0, 0), (0, 1), (1, 0), (1, 1)]
     score = dict(zip(pool, [3.0, 9.0, 1.0, 4.0]))
-    assert optimize._tournament(np.random.default_rng(0), pool, score, 4) == (0, 1)
+    rng = np.random.default_rng(0)
+    assert {optimize._tournament(rng, pool, score, 4) for _ in range(50)} == {(0, 1)}
 
 
 def objectives(points, over=None):
@@ -263,6 +386,23 @@ def test_of_two_above_the_budget_the_one_less_above_wins():
 def test_of_two_equally_above_the_budget_neither_wins():
     memory, (a, b) = objectives([(1, 1), (9, 9)], over=[5.0, 5.0])
     assert (optimize._beats(memory, a, b), optimize._beats(memory, b, a)) == (False, False)
+
+
+def three_objectives(points):
+    """A memory whose selections (0, 0), (1, 0), ... have the given objectives (x, y, z), all within the budget."""
+    memory = optimize._Memory(None, np.zeros(2), None, "nsga2")
+    memory.objectives = ["x", "y", "z"]
+    pool = [(i, 0) for i in range(len(points))]
+    for selection, (x, y, z) in zip(pool, points):
+        memory.values[selection] = {"x": x, "y": y, "z": z}
+        memory.over[selection] = 0.0
+    return memory, pool
+
+
+def test_the_third_objective_decides_when_the_first_two_are_equal():
+    # a = (2, 3, 5) and b = (2, 3, 4): equal in x and y, a better in z, so a dominates b and b does not dominate a.
+    memory, (a, b) = three_objectives([(2, 3, 5), (2, 3, 4)])
+    assert (optimize._beats(memory, a, b), optimize._beats(memory, b, a)) == (True, False)
 
 
 def test_objectives_are_compared_by_name_not_by_order():
@@ -294,12 +434,39 @@ def test_a_front_of_two_has_two_ends():
     assert optimize._crowding(memory, pool) == {pool[0]: math.inf, pool[1]: math.inf}
 
 
+def test_crowding_distance_of_three_objectives_by_hand():
+    # Front A (1, 6, 3), B (2, 5, 1), C (3, 4, 5), D (4, 3, 9), E (5, 2, 2), F (6, 1, 4): x rises as y falls, so no
+    # point dominates another. The ends of x and of y are A and F, those of z B and D: all four infinite. x's and y's
+    # ranges are 5, z's 8. C: neighbours B and D in x (4 - 2 = 2), D and B in y (5 - 3 = 2), F and D in z (9 - 4 = 5):
+    # 2/5 + 2/5 + 5/8 = 57/40. E: D and F in x (2), F and D in y (2), B and A in z (3 - 1 = 2): 2/5 + 2/5 + 2/8 = 21/20.
+    memory, pool = three_objectives([(1, 6, 3), (2, 5, 1), (3, 4, 5), (4, 3, 9), (5, 2, 2), (6, 1, 4)])
+    distance = optimize._crowding(memory, pool)
+    assert [distance[s] for s in pool] == pytest.approx([math.inf, math.inf, 57 / 40, math.inf, 21 / 20, math.inf])
+
+
+def test_crowding_distance_of_a_front_with_one_value_in_an_objective_is_a_number():
+    # (1, 3, 7), (2, 2, 7), (3, 1, 7): z has one value, a range of 0 to divide by; it adds nothing, so no distance is
+    # left undefined (0 / 0).
+    memory, pool = three_objectives([(1, 3, 7), (2, 2, 7), (3, 1, 7)])
+    distance = optimize._crowding(memory, pool)
+    assert not any(math.isnan(d) for d in distance.values())
+
+
 def test_survivors_cut_the_last_front_by_crowding():
     # One front of four (the crowding test's), three places: the two ends and (3, 25), farther from its neighbours (4/3)
     # than (2, 30) (7/6).
     memory, pool = objectives([(1, 40), (2, 30), (3, 25), (4, 10)])
     kept, rank, crowd = optimize._survivors(memory, pool, 3)
     assert set(kept) == {pool[0], pool[2], pool[3]}
+
+
+def test_survivors_cut_a_front_of_six_by_crowding():
+    # One front of six, four places; x's range is 5, y's 60. (2, 50): 2/5 + (60 - 48)/60 = 0.6; (3, 48): 2/5 +
+    # (50 - 20)/60 = 0.9; (4, 20): 2/5 + (48 - 10)/60 = 1.03; (5, 10): 2/5 + (20 - 0)/60 = 0.73. Kept: the two ends,
+    # (4, 20) and (3, 48).
+    memory, pool = objectives([(1, 60), (2, 50), (3, 48), (4, 20), (5, 10), (6, 0)])
+    kept, rank, crowd = optimize._survivors(memory, pool, 4)
+    assert set(kept) == {pool[0], pool[2], pool[3], pool[5]}
 
 
 def test_survivors_keep_the_crowding_of_their_whole_front():
@@ -356,11 +523,15 @@ def test_nsga2_finds_the_ends_and_the_steps_of_a_front_without_trying_most_selec
     # 16 projects (65 536 selections): the first objective counts the projects built among the first eight, the
     # second minus all projects built. A selection is on the front when it builds none of the last eight; its point is
     # (k, -k) for k = 0 to 8, nine points (by hand). A search of 30 x 30 evaluates at most 900 selections, 1.4 %.
+    calls = []
+
     def first_eight(s):
+        calls.append(s)
         return {"first": float(sum(s[:8])), "fewer": -float(sum(s))}
 
     found = optimize.nsga2(first_eight, [1.0] * 16, population=30, generations=30)
     assert set(zip(found.best["first"], found.best["fewer"])) == {(float(k), -float(k)) for k in range(9)}
+    assert len(calls) <= 900
 
 
 def test_nsga2_names_its_objectives_by_the_keys_of_the_fitness():
@@ -398,10 +569,31 @@ def test_nsga2_front_size_counts_the_first_front():
     assert found.history["front_size"].iloc[0] == len(front) < len(found.evaluated)
 
 
+def test_nsga2_front_size_counts_the_first_front_at_every_generation():
+    # Without crossover and mutation every population is the first one: at each generation the front's size is that of
+    # the first population's front, found here by brute force over the selections evaluated (all of generation 0).
+    found = optimize.nsga2(value_and_cost, list(EIGHT_COST), population=20, generations=3, crossover=0.0, mutation=0.0)
+    points = list(zip(found.evaluated["value"], found.evaluated["minus_cost"]))
+    front = [p for p in points if not any(all(a >= b for a, b in zip(q, p)) and q != p for q in points)]
+    assert found.history["front_size"].tolist() == [len(front)] * 3
+
+
 def test_nsga2_counts_the_population_within_the_budget():
-    # A budget of 0: only the selection that builds nothing is within it, and it is met and kept (the front).
-    found = quiet(optimize.nsga2, value_and_cost, list(EIGHT_COST), budget=0.0, population=20, generations=10)
-    assert found.history["within_budget"].iloc[-1] == 1
+    # One generation: the population is the first one, every selection evaluated. A budget of half the total cost
+    # leaves some within it and some above; the count within it is computed here from the selections' costs, in whole
+    # tenths (the costs' unit), so that a cost equal to the budget is counted within it exactly.
+    budget = float(math.floor(0.5 * EIGHT_COST.sum()))
+    found = optimize.nsga2(value_and_cost, list(EIGHT_COST), budget=budget, population=20, generations=1)
+    tenths = bits_of(found.evaluated) @ np.round(EIGHT_COST * 10).astype(int)
+    assert found.history["within_budget"].iloc[0] == int((tenths <= round(budget * 10)).sum())
+
+
+def test_nsga2_a_front_above_the_budget_is_warned():
+    # A budget of 0: only the selection that builds nothing is within it. A first population of 4 of the 256
+    # selections that does not hold it (checked) is all above the budget, its front too.
+    with pytest.warns(omn.TableWarning, match="best_above_budget"):
+        found = optimize.nsga2(value_and_cost, list(EIGHT_COST), budget=0.0, population=4, generations=1)
+    assert "00000000" not in set(found.evaluated["selection"])
 
 
 def test_nsga2_the_same_seed_gives_the_same_search():

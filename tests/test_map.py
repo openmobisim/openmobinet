@@ -38,8 +38,8 @@ def network():
     return omn.Network.from_tables(NODES, pd.DataFrame(links), zones)
 
 
-def demand(net):
-    rows = [("S", "T", "everyone", "car", 300.0), ("T", "S", "everyone", "car", 200.0)]
+def demand(net, trips=(300.0, 200.0)):
+    rows = [("S", "T", "everyone", "car", trips[0]), ("T", "S", "everyone", "car", trips[1])]
     return omn.Demand.from_table(pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"]), net)
 
 
@@ -378,11 +378,12 @@ def test_a_result_opened_from_a_folder_says_its_car_routes_are_not_kept(tmp_path
 
 
 # The map of an assignment (`omn.assign`, `omn.assign_transit`), which has no `modes` table: its pairs and their
-# trips come from the demand rows it assigned. The car DUE of the ring above: 300 trips from S to T, 200 from T to S.
-def car_assignment(net):
+# trips come from the demand rows it assigned. The car DUE of the ring above: 300 trips from S to T, 200 from T to S
+# (or `trips`).
+def car_assignment(net, trips=(300.0, 200.0)):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.assign(net, demand(net), routes="shortest")
+        return omn.assign(net, demand(net, trips), routes="shortest")
 
 
 def held_pairs(arrays):
@@ -392,8 +393,45 @@ def held_pairs(arrays):
 
 
 def test_the_map_of_an_assignment_holds_its_pairs_the_busiest_first_with_their_trips(tmp_path):
-    _, arrays = read(car_assignment(network()).map(tmp_path / "due.html"))
-    assert held_pairs(arrays) == [("S", "T", 300.0), ("T", "S", 200.0)]
+    # 200 trips from S to T and 300 from T to S: the busiest pair, T to S, first, though S comes before T.
+    _, arrays = read(car_assignment(network(), trips=(200.0, 300.0)).map(tmp_path / "due.html"))
+    assert held_pairs(arrays) == [("T", "S", 300.0), ("S", "T", 200.0)]
+
+
+def test_the_page_of_a_car_assignment_names_it_a_due(tmp_path):
+    # `omn.assign` of cars on shortest routes, with congestion by default for cars: the deterministic user equilibrium.
+    meta, _ = read(car_assignment(network()).map(tmp_path / "due.html"))
+    assert meta["assignments"]["car"][0] == "DUE"
+
+
+def test_the_map_of_an_assignment_holds_only_the_rows_it_routed(tmp_path):
+    # Zone U sits on node n5, which a car link leaves (n5 to n2) but none enters: the 50 trips from S to U have no
+    # route and are not assigned, so the page holds the pairs S to T and T to S only.
+    net = network()
+    nodes = pd.concat([net.nodes, pd.DataFrame({"node_id": ["n5"], "x_m": [2000.0], "y_m": [0.0], "through": [True]})], ignore_index=True)
+    links = pd.concat([net.links, pd.DataFrame([{"link_id": "n5-n2", "upstream": "n5", "downstream": "n2", "modes": "car", "car_speed_km_h": 30.0, "capacity_veh_h": 600.0, "road_class": "secondary"}])], ignore_index=True)
+    zones = pd.concat([net.zones, pd.DataFrame({"zone_id": ["U"], "node_id": ["n5"]})], ignore_index=True)
+    with_u = omn.Network.from_tables(nodes, links, zones)
+    rows = [("S", "T", "everyone", "car", 300.0), ("T", "S", "everyone", "car", 200.0), ("S", "U", "everyone", "car", 50.0)]
+    trips = omn.Demand.from_table(pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"]), with_u)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(with_u, trips, routes="shortest")
+    _, arrays = read(result.map(tmp_path / "due.html"))
+    assert sorted((o, d) for o, d, _ in held_pairs(arrays)) == [("S", "T"), ("T", "S")]
+
+
+def test_on_the_map_of_an_assignment_a_journey_holds_its_logsum(tmp_path):
+    # All or nothing at free flow, the connector from S's centroid to n3 slowed to 15 km/h: from S to T the one route
+    # is by n1, 707.1 m (from (500, 500) to (0, 0)) and 1 000 m at 30 km/h (500 m/min), 3.414 min. Time-only, so its
+    # cost is its time, and the logsum of a set of one route is its cost: -ln(exp(-c)) = c.
+    net = network().update(["centroid_S-n3"], car_speed_km_h=15.0)
+    result = omn.assign(net, demand(net), mode="car", routes="shortest", congestion=False)
+    _, arrays = read(result.map(tmp_path / "aon.html"))
+    zones = texts(arrays["zid"])
+    pair = next(p for p in range(len(arrays["qo"])) if (zones[arrays["qo"][p]], zones[arrays["qd"][p]]) == ("S", "T"))
+    logsums = [float(arrays["oc"][o]) for o in range(arrays["qs"][pair], arrays["qs"][pair + 1])]
+    assert logsums == pytest.approx([(math.hypot(500.0, 500.0) + 1000.0) / 500.0], rel=1e-9)
 
 
 def test_on_the_map_of_an_assignment_a_link_shows_the_pairs_whose_routes_use_it(tmp_path):
@@ -463,6 +501,25 @@ def test_the_map_of_a_transit_assignment_by_optimal_strategies_says_why_it_draws
         result = omn.assign_transit(net, transit, trips)
     meta, _ = read(result.map(tmp_path / "strategies.html"))
     assert "not one route" in meta["route_notes"]["transit"]
+
+
+def test_the_page_of_a_transit_assignment_names_it_optimal_strategies(tmp_path):
+    # `omn.assign_transit` assigns by optimal strategies by default.
+    net, transit, trips = line_case()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign_transit(net, transit, trips)
+    meta, _ = read(result.map(tmp_path / "strategies.html"))
+    assert meta["assignments"]["transit"][0] == "strategies"
+
+
+def test_a_transit_result_opened_from_a_folder_says_its_routes_are_not_kept(tmp_path):
+    # A run by optimal strategies saved and opened again is no assignment by optimal strategies in memory: its
+    # transit routes are not kept (not "not one route", the note of an assignment's strategies).
+    net, transit, result = transit_run()
+    result.save(tmp_path / "saved")
+    meta, _ = read(omn.Result.open(tmp_path / "saved").map(tmp_path / "run.html", net, transit))
+    assert "not kept" in meta["route_notes"]["transit"]
 
 
 def test_a_transit_route_of_a_saved_routes_table_is_drawn_along_its_lines_stops(tmp_path):
