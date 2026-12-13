@@ -140,7 +140,12 @@ def test_positions_in_degrees_are_drawn_with_the_aspect_of_their_latitude():
 # --- The scale bar of a map ------------------------------------------------------------------------------------------
 def square(side_m=10_000.0):
     """Four nodes on a square of `side_m` metres, joined in a ring."""
-    nodes = pd.DataFrame({"node_id": ["a", "b", "c", "d"], "x_m": [0.0, side_m, side_m, 0.0], "y_m": [0.0, 0.0, side_m, side_m]})
+    return rectangle(side_m, side_m)
+
+
+def rectangle(width_m, height_m):
+    """Four nodes on a rectangle of `width_m` by `height_m` metres, joined in a ring."""
+    nodes = pd.DataFrame({"node_id": ["a", "b", "c", "d"], "x_m": [0.0, width_m, width_m, 0.0], "y_m": [0.0, 0.0, height_m, height_m]})
     ring = [("a", "b"), ("b", "c"), ("c", "d"), ("d", "a")]
     links = pd.DataFrame({"link_id": [f"{u}{v}" for u, v in ring], "upstream": [u for u, _ in ring],
                           "downstream": [v for _, v in ring], "modes": "car", "car_speed_km_h": 50.0})  # fmt: skip
@@ -180,6 +185,23 @@ def test_a_scale_bar_is_a_round_length_of_at_most_a_fifth_of_the_map():
     longer = max(np.ptp(ax.get_xlim()), np.ptp(ax.get_ylim()))
     leading = label / 10 ** np.floor(np.log10(label))
     assert leading in (1.0, 2.0, 5.0) and longer / 12.5 < label <= longer / 5
+
+
+def test_a_scale_bar_takes_a_fifth_of_the_maps_longer_side_not_a_quarter():
+    # A square of 20 km: with its margins the map's longer side lies between 20 and 25 km (checked), so a fifth of it
+    # lies between 4 and 5 km and the longest round length within it is 2 km; a quarter, from 5 to 6.25 km, would
+    # give 5 km. Nine tenths of the width, above 18 km, do not limit it.
+    ax = omn.plot.network(square(20_000.0))
+    assert 20_000.0 < max(np.ptp(ax.get_xlim()), np.ptp(ax.get_ylim())) < 25_000.0
+    assert scale_bar(ax)[1] == 2_000.0
+
+
+def test_a_scale_bar_is_at_most_nine_tenths_of_a_narrow_maps_width():
+    # A map 800 m wide and 20 km tall: nine tenths of its width with the margins lie between 500 m and 1 km (checked),
+    # so the bar is 500 m; a fifth of its longer side, above 4 km, would give 2 km.
+    ax = omn.plot.network(rectangle(800.0, 20_000.0))
+    assert 500.0 <= 0.9 * np.ptp(ax.get_xlim()) < 1_000.0 and max(np.ptp(ax.get_xlim()), np.ptp(ax.get_ylim())) / 5 > 2_000.0
+    assert scale_bar(ax)[1] == 500.0
 
 
 def test_a_map_drawn_in_layers_keeps_one_scale_bar():
@@ -250,10 +272,12 @@ def test_with_center_a_zone_at_the_center_takes_the_middle_colour_of_the_change_
 
 
 def test_with_center_the_scale_reaches_as_far_below_the_center_as_above():
-    """Zone S at -4, zone T at 2, centred on 0: the scale runs from -4 to 4, so S takes the ramp's first colour."""
+    """Zone S at 2, zone T at -4, centred on 0: the scale runs from -4 to 4, so S, at (2 + 4) / 8 = 3/4 of it, takes
+    the fourth of the change ramp's five colours, at 0, 1/4, 1/2, 3/4 and 1 (without the centre S would be the top of
+    a scale from -4 to 2, the ramp's last colour, #033f55)."""
     network, _ = case()
-    ax = omn.plot.zones(network, pd.Series({"S": -4.0, "T": 2.0}), cmap="openmobinet_change", center=0.0)
-    assert tuple(ax.collections[0].get_facecolor()[0]) == rgba("#6b1418")  # the change ramp's darkest red
+    ax = omn.plot.zones(network, pd.Series({"S": 2.0, "T": -4.0}), cmap="openmobinet_change", center=0.0)
+    assert tuple(ax.collections[0].get_facecolor()[0]) == rgba("#099acf")  # the change ramp: red, pale, blue
 
 
 def test_desire_lines_add_the_two_directions_of_a_pair():
@@ -393,4 +417,50 @@ def test_the_theme_gives_matplotlibs_figures_the_papers_surface_and_colours():
         figure, ax = plt.subplots()
         line = ax.plot([0, 1], [0, 1])[0]
         assert (matplotlib.colors.to_hex(figure.get_facecolor()), matplotlib.colors.to_hex(line.get_color())) == ("#fbfcfd", "#2a78d6")
+        plt.close(figure)
+
+
+# The theme's other settings (openmobisim's paper theme: ink #0a1626, softer ink #3d4c5f, muted #55657a, base #c5cfda).
+INK2 = "#3d4c5f"
+
+
+def themed_axes():
+    """A figure drawn by matplotlib after `theme()`, with a title, a label and a line; to be closed by the caller."""
+    omn.plot.theme()
+    figure, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1])
+    ax.set_title("a title")
+    ax.set_xlabel("a label")
+    figure.canvas.draw()
+    return figure, ax
+
+
+def test_the_theme_writes_titles_and_text_in_the_papers_ink():
+    with matplotlib.rc_context():
+        figure, ax = themed_axes()
+        colors = [ax.title.get_color(), figure.text(0.5, 0.5, "a note").get_color()]
+        assert [matplotlib.colors.to_hex(c) for c in colors] == [INK, INK]
+        plt.close(figure)
+
+
+def test_the_theme_writes_axis_labels_in_the_softer_ink():
+    with matplotlib.rc_context():
+        figure, ax = themed_axes()
+        assert matplotlib.colors.to_hex(ax.xaxis.label.get_color()) == INK2
+        plt.close(figure)
+
+
+def test_the_theme_draws_the_axis_lines_in_the_networks_grey_and_the_ticks_muted():
+    with matplotlib.rc_context():
+        figure, ax = themed_axes()
+        tick = ax.xaxis.get_major_ticks()[0]
+        colors = [ax.spines["left"].get_edgecolor(), tick.tick1line.get_color(), tick.label1.get_color()]
+        assert [matplotlib.colors.to_hex(c) for c in colors] == [BASE, MUTED, MUTED]
+        plt.close(figure)
+
+
+def test_the_theme_hides_the_top_and_right_axis_lines():
+    with matplotlib.rc_context():
+        figure, ax = themed_axes()
+        assert {side: spine.get_visible() for side, spine in ax.spines.items()} == {"left": True, "right": False, "bottom": True, "top": False}
         plt.close(figure)

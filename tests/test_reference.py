@@ -44,3 +44,12 @@ def test_the_functions_page_names_every_public_member_of_every_class():
         classes += [(f"{module.__name__.split('.')[-1]}.{n}", v) for n, v in vars(module).items() if inspect.isclass(v) and not n.startswith("_") and v.__module__ == module.__name__]  # fmt: skip
     missing = [f"{name}.{member}" for name, cls in classes if not issubclass(cls, Warning) for member in vars(cls) if not member.startswith("_") and f"`omn.{name}.{member}`" not in text]  # fmt: skip
     assert missing == []
+
+
+def test_every_public_function_and_class_of_the_package_is_in_all():
+    # Every name reachable as `omn.<name>` that does not start with an underscore and is a function or a class
+    # defined in the package (a module aside, and nothing imported from outside it) is public, so `omn.__all__`,
+    # from which the page is written, must list it.
+    public = [name for name, value in vars(omn).items() if not name.startswith("_") and not inspect.ismodule(value)
+              and (inspect.isfunction(value) or inspect.isclass(value)) and value.__module__.split(".")[0] == "openmobinet"]  # fmt: skip
+    assert [name for name in public if name not in omn.__all__] == []

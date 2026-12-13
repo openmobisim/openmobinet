@@ -65,6 +65,14 @@ def test_a_car_band_is_as_wide_as_its_capacity_by_default():
     assert areas["n1-n2"] == pytest.approx(2.5 * areas["n3-n4"], rel=1e-9)
 
 
+def test_a_car_band_is_at_least_three_tenths_of_the_widest_by_default():
+    """Capacities 500 and 100 veh/h on two links of 1 000 m: the narrower band is drawn as 0.3 x 500 = 150 veh/h, so
+    the first band is 500 / 150 = 10/3 times the second's area (not 5)."""
+    net = network().update(["n3-n4"], capacity_veh_h=[100.0])
+    areas = band_areas(omn.plot.flows(links_result(), net), net)
+    assert areas["n1-n2"] == pytest.approx(10 / 3 * areas["n3-n4"], rel=1e-9)
+
+
 def test_the_two_directions_of_a_street_stand_apart():
     """n1 (0, 0) to n2 (1 000, 0) and back: each direction's band lies wholly on its own side of the street's centre
     line, y = 0, with a gap: east-bound below it, west-bound above it."""
