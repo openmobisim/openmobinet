@@ -15,6 +15,11 @@ pip install openmobinet
 - [Getting started](getting-started): installing the package, and a first run of the built-in case DOTNET with its
   summary, its map and a figure.
 
+## Guides
+
+- [Guides](guides): a path through the manual, the common tasks with the function that does each and the page that
+  explains it, how to check a run, the usual mistakes and how to notice them, and how to find what you need.
+
 ## Data
 
 - [The tables](tables): every column of the nodes, links, zones, demand, classes and transit tables, with its unit.
@@ -79,6 +84,13 @@ page gives the works its formulas come from.
 :caption: Getting started
 
 getting-started
+```
+
+```{toctree}
+:hidden:
+:caption: Guides
+
+guides
 ```
 
 ```{toctree}

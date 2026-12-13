@@ -444,7 +444,8 @@ link-based SUE says, under `route_sets`, how its sets grew). Returns a `Result` 
 demand and class, also each zone to itself with trips with `skim_pairs = "demand_and_inside"`, or every pair with
 `skim_pairs = "all"`, made when first read: the cost, time and length of its
 cheapest route at the final times, and its `logsum` over the routes the assignment used, or for a pair without
-demand over the routes of the search of `route_set = "fixed"` at the final costs), `routes` (under logit routes: every route with
+demand over the routes of the search of `route_set = "fixed"` at the final costs, after a route-based SUE at
+free-flow cost), `routes` (under logit routes: every route with
 its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
 of the route flows; the step; the objective), and the record.
 
@@ -982,7 +983,8 @@ travellers of each market (origin, destination, class, mode), by the rule of hal
 
 One row per market with trips in either run: `origin`, `destination`, `class_id`, `mode`, `trips_base_per_h`,
 `trips_scenario_per_h`, `cost_base`, `cost_scenario` (the market's price, in the class's cost units),
-`benefit` (cost units per hour) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
+`benefit` (cost units per hour; for a mode on logit routes summed over the market's routes, each priced in
+both runs) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
 zones' kinds are read from `network` (by default the base's network): only pairs of two different inside zones
 count. A market without a price in one of the runs (no route) is left out, counted and warned.
 

@@ -41,13 +41,46 @@ the same pair: they count once as leaving one market and once as joining the oth
 alternative-specific constant (which is no cost, and would cancel in $c^0 - c^1$ anyway):
 
 - a mode on logit routes (the SUE, or bikes by default): $c = \sum_r P_r \, c_r$, the costs of the pair's routes
-  weighted by their probabilities, from the result's `routes`;
+  weighted by their probabilities, from the result's `routes`; its benefit is reckoned per route (below);
 - a mode on shortest routes (all-or-nothing, the DUE): the cost of the cheapest route at the final times, which every
   route a DUE uses costs;
 - transit by optimal strategies: the strategy's expected cost (`strategy_cost` of the skims).
 
 A run at the system optimum (`objective="system"`) is refused: the routes it gives one pair cost differently and are
 not kept, so its trips have no price.
+
+**Logit routes: the rule of half per route.** Under logit routes a market's travellers spread over routes of
+different costs, and their mean cost can rise although no route became dearer. A route that becomes cheaper draws
+travellers to it from the others; with $P_r \propto \exp(-\mu c_r)$,
+
+$$\frac{\partial \bar c}{\partial c_r} = P_r \left(1 - \mu \, (c_r - \bar c)\right),$$
+
+where $\bar c = \sum_s P_s \, c_s$ is the mean cost, $P_r$ and $c_r$ are route $r$'s probability and cost, and
+$\mu = 1 / $ `nest_scale` (the plain logit; the path-size term changes the probabilities, not the point). When the
+route costs more than the mean by more than `nest_scale`, the derivative is negative: making it cheaper raises the
+mean cost. The travellers who move to it choose it for reasons the model does not see (the random part of their
+utility), so the mean of the costs it does see does not measure what they gain. Each route is therefore an
+alternative with its own price, as each mode is a market of its own:
+
+$$\Delta CS_{ijkm} = \sum_r \tfrac{1}{2} \left(T^0 P^0_r + T^1 P^1_r\right)\left(c^0_r - c^1_r\right) / \beta_k ,$$
+
+over the routes of either run (a road route known by its links, a transit route by its legs), with $P_r = 0$ in a
+run whose set lacks route $r$. A route is priced in each run by its cost there: from that run's `routes` where its
+set holds it, otherwise summed over its links at that run's final times with the class's coefficients (car, bike and
+walk, on the network the run kept). A route a run cannot price (through a link added or closed, a transit route
+outside its set) takes the market's mean cost in that run, bounded by its own cost in the other run: a route of the
+scenario only is priced in the base at no less than its scenario cost, so it brings no loss by appearing, and a
+route of the base only is priced in the scenario at no less than its base cost, so it brings no gain by
+disappearing. A new route cheaper than the base's mean cost thus gains half its saving on that mean, the rule of
+half for a new alternative. No market then loses unless a link became dearer, a route was closed, or a route left
+the set of a run that cannot price it by its links. A result opened
+from a folder keeps no network: give it its own (`result.network = network`), or its routes are priced by the bound
+alone (warning `routes_without_network`). The columns `cost_base` and `cost_scenario` keep the mean costs.
+
+On DOTNET, with the ten bike links `bike:21-15`, `bike:15-21`, `bike:15-9`, `bike:9-15`, `bike:9-3`, `bike:3-9`,
+`bike:3-4`, `bike:4-3`, `bike:4-5` and `bike:5-4` (from z039 towards z020) at 20 km/h instead of 15, and the runs made
+as below (cars by DUE to a gap of 0.000001), the rule of half on the mean costs made 660 of 3 240 bike markets lose,
+27.7 euros per hour in all; per route none loses, and the bikes gain 1 451.0 euros per hour instead of 1 597.0.
 
 It is not the logsum: a logsum over $n$ routes of equal cost is that cost less up to `nest_scale` $\ln n$, a bonus for
 having several routes that no traveller pays (see [The choice of mode](mode-choice)).
@@ -179,6 +212,7 @@ Each is counted under its name and shown once per call, and the work goes on (se
 | `links_not_in_network` | A link of the result is not in the network given for the kilometres or the emissions; it counts as 0 km. |
 | `missing_factors` | The emission factor of a used link is not a number; the link counts as emitting nothing. |
 | `no_money_coefficient` | A class has no `money_eur`; its benefit in euros is missing. |
+| `routes_without_network` | A run opened from a folder keeps no network, so a route it lacks is priced by the bound on its market's mean cost, not by its links; give the result its network (`result.network = network`). |
 | `classes_differ` | The two runs have different classes; their costs are not comparable. |
 | `zero_costs` | A project has neither investment nor upkeep; it has no benefit-cost ratio. |
 | `criteria_without_spread` | A criterion of `weighted_score` is equal for every alternative; it scales to 0.5. |

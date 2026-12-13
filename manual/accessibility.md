@@ -97,8 +97,8 @@ By default $c_{ij}$ is the pair's logsum over its routes (see [Skims](skims)), i
 $\beta$ is per cost unit. Larger is better. Divide by the class's time coefficient (for example `car_drive_min`)
 to read it in minutes, or by `money_eur` to read it in euros: the consumer surplus of
 [Ben-Akiva and Lerman (1985)](#ben-akiva-lerman-1985). Take the route logsums of both situations from the
-route-based SUE (`route_set = "fixed"`), whose route sets stay the same for every pair with demand (a pair without
-demand takes routes searched at each run's own costs; see [Skims](skims)). Only differences
+route-based SUE (`route_set = "fixed"`), whose route sets stay the same for every pair, with demand or without (a
+pair without demand takes the routes searched at free-flow cost; see [Skims](skims)). Only differences
 between two situations mean something:
 the level moves with the unit of $D$ (counting opportunities in thousands moves every zone's value by
 $\frac{1}{\beta}\ln 1000$). So compare a zone's logsum before and after a project, not two zones' levels, and do

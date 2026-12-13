@@ -207,6 +207,21 @@ def test_a_run_records_the_route_set_settings_of_cars_and_bikes():
         assert {name: settings[mode][name] for name in ("max_routes", "nest_scale")} == {"max_routes": 2, "nest_scale": 0.5}
 
 
+def test_a_route_based_sue_records_its_route_set_as_fixed():
+    # The record names `route_set` always under logit routes, so a reader can tell the route-based SUE (sets made once,
+    # "fixed") from the link-based one ("grown") by the record alone.
+    case = side_step()
+    settings = quietly(omn.run, case.network, case.demand, routes={"car": "logit"}, route_set="fixed").record["settings"]
+    assert settings["car"]["route_set"] == "fixed"
+
+
+def test_bikes_on_logit_routes_record_their_route_set_as_fixed():
+    # Without congestion a set never grows (SPEC): the bike's set is made once, and its record says so.
+    case = side_step()
+    settings = quietly(omn.run, case.network, case.demand, routes={"car": "shortest"}).record["settings"]
+    assert settings["bike"]["route_set"] == "fixed"
+
+
 def test_walking_is_costed_by_its_shortest_path_alone():
     # Walkers take their shortest path: with three walk routes of 2 500, 2 550 and 2 750 m
     # at 5 km/h and the default 6 routes, walking's cost is the shortest's 30 minutes (coefficient 1), not a logsum.
