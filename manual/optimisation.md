@@ -5,7 +5,9 @@
 This page describes an add-on: analysis built on the model's results, apart from the model itself, made for
 teaching a university course on the design and optimisation of transport networks. Its two searches are the plain
 algorithms of that course, written to be read: a genetic algorithm ([Holland 1975](#holland-1975)) and NSGA-II
-([Deb et al. 2002](#deb-2002)). Packages made for optimisation, such as [pymoo](https://pymoo.org), offer more
+([Deb et al. 2002](#deb-2002)). Both are metaheuristics: they look for good selections and usually find good ones,
+but they do not prove that a selection is the best. No exact method of optimisation, such as integer programming or
+branch and bound, is used. Packages made for optimisation, such as [pymoo](https://pymoo.org), offer more
 operators, more algorithms and faster bookkeeping.
 ```
 
@@ -69,8 +71,8 @@ tournament=2, seed=0)` keeps a population of selections and makes each generatio
 
 The search stops after `generations` populations, the first included, so it evaluates at most `population` times
 `generations` selections. The same arguments give the same search (`seed`). This survival of the fittest of parents
-and children together is that of NSGA-II and of pymoo's genetic algorithm; it differs from the textbook's
-generational scheme, in which the children replace their parents but for a few of the best (the elites).
+and children together is that of NSGA-II; it differs from the textbook's generational scheme, in which the children
+replace their parents but for a few of the best (the elites).
 
 **A budget** $B$ is kept by a penalty on the money spent above it. With $u_i$ equal to 1 when project $i$ is built
 and 0 when not, $c_i$ its cost and $\lambda$ the `penalty`:
@@ -158,51 +160,6 @@ and a lecture-sized search of 100 over 50 more than two hours. Three things help
   table, at any size, with the true optimum known.
 - **The noise floor.** Two selections whose values differ by less than the noise of the runs cannot be told apart
   (see [Appraisal](appraisal)): a search ranks them by noise.
-
-## Against pymoo
-
-Our two searches against pymoo 0.6.2's genetic algorithm and NSGA-II, with the same operators and rates (a random
-first population, two-point crossover with probability 0.8, bit-flip mutation at $1/n$, duplicates removed), on a
-problem of 20 projects whose optimum and front were found by trying all 1 048 576 selections: values and costs drawn
-at random, 15 pairs of projects worth more or less together than apart. The genetic algorithms keep a budget of 40 %
-of the total cost, ours by a penalty larger than any gain, pymoo's by putting selections within the budget first;
-NSGA-II has no budget here. Ten seeds each.
-
-| Search | Population × generations | Optimum found (seeds of 10) | Mean shortfall from the optimum (%) | Evaluations, mean | Seconds per search, mean |
-|---|---|---|---|---|---|
-| `optimize.genetic` | 20 × 25 | 2 | 4.90 | 374 | 0.02 |
-| pymoo `GA` | 20 × 25 | 0 | 4.66 | 500 | 0.03 |
-| `optimize.genetic` | 40 × 50 | 6 | 0.61 | 1 300 | 0.07 |
-| pymoo `GA` | 40 × 50 | 9 | 0.14 | 2 000 | 0.09 |
-| `optimize.genetic` | 100 × 50 | 10 | 0.00 | 3 092 | 0.17 |
-| pymoo `GA` | 100 × 50 | 10 | 0.00 | 5 000 | 0.20 |
-
-| Search | Population × generations | Points of the true front found (of 78), mean | Hypervolume, share of the true front's, mean | Evaluations, mean | Seconds per search, mean |
-|---|---|---|---|---|---|
-| `optimize.nsga2` | 40 × 50 | 33.7 | 0.989 | 1 402 | 0.21 |
-| pymoo `NSGA2` | 40 × 50 | 34.4 | 0.989 | 2 000 | 0.08 |
-| `optimize.nsga2` | 100 × 100 | 77.9 | 1.000 | 4 916 | 1.87 |
-| pymoo `NSGA2` | 100 × 100 | 77.7 | 1.000 | 10 000 | 0.39 |
-
-NSGA-II finds fronts as good as pymoo's. The genetic algorithm is a little behind at the middle size (6 optima of 10
-against 9) but evaluates 35 % fewer selections, since a selection met again is not run again; when an evaluation is
-a run of the model, that is what counts. pymoo's bookkeeping is faster (its sorting into fronts is vectorised), which
-counts only when an evaluation is cheap.
-
-The same comparison on a problem of DOTNET: ten projects (four bike routes and six streets or roads), every one of
-the 1 024 selections run once beforehand, the net present value within a budget, and its trade-off with the CO2
-emitted (a front of three selections within the budget). Twenty seeds each. At the same population and generations
-pymoo's searches find the optimum and the front more often, as each of their generations brings only new
-selections; at the same number of runs of the model ours do as well:
-
-| Search | Population × generations | Optimum found (seeds of 20) | Evaluations, mean |
-|---|---|---|---|
-| `optimize.genetic` | 20 × 15 | 13 | 170 |
-| `optimize.genetic` | 20 × 30 | 18 | 250 |
-| pymoo `GA` | 20 × 15 | 18 | 300 |
-| `optimize.nsga2`, the whole front | 30 × 20 | 13 | 286 |
-| `optimize.nsga2`, the whole front | 30 × 45 | 20 | 411 |
-| pymoo `NSGA2`, the whole front | 30 × 20 | 20 | 600 |
 
 ## Warnings
 
