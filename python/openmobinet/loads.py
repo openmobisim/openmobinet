@@ -271,8 +271,9 @@ class RouteSource:
 
     A pair's route set (`sets`), per class: of a road mode, the routes its assignment used (`Assigned.picked`: its
     `max_routes` of lowest cost at the final times, in the order found); for a pair without them, when a search is
-    asked, the routes of the search of a fixed route set at the class's costs at those times
-    (`logit.searched_routes`: `max_routes` routes that differ by `link_penalty` and `path_size_penalty`). A walker's
+    asked, the routes of the search of a fixed route set at the class's costs at those times, or under the route-based
+    SUE at free-flow costs as its sets were made (`_search_costs`; `logit.searched_routes`: `max_routes` routes that
+    differ by `link_penalty` and `path_size_penalty`), costed at the final times. A walker's
     `max_routes` is 1 (`assign.settings_of`): its shortest path. Of transit, the pair's `max_routes` cheapest
     transit routes (`transit_routes.route_sets`). A zone to itself has none.
 
@@ -403,11 +404,26 @@ class RouteSource:
             if missing:
                 penalty = (self.run["link_penalty"], self.run["path_size_penalty"])
                 nodes = ([zone_node[o] for o, _ in missing], [zone_node[d] for _, d in missing])
-                searched = logit.searched_routes(self.network, self.graph, cost, *nodes, self.run["max_routes"], self.run["threads"], store=self._store, penalty=penalty)
+                at, kept = self._search_costs(class_id)
+                searched = logit.searched_routes(self.network, self.graph, at, *nodes, self.run["max_routes"], self.run["threads"], store=kept, penalty=penalty)
                 of_pair.update(zip(missing, searched))
             routes = logit.RouteSet(len(self.graph.link_rows), [of_pair.get(pair, []) for pair in ends], self._lengths)
             out[class_id] = (None, routes, routes.sum(np.where(np.isfinite(cost), cost, 0.0)))
         return out
+
+    def _search_costs(self, class_id):
+        """The link costs a pair without routes is searched at, and where its routes are kept: under the route-based
+        SUE (an assignment with congestion whose sets were made once, `route_set` "fixed") the class's free-flow costs,
+        at which the sets of the pairs with demand were made, kept with the network; else, and for a class whose cost
+        cannot be made at free flow (a column it names that the links lack), the source's own costs (`link_costs`)."""
+        run = self.run
+        if self.loads is not None and run.get("routes") == "logit" and run.get("congestion") and run.get("route_set") == "fixed":
+            try:
+                free_flow = costs.free_flow_min(self.network, self.mode)
+                return costs.class_cost(self.network, self.classes, class_id, self.mode, free_flow)[self.graph.link_rows], None
+            except ValueError:
+                pass
+        return self.link_costs(class_id), self._store
 
     def _transit_sets(self, pairs_by_class):
         """`sets` of transit: per class its graph of stops, its `RouteSet` and each route's cost."""
