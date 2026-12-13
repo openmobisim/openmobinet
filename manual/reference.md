@@ -1070,7 +1070,7 @@ once), `generations` populations evaluated (the random first one included), so a
 evaluations; `mutation` is the probability that one place flips (by default 1 / number of projects: one flip per
 child on average); with fewer than three projects there is no crossover (two cuts need three places). Seeded: the
 same arguments give the same search. Returns a `Search`; its `best` has the columns `value` (what `fitness`
-returned) and `penalised` (the value less the penalty).
+returned; minus infinity when that is not a finite number) and `penalised` (the value less the penalty).
 
 ### `omn.optimize.nsga2`
 
@@ -1084,4 +1084,5 @@ The selections of projects that no other selection beats on every objective (the
 objectives) or a tuple (`objective_1`, `objective_2`, ...), the same objectives for every selection. `costs`,
 `budget`, `population`, `generations`, `crossover`, `mutation` and `seed` as in `genetic`; a budget is kept by
 constrained domination. A selection is at most once in a population. Returns a `Search`; its `best` is the first
-front of the last population, with one column per objective.
+front of the last population, with one column per objective (every objective of a selection minus infinity when
+one is not a finite number).
