@@ -126,6 +126,17 @@ def test_under_the_route_based_sue_every_class_without_demand_keeps_the_route_ma
     assert skims.loc[("Q", "D", "others"), "logsum"] == pytest.approx(35.0, rel=1e-9)
 
 
+def test_under_the_link_based_sue_a_pair_without_demand_is_still_searched_at_the_last_costs():
+    # The sets of a link-based SUE grow at the iterations' costs, so a pair without demand is searched at the last
+    # costs, as after the DUE: O to D's 2 000 cars spread over a and b, a near 11 min; Q's cheapest route at the end
+    # is c, 11.5 min (by O and a about 12), its logsum with one route.
+    demand = demand_of(CONGESTED, [("O", "D", "everyone", "car", 2000.0)])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        result = omn.assign(CONGESTED, demand, mode="car", routes="logit", route_set="grown", gap=1e-9, max_routes=1, skim_pairs="all")
+    assert result.skims.set_index(["origin", "destination"]).loc[("Q", "D"), "logsum"] == pytest.approx(11.5, rel=1e-9)
+
+
 def test_the_skims_of_every_pair_hold_every_pair_of_zones():
     assert len(congested(skim_pairs="all").skims) == 3 * 3
 

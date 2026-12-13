@@ -414,12 +414,15 @@ class RouteSource:
     def _search_costs(self, class_id):
         """The link costs a pair without routes is searched at, and where its routes are kept: under the route-based
         SUE (an assignment with congestion whose sets were made once, `route_set` "fixed") the class's free-flow costs,
-        at which the sets of the pairs with demand were made (the user, 2026-12-13), kept with the network; else the
-        source's own costs (`link_costs`)."""
+        at which the sets of the pairs with demand were made, kept with the network; else, and for a class whose cost
+        cannot be made at free flow (a column it names that the links lack), the source's own costs (`link_costs`)."""
         run = self.run
         if self.loads is not None and run.get("routes") == "logit" and run.get("congestion") and run.get("route_set") == "fixed":
-            free_flow = costs.free_flow_min(self.network, self.mode)
-            return costs.class_cost(self.network, self.classes, class_id, self.mode, free_flow)[self.graph.link_rows], None
+            try:
+                free_flow = costs.free_flow_min(self.network, self.mode)
+                return costs.class_cost(self.network, self.classes, class_id, self.mode, free_flow)[self.graph.link_rows], None
+            except ValueError:
+                pass
         return self.link_costs(class_id), self._store
 
     def _transit_sets(self, pairs_by_class):

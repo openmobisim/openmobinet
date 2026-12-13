@@ -444,7 +444,8 @@ link-based SUE says, under `route_sets`, how its sets grew). Returns a `Result` 
 demand and class, also each zone to itself with trips with `skim_pairs = "demand_and_inside"`, or every pair with
 `skim_pairs = "all"`, made when first read: the cost, time and length of its
 cheapest route at the final times, and its `logsum` over the routes the assignment used, or for a pair without
-demand over the routes of the search of `route_set = "fixed"` at the final costs), `routes` (under logit routes: every route with
+demand over the routes of the search of `route_set = "fixed"` at the final costs, after a route-based SUE at
+free-flow cost), `routes` (under logit routes: every route with
 its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
 of the route flows; the step; the objective), and the record.
 
