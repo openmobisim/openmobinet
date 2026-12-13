@@ -12,7 +12,7 @@ the file's address is printed as a clickable link.
 
 Each function draws on the axes `ax` (new axes when none is given) and returns them. Positions in longitude and
 latitude are drawn with the aspect 1 / cos(mean latitude), so that a metre is as long east as north; positions in
-metres with equal axes.
+metres with equal axes. A map shows no coordinates on its axes, and a scale bar in a margin below its lower right corner instead.
 
 The colours are those of openmobisim, the sibling simulator, in its light theme. Numbers are drawn with its two
 ramps: `openmobinet_volume` (light to dark blue) for flows and other volumes, `openmobinet_delay` (teal, gold, red,
@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from openmobinet import tables
-from openmobinet.network import DEGREES
+from openmobinet.network import DEGREES, EARTH_RADIUS_M
 from openmobinet.skim import shown_minutes, transit_method
 
 # openmobisim's light theme ("paper"), as `#rrggbb`.
@@ -52,6 +52,10 @@ GREY = BASE
 CONNECTOR_COLOR = MUTED
 DESIRE_COLOR = RAMP_VOLUME[2]
 
+
+#: The id of the scale bar a map carries (one per map), and the height of the margin left below a map for it (pixels).
+_SCALE_BAR = "openmobinet scale bar"
+_BAR_PIXELS = 24.0
 
 
 def theme():
@@ -139,13 +143,54 @@ def _east_scale(network):
 
 
 def _finish(ax, network):
+    """A map: a metre as long east as north, no axes (a position's coordinates tell a reader nothing), and a scale
+    bar in a margin below the map's lower right corner."""
     ax.set_aspect(1.0 / _east_scale(network))
     ax.autoscale_view()
-    x, y = ("longitude (degrees)", "latitude (degrees)") if network._points == DEGREES else ("x (m)", "y (m)")
-    ax.set_xlabel(x)
-    ax.set_ylabel(y)
-    _style(ax)
+    if ax.get_autoscaley_on():  # a margin below the map for the scale bar, made again from the data with each layer
+        ax.apply_aspect()
+        box = ax.get_position(original=False).transformed(ax.figure.transFigure)  # the map as drawn, in pixels
+        share = min(0.3, _BAR_PIXELS / max(box.height, 1.0))
+        low, high = ax.get_ylim()
+        ax.set_ylim(low - share / (1 - share) * (high - low), high, auto=None)
+    ax.set_facecolor(SURFACE)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.set_xlabel("")
+    ax.set_ylabel("")
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    _scale_bar(ax, network)
+    if not hasattr(ax, "_openmobinet_map"):  # the bar drawn again whenever the map's limits change (a zoom)
+        ax._openmobinet_map = network
+        for change in ("xlim_changed", "ylim_changed"):
+            ax.callbacks.connect(change, lambda axes: _scale_bar(axes, axes._openmobinet_map))
     return ax
+
+
+def _scale_bar(ax, network):
+    """A bar of a round length (1, 2 or 5 times a power of ten metres), at most a fifth of the map's longer side and
+    at most nine tenths of its width, in its lower right corner; one per map, so a map drawn in layers (a network,
+    then routes on it) keeps one."""
+    from mpl_toolkits.axes_grid1.anchored_artists import AnchoredSizeBar
+
+    for artist in [a for a in ax.artists if a.get_gid() == _SCALE_BAR]:
+        artist.remove()
+    degrees = network._points == DEGREES
+    north = EARTH_RADIUS_M * np.pi / 180 if degrees else 1.0  # metres per unit of y
+    east = north * _east_scale(network)  # metres per unit of x
+    width_m = abs(np.diff(ax.get_xlim())[0]) * east
+    height_m = abs(np.diff(ax.get_ylim())[0]) * north
+    longest = min(max(width_m, height_m) / 5, 0.9 * width_m)
+    lengths = [n * 10**k for k in range(0, 8) for n in (1, 2, 5) if n * 10**k <= longest]
+    if not lengths:
+        return
+    metres = lengths[-1]
+    label = f"{metres / 1000:g} km" if metres >= 1000 else f"{metres:g} m"
+    bar = AnchoredSizeBar(ax.transData, metres / east, label, "lower right", pad=0.3, borderpad=0.2, sep=3,
+                          color=MUTED, frameon=False, size_vertical=0, fontproperties={"size": 8})  # fmt: skip
+    bar.set_gid(_SCALE_BAR)
+    ax.add_artist(bar)
 
 
 def _shape_points(text):
