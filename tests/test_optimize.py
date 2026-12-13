@@ -596,6 +596,14 @@ def test_nsga2_a_front_above_the_budget_is_warned():
     assert "00000000" not in set(found.evaluated["selection"])
 
 
+def test_nsga2_a_front_within_the_budget_is_not_warned():
+    # A budget of the total cost: every selection is within it, so no front can be above it.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        optimize.nsga2(value_and_cost, list(EIGHT_COST), budget=float(EIGHT_COST.sum()), population=10, generations=3)
+    assert [str(w.message) for w in caught if "best_above_budget" in str(w.message)] == []
+
+
 def test_nsga2_the_same_seed_gives_the_same_search():
     first = optimize.nsga2(value_and_cost, list(EIGHT_COST), population=10, generations=5, seed=2)
     again = optimize.nsga2(value_and_cost, list(EIGHT_COST), population=10, generations=5, seed=2)

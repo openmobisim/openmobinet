@@ -280,6 +280,15 @@ def test_with_center_the_scale_reaches_as_far_below_the_center_as_above():
     assert tuple(ax.collections[0].get_facecolor()[0]) == rgba("#099acf")  # the change ramp: red, pale, blue
 
 
+def test_with_center_the_scale_reaches_as_far_above_the_center_as_below():
+    """Zone S at -2, zone T at 4, centred on 0: the scale runs from -4 to 4, so S, at (-2 + 4) / 8 = 1/4 of it, takes
+    the second of the change ramp's five colours (without the centre S would be the bottom of a scale from -2 to 4,
+    the ramp's first colour)."""
+    network, _ = case()
+    ax = omn.plot.zones(network, pd.Series({"S": -2.0, "T": 4.0}), cmap="openmobinet_change", center=0.0)
+    assert tuple(ax.collections[0].get_facecolor()[0]) == rgba("#ef4b53")  # the change ramp: red, pale, blue
+
+
 def test_desire_lines_add_the_two_directions_of_a_pair():
     """S to T 60 and T to S 40 trips per hour are one line of 100; S to U 80 is a line of 80: widths 8 and 6.4 points
     (were the larger direction taken, 60 against 80: 6 and 8)."""

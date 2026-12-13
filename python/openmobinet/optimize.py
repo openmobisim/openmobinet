@@ -66,7 +66,7 @@ def genetic(fitness, costs, budget=None, penalty=None, population=50, generation
     evaluations; `mutation` is the probability that one place flips (by default 1 / number of projects: one flip per
     child on average); with fewer than three projects there is no crossover (two cuts need three places). Seeded: the
     same arguments give the same search. Returns a `Search`; its `best` has the columns `value` (what `fitness`
-    returned) and `penalised` (the value less the penalty)."""
+    returned; minus infinity when that is not a finite number) and `penalised` (the value less the penalty)."""
     start = time.perf_counter()
     names, cost = _projects(costs)
     mutation = _check(len(names), population, generations, crossover, mutation, budget, "genetic")
@@ -104,7 +104,8 @@ def nsga2(fitness, costs, budget=None, population=50, generations=50, crossover=
     objectives) or a tuple (`objective_1`, `objective_2`, ...), the same objectives for every selection. `costs`,
     `budget`, `population`, `generations`, `crossover`, `mutation` and `seed` as in `genetic`; a budget is kept by
     constrained domination. A selection is at most once in a population. Returns a `Search`; its `best` is the first
-    front of the last population, with one column per objective."""
+    front of the last population, with one column per objective (every objective of a selection minus infinity when
+    one is not a finite number)."""
     start = time.perf_counter()
     names, cost = _projects(costs)
     mutation = _check(len(names), population, generations, crossover, mutation, budget, "nsga2")

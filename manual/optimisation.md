@@ -133,7 +133,8 @@ A `Search` with five parts:
 
 The rows of `best` and `evaluated` have `selection` (the selection as a string of 0 and 1, such as `"1001"`),
 `projects` (the names of the projects built, from the keys of `costs`), the objective (`value`, what `fitness`
-returned, and `penalised`, the value less the penalty, for `genetic`; one column per objective for `nsga2`), `cost`,
+returned, and `penalised`, the value less the penalty, for `genetic`; one column per objective for `nsga2`; minus
+infinity, in every objective, when the fitness or one of its objectives is not a finite number), `cost`,
 `within_budget` and `generation` (the generation that first met it).
 
 ## An example: DOTNET
