@@ -103,7 +103,7 @@ def test_at_the_due_a_pair_with_one_route_takes_a_shortest_route_at_the_times_of
 
 
 def test_at_the_link_based_sue_a_pair_with_one_route_takes_a_shortest_route_at_the_final_times(case):
-    result = assign(case, routes="logit", route_set="grown")
+    result = assign(case, routes="logit", route_set="grown", seed_routes=0, cap_routes=0)  # sets started from one route
     assert result.record["found"]["stopped_by"] == "gap"
     pairs = one_route_pairs(result.routes[result.routes["mode"] == "car"])
     assert pairs  # at least one pair with one route: on none the comparison below would hold of anything

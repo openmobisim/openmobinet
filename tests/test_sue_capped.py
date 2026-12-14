@@ -356,7 +356,7 @@ def test_under_the_rule_cheaper_a_route_of_the_cost_of_the_sets_costliest_joins(
 def test_the_rule_cheaper_is_not_for_the_routes_a_set_starts_from():
     # Links of 10, 11 and 13 min, no congestion, two routes searched for: the set starts from the two cheapest, the
     # second among them although it costs more than the first.
-    result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=2, join_rule="cheaper")
+    result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=2, join_rule="cheaper", seed_routes=0, cap_routes=0)
     assert sorted(result.routes["links"]) == ["one", "two"]
 
 
@@ -375,7 +375,7 @@ def test_the_record_of_a_capped_sue_holds_the_settings_of_its_sets():
 
 def test_the_record_of_a_sue_without_a_cap_does_not_name_what_happens_at_the_cap():
     # `at_cap` is read only when a set can be full.
-    assert "at_cap" not in run(parallel(THREE_LINKS, 3000.0)).record["settings"]
+    assert "at_cap" not in run(parallel(THREE_LINKS, 3000.0), seed_routes=0, cap_routes=0).record["settings"]
 
 
 @pytest.mark.parametrize("setting", [{"cap_routes": -1}, {"cap_routes": 2.5}, {"at_cap": "drop"}, {"join_rule": "better"}])

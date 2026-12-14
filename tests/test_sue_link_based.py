@@ -101,7 +101,7 @@ def test_the_sue_of_two_links_is_the_root_whether_the_set_is_fixed_or_grown(rout
 def test_a_route_that_is_never_the_cheapest_never_joins_the_set():
     # Links of 10 and 13 min, 4 000 veh/h each: all 2 000 trips on link one take 10 * (1 + 0.15 / 16) = 10.09 min,
     # under 13, so link two is never the cheapest: one route, which carries every trip.
-    result = run(parallel([("one", 10.0, 4000.0), ("two", 13.0, 4000.0)], 2000.0))
+    result = run(parallel([("one", 10.0, 4000.0), ("two", 13.0, 4000.0)], 2000.0), seed_routes=0, cap_routes=0)
     assert by_links(result.routes, "flow") == {"one": 2000.0}
 
 
@@ -189,7 +189,7 @@ def test_the_record_counts_the_routes_found():
 
 def test_a_search_gives_each_pair_its_search_routes_cheapest_routes():
     # Links of 10, 11 and 13 min, no congestion: the one search, at free-flow times, finds the two cheapest.
-    result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=2)
+    result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=2, seed_routes=0, cap_routes=0)
     assert sorted(result.routes["links"]) == ["one", "two"]
 
 
@@ -204,7 +204,7 @@ def test_without_congestion_the_link_based_sue_is_all_or_nothing(sioux_falls):
     # Each pair's trips all on one route, whose time at free flow is networkx's least time.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        result = omn.assign(sioux_falls.network, sioux_falls.demand, mode="car", routes="logit", route_set="grown", congestion=False)
+        result = omn.assign(sioux_falls.network, sioux_falls.demand, mode="car", routes="logit", route_set="grown", congestion=False, seed_routes=0, cap_routes=0)
     least, trips = least_times(sioux_falls, sioux_falls.network.links.set_index("link_id")["car_time_min"]), trips_of(sioux_falls)
     expected = {(*pair, name): value for pair in least for name, value in (("routes", 1), ("time_min", least[pair]), ("flow", trips[pair]))}
     found = {(*pair, name): value for pair, group in result.routes.groupby(["origin", "destination"]) for name, value in (("routes", len(group)), ("time_min", group["time_min"].iloc[0]), ("flow", group["flow"].iloc[0]))}
@@ -255,7 +255,7 @@ def test_with_a_search_gap_a_route_is_looked_for_only_when_the_flows_are_settled
     # target over those routes (nest_scale 1) and sum |f - target| / 3 000.
     # (Without a growth after the first iteration there is no residual, and `max` refuses.) By successive averages:
     # the best step on the line settles two parallel routes in one step, so their residual would be zero either way.
-    seen, _ = watched(parallel(THREE_LINKS, 3000.0), method="msa", nest_scale=1.0, search_gap=1e-3)
+    seen, _ = watched(parallel(THREE_LINKS, 3000.0), method="msa", nest_scale=1.0, search_gap=1e-3, seed_routes=0, cap_routes=0)
     residuals = []
     for (_, before, _), (n, flows, _) in zip(seen, seen[1:]):
         if len(flows) > len(before):
@@ -268,7 +268,7 @@ def test_with_a_search_gap_a_route_is_looked_for_only_when_the_flows_are_settled
 def test_with_a_search_gap_successive_averages_count_their_steps_again_from_each_growth():
     # An iteration after the first that adds a route takes the first step again, 1 / 2 ** 0.75. (Without such a
     # growth there is no step to judge, and `max` refuses.)
-    seen, iterations = watched(parallel(THREE_LINKS, 3000.0), method="msa", nest_scale=1.0, search_gap=1e-3)
+    seen, iterations = watched(parallel(THREE_LINKS, 3000.0), method="msa", nest_scale=1.0, search_gap=1e-3, seed_routes=0, cap_routes=0)
     grew = [n for (_, before, _), (n, flows, _) in zip(seen, seen[1:]) if len(flows) > len(before)]
     assert max(abs(iterations[n - 1]["step"] / 2**-0.75 - 1) for n in grew) < 1e-12
 

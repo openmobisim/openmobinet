@@ -76,7 +76,7 @@ MODES = ("car", "bike", "walk", "transit")
 #: `mode_seconds` limits the loop from the run's start (each car equilibrium has its own limit, `max_seconds`);
 #: `mode_step` is its step, a constant in (0, 1] or successive averages (`"msa"`); `intrazonal_trips` says whether
 #: the trips inside one zone enter the choice of mode.
-LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3, "mode_seconds": 3600.0, "mode_step": 0.5, "intrazonal_trips": "left_out"}
+LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 1e-3, "mode_seconds": 3600.0, "mode_step": 0.5, "intrazonal_trips": "left_out"}
 #: The words `intrazonal_trips` may take.
 INTRAZONAL_TRIPS = ("left_out", "chosen")
 #: The settings a run takes: the mode loop's, those of the assignments (`routes` is a dict per mode), the transit's.
