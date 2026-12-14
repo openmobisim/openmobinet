@@ -259,6 +259,13 @@ def test_a_column_that_the_links_lack_is_refused_also_when_no_generator_reads_it
         omn.routes(case.network, "O", "D", mode="bike", **setting)
 
 
+@pytest.mark.parametrize("setting", [{"route_labels": ["scenery"]}, {"draw_congestion_column": "scenery"}])
+def test_a_skim_refuses_a_column_that_the_links_lack_also_when_no_generator_reads_it(setting):
+    # The skims search their own sets (pairs without demand): the same check as an assignment's.
+    with pytest.raises(ValueError, match="scenery"):
+        quietly(omn.skim, ways().network, mode="bike", **setting)
+
+
 def test_a_label_that_is_no_link_column_is_refused():
     with pytest.raises(ValueError, match="route_labels"):
         links_of(ways().network, route_generators=["labels"], route_labels=["scenery"])
