@@ -30,7 +30,7 @@ thin outline between the two.
 | `transit_lines(transit, result=None, network=None, width="kind", color="kind", ...)` | The transit lines as bands, the two directions between two stops on either side of the line through them: as wide as their kind of service (rail and metro the widest, then tram, then bus) or, with `width="riders"`, as their riders per hour after a run (before one, their vehicles per hour); each kind in its colour or, with `color="riders"`, coloured by riders per hour; stops sized by their boardings. |
 | `od_matrix(table, value=None, mode=None, class_id=None, ...)` | An origin-destination matrix as a coloured grid: the trips of a `Demand`, or a value of a table with `origin` and `destination` such as a run's `skims` (by default `time_min`) or `modes` (by default `trips_per_h`). |
 | `mode_shares(result, by=None, ...)` | The share of the trips of each mode: one bar, or one bar per value of `by` (a column of the `modes` table, such as `class_id` or `origin`). |
-| `choice_tree(result, origin, destination, class_id=None, shown_routes=6, ...)` | The choice of one pair of zones as a tree: its trips, split by mode (each with its share, its logsum and its ASC when not 0; "ASC differs by class" when the classes added differ), then by route (each with its probability and time; the `shown_routes` likeliest, the others together), every branch as thick as its trips. |
+| `choice_tree(result, origin, destination, class_id=None, shown_routes=6, ...)` | The choice of one pair of zones as a tree: its trips, split by mode (each with its share, its logsum (its least cost for a mode by shortest routes, which has none) and its ASC when not 0; "ASC differs by class" when the classes added differ), then by route (each with its probability and time; the `shown_routes` likeliest, the others together), every branch as thick as its trips. |
 | `convergence(result, ...)` | The gap of a run against its iterations, on a logarithmic axis, one line per loop of its `iterations` table (a mode's, or `modes`, the mode loop). |
 | `run_convergence(result, ...)` | The convergence of `omn.run`: the mode loop (the mode gap and the car's gap at each mode iteration) beside the car's gap over the iterations of its last assignment, each stopping gap as a dashed line. |
 | `lorenz(values, weights=None, ...)` | The Lorenz curve of a value over zones (`omn.accessibility.lorenz`) with the line of equality and its Gini coefficient in the legend; several calls on one `ax` draw several curves (see [Accessibility](accessibility)). |
@@ -59,20 +59,20 @@ direction of a street a band as wide as its capacity and coloured by its volume 
 ```
 
 The transit lines, each as wide as its kind of service and coloured by its riders per hour (the most on a stretch
-between two stops 1 473):
+between two stops 1 475):
 
 ```{image} _static/figures/plot_transit_lines.png
 :alt: The transit lines of DOTNET after the run, by riders per hour.
 ```
 
-The choice of one pair, from zone `z037` to zone `z026`: of its 149 trips per hour, 48.3 % by car and 51.6 % by
+The choice of one pair, from zone `z037` to zone `z026`: of its 149 trips per hour, 48.2 % by car and 51.6 % by
 bike, each over six routes:
 
 ```{image} _static/figures/plot_choice_tree.png
-:alt: The choice tree of the pair z037 to z026: modes by share and logsum, then routes by probability.
+:alt: The choice tree of the pair z037 to z026: modes by share and logsum or least cost, then routes by probability.
 ```
 
-The convergence of the run: the mode gap fell under 0.005 at the seventh mode iteration. On the right, the
+The convergence of the run: the mode gap fell under 0.005 at the fourth mode iteration. On the right, the
 residual of the car route flows over the iterations of the last car assignment, the route-based SUE: it falls
 steadily and stops under 0.0001. (Under the link-based SUE, the default, it jumps up at the iterations where new
 routes join the sets, each time the residual has fallen under `search_gap`.)

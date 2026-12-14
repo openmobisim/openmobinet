@@ -121,7 +121,7 @@ cars](#classes-that-count-as-different-numbers-of-cars) explains why, and what i
 `gap_not_reached`.
 
 **Routes.** Because every used route has the least cost, a pair often uses one route: in a whole run of DOTNET with
-its cars at the DUE (`omn.run(..., routes={"car": "shortest"})`, 1.28 seconds), 1 142 of its 1 640 pairs of zones
+its cars at the DUE (`omn.run(..., routes={"car": "shortest"})`, 0.76 seconds), 1 157 of its 1 640 pairs of zones
 have one car route. The link flows of the equilibrium, all classes together in car equivalents, are unique when every link's time
 rises with its flow (as on the built-in cases); how they divide among the classes need not be, and how a pair's trips split among its routes of equal cost is not: it is what the iterations leave, each all-or-nothing
 loading carrying the weight the steps gave it. `result.routes_between(origin, destination)` finds those routes

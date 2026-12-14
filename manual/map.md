@@ -62,7 +62,8 @@ The panel on the right has four parts.
 
 The map holds the `max_pairs` busiest pairs of zones (2 000 by default), with every mode's routes between them.
 The pairs and their trips are those of a run (its `modes` table), or of an assignment (`omn.assign`,
-`omn.assign_transit`): the demand rows it assigned, with the logsum and time of its skims.
+`omn.assign_transit`): the demand rows it assigned, with the logsum and time of its skims. A pair's card gives each
+mode's logsum, or for a mode by shortest routes, which has none, its least cost.
 
 - **A road mode**: of the routes its assignment used, the pair's `max_routes` routes of lowest cost at the final
   times (costs within `route_cost_tolerance` counting as equal), each with its trips; the card says when the

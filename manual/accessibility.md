@@ -94,7 +94,10 @@ Geurs and van Wee note. Passing 1 as every zone's opportunities gives the form w
 $\frac{1}{\beta} \ln \sum_j e^{-\beta c_{ij}}$, in which every zone counts alike whatever it holds.
 
 By default $c_{ij}$ is the pair's logsum over its routes (see [Skims](skims)), in the class's cost units, and
-$\beta$ is per cost unit. Larger is better. Divide by the class's time coefficient (for example `car_drive_min`)
+$\beta$ is per cost unit. Only a mode whose routes are chosen by a logit has a logsum; the skims of a mode by
+shortest routes (cars under the DUE or all-or-nothing, walking, bikes by `shortest`) hold none, and a measure of
+their `logsum` is refused with an error that says why and what to do: run the mode with `routes="logit"`, measure by
+its least cost (`column="cost"`), or leave its rows out of the skims. Larger is better. Divide by the class's time coefficient (for example `car_drive_min`)
 to read it in minutes, or by its `cost_per_eur` to read it in euros: the consumer surplus of
 [Ben-Akiva and Lerman (1985)](#ben-akiva-lerman-1985). Take the route logsums of both situations from the
 route-based SUE (`route_set = "fixed"`), whose route sets stay the same for every pair, with demand or without (a
@@ -169,7 +172,7 @@ over the zones alike, and the Gini coefficients weigh each zone by the trips it 
 
 | Mode | Trips arriving within 15 min, mean over the zones (trips/h) | Least zone (trips/h) | Greatest zone (trips/h) | Gini of the contour | Gravity, mean over the zones | Gini of the gravity |
 |---|---|---|---|---|---|---|
-| car | 39 195.5 | 32 831 | 39 919 | 0.030 | 23 064.3 | 0.069 |
+| car | 39 195.5 | 32 831 | 39 919 | 0.030 | 23 084.2 | 0.069 |
 | bike | 15 544.6 | 596 | 32 459 | 0.507 | 6 053.9 | 0.391 |
 | walk | 4 031.5 | 183 | 10 643 | 0.728 | 214.2 | 0.796 |
 | transit | 15 085.2 | 0 | 33 172 | 0.536 | 8 608.2 | 0.395 |
@@ -203,6 +206,7 @@ Each is counted under its name and shown once per call, and the work goes on (se
 | `zero_total` | The values of `gini` or `lorenz` sum to 0 without being all 0; the shares and the coefficient are missing. |
 
 Refused with an error, as the work cannot be done: a threshold that is not a number; a decay that is not a finite
-number, or for the logsum a decay of 0 (it divides by it); skims without the column asked for; opportunities that
+number, or for the logsum a decay of 0 (it divides by it); skims without the column asked for; the `logsum` of a
+mode by shortest routes, which has none (above); opportunities that
 give one zone twice; for `gini` and `lorenz`, weights in a list of another length than the values, or no zone with
 a value and a positive weight.

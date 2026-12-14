@@ -95,7 +95,7 @@ print(result.summary().tail(8).to_string(index=False))
       trips inside one zone         1546.0 trips/h
       trips without a route            0.0 trips/h
 car equilibrium: stopped by  car       gap
-                   run time        2.28421       s
+                   run time       2.256933       s
 ```
 
 - **The warnings.** `result.record["warnings"]` counts every warning met, those of reading the case included: here
@@ -146,7 +146,7 @@ travellers drove; only `omn.run` shares the trips among the modes.
 
 **How to notice it.** Nothing warns. The summary of `omn.assign` has no row of shares, and its trips are all those
 of the demand rows that name the car: on DOTNET at the default settings 23 960 car trips per hour and 6 330 hours
-travelled by car per hour, where `omn.run` has 17 627 car trips per hour (a share of 44.2 %) and 2 857 hours
+travelled by car per hour, where `omn.run` has 17 611 car trips per hour (a share of 44.1 %) and 2 848 hours
 travelled by car per hour.
 
 **What to do.** Use `omn.run` for the traffic of every mode, and `omn.assign` to study one assignment alone.
@@ -231,8 +231,8 @@ as their networks.
 **How to notice it.** Nothing warns when the settings differ: compare the two runs' `result.record["settings"]`
 (per mode, for example `result.record["settings"]["car"]["routes"]`) and the gaps in their summaries. On DOTNET, a
 base with the cars at the DUE (to a gap of 0.000001) and a scenario on the same network with the cars at the default
-stochastic user equilibrium (SUE) give a benefit of -728.5 euros per hour by the rule of half, though nothing was
-built; for scale, the street of [Appraisal](appraisal.md#an-example-dotnet) widened by 50 % gains 458.4 euros per
+stochastic user equilibrium (SUE) give a benefit of -1 186.9 euros per hour by the rule of half, though nothing was
+built; for scale, the street of [Appraisal](appraisal.md#an-example-dotnet) widened by 50 % gains 401.5 euros per
 hour. Only two runs with different classes are warned of (`classes_differ`).
 
 **What to do.** Make every run of a comparison by one function of the network alone, as the examples of
@@ -248,7 +248,7 @@ difference between two runs holds those errors as well as the project.
 Compare the gaps the two runs were asked for (`result.record["settings"]["car"]["gap"]` and
 `result.record["settings"]["mode_gap"]`) and those they reached (the summary's rows "gap of cars" and "mode gap").
 On DOTNET, a base with the cars at the DUE to a gap of 0.000001 and a scenario on the same network to a gap of 0.01
-give a benefit of 182.9 euros per hour by the rule of half, though nothing was built.
+give a benefit of 131.5 euros per hour by the rule of half, though nothing was built.
 
 **What to do.** Run both to a small gap, and take the benefit between two runs of one network, the second converged
 further, as the noise floor below which a benefit cannot be told from noise (see
@@ -256,9 +256,10 @@ further, as the noise floor below which a benefit cannot be told from noise (see
 
 ### Comparing logsums over route sets that differ
 
-**What goes wrong.** A logsum gets better (lower) with every route of similar cost added. Under the DUE and the
-link-based SUE (the cars' default), a pair's routes change from one run to another, so its logsum can get better
-while the cost of its cheapest route rises.
+**What goes wrong.** A logsum gets better (lower) with every route of similar cost added. Under the link-based SUE
+(the cars' default), a pair's routes change from one run to another, so its logsum can get better while the cost of
+its cheapest route rises. (Under the DUE there is no logsum: the choice of mode takes the cost of the cheapest
+route.)
 
 **How to notice it.** Nothing warns. The two runs' `routes` tables hold other routes for the same pair, and the
 record's settings name `route_set` `grown` (`result.record["settings"]["car"]` after `omn.run`). On DOTNET, cars

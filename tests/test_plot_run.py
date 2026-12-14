@@ -225,6 +225,15 @@ def test_the_choice_tree_shows_each_modes_share_and_each_routes_probability():
     assert [t.split(" · ")[0] for t in texts if t.startswith("route")] == ["route 1: 80.0%", "route 2: 20.0%"]
 
 
+def test_the_choice_tree_shows_the_least_cost_of_a_mode_without_a_logsum():
+    """Walking takes its shortest path: no logsum, its least cost of 3 in the choice, which its box gives."""
+    result = modes_result()
+    result.modes["cost"] = result.modes["logsum"]
+    result.modes.loc[result.modes["mode"] == "walk", "logsum"] = np.nan
+    texts = [t.get_text() for t in omn.plot.choice_tree(result, "A", "B").texts]
+    assert "walk: 10.0% · least cost 3.00" in texts
+
+
 def test_the_choice_tree_shows_a_modes_asc_apart_from_its_logsum():
     """An ASC of 0.5 on the bike in both classes: the bike's box gives it beside its logsum."""
     result = modes_result()

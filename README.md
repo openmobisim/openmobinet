@@ -35,20 +35,20 @@ It prints what the run found (shortened here), then the address of each file it 
 
 ```
                        quantity     mode          value         unit
-0                         trips      car   17626.557749      trips/h
-1                         share      car       44.15581            %
-2               hours travelled      car    2857.303372          h/h
-3          kilometres travelled      car  115629.353295         km/h
-4           mean time of a trip      car       9.726131          min
+0                         trips      car   17610.746817      trips/h
+1                         share      car      44.116202            %
+2               hours travelled      car    2848.326809          h/h
+3          kilometres travelled      car  115418.144976         km/h
+4           mean time of a trip      car       9.704279          min
 ...
-16                        share  transit      24.237051            %
+16                        share  transit       24.25514            %
 ...
-19                  gap of cars                0.000026
-20                     mode gap                0.004089
-21        mode loop: iterations                       5
+19                  gap of cars                 0.00003
+20                     mode gap                0.002324
+21        mode loop: iterations                       4
 22        mode loop: stopped by                mode_gap
 ...
-26                     run time                1.053241            s
+26                     run time                0.891117            s
 Map written: file:///.../dotnet.html
 Figure saved: file:///.../dotnet_mode_shares.png
 ```
@@ -72,8 +72,10 @@ figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
 - **Transit by frequency** (`omn.assign_transit`): optimal strategies (the default), or the logit among each pair's
   transit routes. The cost of a journey is the sum of its parts: the access walk, the first wait, the time in
   vehicles, the transfer walks and waits, the transfers, the egress walk and the fares.
-- **The choice of mode** (`omn.run`): a nested logit in which each mode is priced by the logsum of its routes' costs,
-  to which the choice adds the mode's alternative-specific constant; the mode shares and the car equilibrium are found together by successive averages.
+- **The choice of mode** (`omn.run`): a nested logit in which each mode whose routes are chosen by a logit is priced
+  by the logsum of its routes' costs, and a mode by shortest routes (cars under the DUE, walking) by the cost of its
+  cheapest route, to which the choice adds the mode's alternative-specific constant; the mode shares and the car
+  equilibrium are found together by a loop of steps (`mode_step`: a constant step, or successive averages).
 - **Costs** per class of travellers (`omn.Classes`): the sum of coefficient times attribute, with times in minutes
   and money in euros. Skims (`omn.skim`) give the cost, the logsum, the time and the length between every two zones.
   Converters (`omn.convert`) read the TNTP files of the Transportation Networks for Research and GMNS Plus folders.

@@ -29,7 +29,7 @@ latitude), y = R · Δlatitude, R = 6 371 008.8 m). The arrays (4 294 967 295 in
 | `ta`, `tb` (u32), `tk` (u8), `tl`, `tv` (f64) | hop | from stop, to stop, kind, riders per hour (NaN before a run), vehicles per hour |
 | `hs`, `hl` (u32) | hop + 1, line | the lines of each hop, as their place in `meta.lines` |
 | `qo`, `qd` (u32), `qn`, `qr` (f64), `qs` (u32), `qm` (u8) | pair | its zones, its trips per hour, of them on rows naming one mode, its first journey, the modes its demand rows name (1 car + 2 bike + 4 walk + 8 transit) |
-| `om` (u8), `on`, `ot`, `oc` (f64), `ol`, `os` (u32) | journey, + 1 for `ol`, `os` | mode (0 car, 1 bike, 2 walk, 3 transit), trips per hour, time (min), the mode's logsum (without the ASC), first link in `pl`, first point in `xs` |
+| `om` (u8), `on`, `ot`, `oc` (f64), `ol`, `os` (u32) | journey, + 1 for `ol`, `os` | mode (0 car, 1 bike, 2 walk, 3 transit), trips per hour, time (min), the mode's logsum, or its least cost for a mode by shortest routes (`meta.least_cost_modes`; without the ASC), first link in `pl`, first point in `xs` |
 | `pl` (u32) | — | the journeys' links in order |
 | `xs`, `xl` (u32), `xr` (u8) | point of a transit journey | its stop; 1 when ridden to from the point before (on the line `xl`), 0 when walked to (from the origin's point, for the first) |
 """
@@ -46,7 +46,7 @@ import pandas as pd
 
 from openmobinet import _core, tables
 from openmobinet.assign import DEFAULTS
-from openmobinet.loads import picked
+from openmobinet.loads import by_logit, picked
 from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS
 from openmobinet.network import DEGREES, EARTH_RADIUS_M
 from openmobinet.skim import shown_minutes, transit_method
@@ -356,10 +356,10 @@ def _add_results(blob, network, result):
 
 
 def _mode_rows(result):
-    """Per demand row and mode, its trips per hour and its logsum (without the ASC): a run's `modes` table; for an
-    assignment (`omn.assign`, `omn.assign_transit`), which has none, the demand rows it assigned, each wholly by its
-    mode (`Result._assigned`), with the logsum of its skims. None for a result that holds neither (an assignment
-    opened from a folder)."""
+    """Per demand row and mode, its trips per hour, its least cost and its logsum (without the ASC; a mode by
+    shortest routes has no logsum): a run's `modes` table; for an assignment (`omn.assign`, `omn.assign_transit`),
+    which has none, the demand rows it assigned, each wholly by its mode (`Result._assigned`), with the cost and the
+    logsum of its skims. None for a result that holds neither (an assignment opened from a folder)."""
     modes = getattr(result, "modes", None) if result is not None else None
     if modes is not None and len(modes):
         return modes
@@ -367,13 +367,13 @@ def _mode_rows(result):
     if assigned is None or len(assigned) == 0:
         return None
     keys = ["origin", "destination", "class_id", "mode"]
-    return assigned.merge(result.skims[[*keys, "logsum"]], on=keys, how="left")
+    return assigned.merge(result.skims[[*keys, "cost", "logsum"]], on=keys, how="left")
 
 
 def _pair_tables(result, modes):
     """From the rows `modes` (`_mode_rows`): the trips per hour of each pair of zones (all classes) and of its rows
-    naming one mode, and its trips, logsum and time per mode (the logsum without the ASC); the logsum and time each
-    the trip-weighted mean over classes (the time from the skims)."""
+    naming one mode, and its trips, value and time per mode (the value its logsum, or its least cost where it has no
+    logsum, without the ASC); the value and time each the trip-weighted mean over classes (the time from the skims)."""
     pairs = modes.groupby(["origin", "destination"], sort=False)["trips_per_h"].sum().rename("trips").to_frame()
     alone = modes[~modes["modes"].astype(str).str.contains(";")].drop_duplicates(["origin", "destination", "class_id", "modes"])
     pairs["alone"] = alone.groupby(["origin", "destination"])["trips_per_h"].sum().reindex(pairs.index).fillna(0.0)
@@ -384,10 +384,11 @@ def _pair_tables(result, modes):
         weighted = weighted.merge(shown, on=["origin", "destination", "class_id", "mode"], how="left")
     else:
         weighted["time_min"] = np.nan
-    weighted = weighted.assign(wc=weighted["weight"] * weighted["logsum"].where(np.isfinite(weighted["logsum"])), wt=weighted["weight"] * weighted["time_min"])
+    value = weighted["logsum"].where(weighted["logsum"].notna(), weighted["cost"] if "cost" in weighted.columns else np.nan)
+    weighted = weighted.assign(wc=weighted["weight"] * value.where(np.isfinite(value)), wt=weighted["weight"] * weighted["time_min"])
     by_mode = weighted.groupby(["origin", "destination", "mode"], sort=False).agg(trips=("trips_per_h", "sum"), weight=("weight", "sum"), wc=("wc", "sum"), wt=("wt", lambda t: t.sum(min_count=1)))
-    by_mode["logsum"], by_mode["time"] = by_mode["wc"] / by_mode["weight"], by_mode["wt"] / by_mode["weight"]
-    return pairs, by_mode[["trips", "logsum", "time"]]
+    by_mode["value"], by_mode["time"] = by_mode["wc"] / by_mode["weight"], by_mode["wt"] / by_mode["weight"]
+    return pairs, by_mode[["trips", "value", "time"]]
 
 
 def _road_journeys(found, drawn, mode):
@@ -575,10 +576,10 @@ def _add_pairs(blob, network, transit, result, most):
             if of_mode is None:
                 continue
             for rows, n, time, points in drawn_of.get((origin, destination, mode)) or [(None, of_mode["trips"], of_mode["time"], None)]:
-                journeys.append((-of_mode["trips"], m, -n, rows, points, n, time, of_mode["logsum"]))
+                journeys.append((-of_mode["trips"], m, -n, rows, points, n, time, of_mode["value"]))
         journeys.sort(key=lambda j: j[:3])
-        for _, m, _, rows, points, n, time, logsum in journeys:
-            arrays["om"].append(m), arrays["on"].append(n), arrays["ot"].append(time), arrays["oc"].append(logsum)
+        for _, m, _, rows, points, n, time, value in journeys:
+            arrays["om"].append(m), arrays["on"].append(n), arrays["ot"].append(time), arrays["oc"].append(value)
             arrays["pl"].extend([] if rows is None else rows)
             arrays["ol"].append(len(arrays["pl"]))
             for stop, ridden, line in points or []:
@@ -665,6 +666,12 @@ def _assignments(result):
     return {mode: name for mode, name in named.items() if name is not None}
 
 
+def _least_cost_modes(result):
+    """The modes the result assigned to shortest routes, from its record: they have no logsum, and their value in the
+    choice of mode is their least cost (`loads.by_logit`)."""
+    return [mode for mode, settings in _modes_settings(result).items() if mode in MODES and not by_logit(mode, settings)]
+
+
 def _transit_routes(result):
     """How the run assigned transit, from its record: `strategies`, `logit`, or None."""
     return transit_method(result.record if result is not None else None)
@@ -688,7 +695,7 @@ def _page(network, transit, result, title, show, source, max_pairs):
         "origin": list(origin), "n_nodes": len(network._nodes), "n_links": len(network._links), "n_zones": len(network._zones),
         "road_classes": road_classes, **RULES, "kinds": list(KINDS), **lines, "modes": list(MODES), "tokens": tokens,
         "link_columns": link_columns, "zone_columns": zone_columns, "results": results, "transit": transit is not None,
-        "n_pairs": held, "pairs_total": total, "route_notes": notes, "transit_routes": _transit_routes(result), "assignments": _assignments(result), "show": show, "provenance": _provenance(network, result),
+        "n_pairs": held, "pairs_total": total, "route_notes": notes, "transit_routes": _transit_routes(result), "assignments": _assignments(result), "least_cost_modes": _least_cost_modes(result), "show": show, "provenance": _provenance(network, result),
         "source": (network.credit or "") if source is None else source, "megabytes": 0.0, "arrays": blob.table,
     }  # fmt: skip
     files = {name: resources.files("openmobinet").joinpath("page").joinpath(name).read_text(encoding="utf-8") for name in PAGE_FILES}

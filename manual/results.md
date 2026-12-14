@@ -38,7 +38,7 @@ of the link at the final times, in its cost units).
 |---|---|---|
 | `origin`, `destination`, `class_id`, `mode` | text | The pair, the class and the mode. |
 | `cost` | cost units | Car, bike, walk: the cost of the cheapest of the pair's routes at the final times (those the assignment used; for a pair without demand, those of the route-set search). Transit: the cost of its cheapest transit route, each line with its own wait, whichever way transit is assigned (the optimal strategy's expected cost is `strategy_cost`). |
-| `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs (after a route-based SUE, at free-flow cost, priced at the final costs); walking: its cost; transit: over its cheapest transit routes (see [Skims](skims)). |
+| `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs (after a route-based SUE, at free-flow cost, priced at the final costs); transit: over its cheapest transit routes; empty for a mode by shortest routes (cars under the DUE or all-or-nothing, walking, bikes by `shortest`), which has none (see [Skims](skims)). |
 | `time_min` | min | Along the pair's cheapest route (that of `cost`); transit: the minutes ridden, waited and walked along it. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
 | other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, a toll's `car.toll_eur` among them), summed along the pair's cheapest route. |
@@ -80,9 +80,10 @@ print(omn.shortest_route(dotnet.network, "z037", "z026", classes=dotnet.classes,
 **lines** (transit): `line_id`, `sequence`, `stop_id`, then `boardings` and `alightings` per hour at that call and
 `flow`, the riders per hour on to the next stop.
 
-**modes** (`omn.run`): `origin`, `destination`, `class_id`, `modes` (the row's set of modes), `mode`, `logsum` (the
-mode's logsum over its routes in the choice of mode), `asc` (the class's `asc_<mode>`, which the choice adds to the
-logsum), `share` (of the row's trips) and `trips_per_h`.
+**modes** (`omn.run`): `origin`, `destination`, `class_id`, `modes` (the row's set of modes), `mode`, `cost` (the
+mode's least cost, the cost of its cheapest route at the final costs), `logsum` (the mode's logsum over its routes in
+the choice of mode; empty for a mode by shortest routes, whose choice takes its `cost`), `asc` (the class's
+`asc_<mode>`, which the choice adds to the logsum or the cost), `share` (of the row's trips) and `trips_per_h`.
 
 **iterations**
 
@@ -130,7 +131,7 @@ print(opened)
 ```
 
 ```
-Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes (24357 rows), skims (18680 rows), modes (18680 rows), lines (102 rows))
+Result(links (408 rows), link_classes (1632 rows), iterations (30 rows), routes (24335 rows), skims (18680 rows), modes (18680 rows), lines (102 rows))
 ```
 
 A result keeps four things in memory only, so that a result opened from a folder has none of them: the `network`

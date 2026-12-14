@@ -83,8 +83,8 @@ def test_a_zone_that_reaches_no_other_zone_has_an_infinite_cost_to_itself():
 # A pair without demand is searched at the last costs. 2 000 cars from O to D on link a (10 min, 1 000 veh/h) and
 # link b (11 min, no capacity): at the DUE link a takes 11 min too. Q has no demand: to D by O (1 min, then a or b)
 # or by its own link c of 11.5 min. At free flow Q's cheapest route is by O and a (11 min); at the final times it
-# is c (11.5 min, against 12 by O). With one route the logsum is that route's cost at the final times: 11.5 from
-# the search at the final costs (12 from a search at free flow).
+# is c (11.5 min, against 12 by O). The skim's cost is its cheapest route's at the final times: 11.5 from the
+# search at the final costs (a car under the DUE has no logsum).
 CONGESTED = network_of(
     [("a", "O", "D", 10.0, 1000.0), ("b", "O", "D", 11.0, None), ("qo", "Q", "O", 1.0, None), ("c", "Q", "D", 11.5, None)],
     {"O": 0.0, "D": 5000.0, "Q": -1000.0},
@@ -100,7 +100,7 @@ def congested(**settings):
 
 def test_a_pair_without_demand_is_searched_at_the_last_costs():
     skims = congested(skim_pairs="all").skims.set_index(["origin", "destination"])
-    assert skims.loc[("Q", "D"), "logsum"] == pytest.approx(11.5, rel=1e-9)
+    assert skims.loc[("Q", "D"), "cost"] == pytest.approx(11.5, rel=1e-9)
 
 
 # Under the route-based SUE every pair's set is made at free-flow cost, a pair without demand's too. The same network
@@ -145,15 +145,23 @@ def test_the_skims_hold_only_the_pairs_with_demand_by_default():
     assert congested().skims[["origin", "destination"]].values.tolist() == [["O", "D"]]
 
 
-# A pair with demand takes the routes its assignment used. Two links side by side, 10 min and 1 000 veh/h each,
-# 2 000 cars: at the DUE each carries 1 000, 11.5 min. The plain logit (b = 0) over the two used routes at 0.1 per
-# minute: 1.15 - 0.5 ln 2.
-def test_a_pair_with_demand_has_the_logsum_of_the_routes_its_assignment_used():
+# A logsum only where routes are chosen by a logit. Two links side by side, 10 min and 1 000
+# veh/h each, 2 000 cars, 0.1 per minute. At the DUE each carries 1 000, 11.5 min: the cars take the cheapest route,
+# so the pair has no logsum. At the SUE, by symmetry, each carries 1 000 too: the plain logit (b = 0) over the two
+# routes gives 1.15 - 0.5 ln 2.
+def two_equal_links(routes):
     network = network_of([("one", "O", "D", 10.0, 1000.0), ("two", "O", "D", 10.0, 1000.0)], {"O": 0.0, "D": 5000.0})
     classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 0.1, "car_ln_path_size": 0.0}}})
     demand = demand_of(network, [("O", "D", "everyone", "car", 2000.0)])
-    skims = omn.assign(network, demand, classes, mode="car", routes="shortest", gap=1e-10).skims
-    assert skims["logsum"].tolist() == pytest.approx([1.15 - 0.5 * math.log(2.0)], rel=1e-9)
+    return omn.assign(network, demand, classes, mode="car", routes=routes, gap=1e-10).skims
+
+
+def test_under_the_due_a_pair_has_no_logsum_in_the_skims():
+    assert two_equal_links("shortest")["logsum"].isna().tolist() == [True]
+
+
+def test_under_the_sue_a_pair_has_the_logsum_of_its_two_equal_routes():
+    assert two_equal_links("logit")["logsum"].tolist() == pytest.approx([1.15 - 0.5 * math.log(2.0)], rel=1e-9)
 
 
 def test_skim_pairs_is_demand_or_all():
@@ -166,13 +174,13 @@ def test_intrazonal_factor_is_zero_or_more():
         omn.skim(TWO, mode="car", intrazonal_factor=-0.5)
 
 
-def run_of_two_equal_links(**settings):
+def run_of_two_equal_links(routes="shortest", **settings):
     network = network_of([("one", "O", "D", 10.0, 1000.0), ("two", "O", "D", 10.0, 1000.0)], {"O": 0.0, "D": 5000.0})
     classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 0.1, "car_ln_path_size": 0.0}}})
     demand = demand_of(network, [("O", "D", "everyone", "car", 2000.0)])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        return omn.run(network, demand, classes, routes={"car": "shortest"}, gap=1e-10, **settings)
+        return omn.run(network, demand, classes, routes={"car": routes}, gap=1e-10, **settings)
 
 
 def test_a_runs_car_skims_of_every_pair_hold_every_pair_of_zones():
@@ -180,8 +188,8 @@ def test_a_runs_car_skims_of_every_pair_hold_every_pair_of_zones():
 
 
 def test_a_runs_car_skims_of_every_pair_keep_the_logsum_of_the_routes_its_assignment_used():
-    # As above: at the DUE each link carries 1 000 cars, 11.5 min; the plain logit over the two: 1.15 - 0.5 ln 2.
-    skims = run_of_two_equal_links(skim_pairs="all").skims.set_index(["origin", "destination"])
+    # As above: at the SUE each link carries 1 000 cars, 11.5 min; the plain logit over the two: 1.15 - 0.5 ln 2.
+    skims = run_of_two_equal_links("logit", skim_pairs="all").skims.set_index(["origin", "destination"])
     assert skims.loc[("O", "D"), "logsum"] == pytest.approx(1.15 - 0.5 * math.log(2.0), rel=1e-9)
 
 
@@ -239,13 +247,14 @@ def test_a_logit_equilibriums_skim_is_the_least_cost_at_its_final_times():
     assert skims["cost"].tolist() == pytest.approx([min(cost(10.0, x), cost(12.0, 1500.0 - x))], rel=1e-6)
 
 
-def test_walkings_logsum_is_its_shortest_path_alone():
-    # Two walks of 1 000 m side by side: 12.5 min at 4.8 km/h; one path, so the logsum is 12.5 (two routes: 12.5 - 0.5 ln 2).
+def test_walking_has_no_logsum_in_its_skims():
+    # Two walks of 1 000 m side by side: walkers take their shortest path (12.5 min at 4.8 km/h), so there is no
+    # logsum (two routes by the logit would give 12.5 - 0.5 ln 2).
     nodes = pd.DataFrame({"node_id": ["O", "D"], "x_m": [0.0, 1000.0], "y_m": 0.0})
     links = pd.DataFrame({"link_id": ["w1", "w2"], "upstream": "O", "downstream": "D", "modes": "walk", "length_m": 1000.0})
     network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
     skims = omn.skim(network, mode="walk").set_index(["origin", "destination"])
-    assert skims.loc[("O", "D"), "logsum"] == pytest.approx(12.5, rel=1e-12)
+    assert math.isnan(skims.loc[("O", "D"), "logsum"])
 
 
 def test_a_searched_logsum_holds_the_path_size_term():
@@ -262,13 +271,13 @@ def test_a_searched_logsum_holds_the_path_size_term():
     assert skims.loc[("O", "D"), "logsum"] == pytest.approx(24.0 - 0.5 * math.log(8.0 / 3.0), rel=1e-12)
 
 
-def test_a_pair_with_demand_takes_the_routes_its_assignment_used_not_the_search():
-    # Links of 10 and 10.5 min, no capacity: all-or-nothing uses link one alone, so the logsum is 10 (the search
-    # would find both: 10 - 0.5 ln(1 + exp(-1))).
+def test_an_all_or_nothing_car_has_no_logsum_in_its_skims():
+    # Links of 10 and 10.5 min, no capacity: all-or-nothing puts every car on link one, the cheapest route, so there
+    # is no logsum (the logit over both would give 10 - 0.5 ln(1 + exp(-1))).
     network = network_of([("one", "O", "D", 10.0, None), ("two", "O", "D", 10.5, None)], {"O": 0.0, "D": 5000.0})
     demand = demand_of(network, [("O", "D", "everyone", "car", 100.0)])
     skims = omn.assign(network, demand, mode="car", routes="shortest", congestion=False).skims
-    assert skims["logsum"].tolist() == pytest.approx([10.0], rel=1e-12)
+    assert skims["logsum"].isna().tolist() == [True]
 
 
 def test_a_runs_shares_do_not_depend_on_the_pairs_skimmed():
@@ -336,19 +345,19 @@ def car_and_bike(rows, coefficients=None, **settings):
         return omn.run(network, demand_of(network, rows), classes, congestion=False, **settings)
 
 
-# A model makes its skims only when they are read. A skim, and nothing else,
-# takes each pair's cheapest route (`RouteSet.cheapest`): no such call while the model runs, some when the skims are read.
+# A model makes its skims only when they are read. A skim, and nothing else, sums the values along each pair's
+# cheapest route (`RouteSource.values`): no such call while the model runs, some when the skims are read.
 @pytest.fixture
 def cheapest_calls(monkeypatch):
-    from openmobinet import logit
+    from openmobinet import loads
 
-    calls, real = [], logit.RouteSet.cheapest
+    calls, real = [], loads.RouteSource.values
 
-    def counted(self, route_cost):
+    def counted(self, class_id, one):
         calls.append(1)
-        return real(self, route_cost)
+        return real(self, class_id, one)
 
-    monkeypatch.setattr(logit.RouteSet, "cheapest", counted)
+    monkeypatch.setattr(loads.RouteSource, "values", counted)
     return calls
 
 

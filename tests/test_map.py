@@ -421,17 +421,27 @@ def test_the_map_of_an_assignment_holds_only_the_rows_it_routed(tmp_path):
     assert sorted((o, d) for o, d, _ in held_pairs(arrays)) == [("S", "T"), ("T", "S")]
 
 
-def test_on_the_map_of_an_assignment_a_journey_holds_its_logsum(tmp_path):
+def test_on_the_map_of_an_assignment_a_journey_holds_its_least_cost(tmp_path):
     # All or nothing at free flow, the connector from S's centroid to n3 slowed to 15 km/h: from S to T the one route
     # is by n1, 707.1 m (from (500, 500) to (0, 0)) and 1 000 m at 30 km/h (500 m/min), 3.414 min. Time-only, so its
-    # cost is its time, and the logsum of a set of one route is its cost: -ln(exp(-c)) = c.
+    # cost is its time; all-or-nothing has no logsum, so the journey holds that least cost.
     net = network().update(["centroid_S-n3"], car_speed_km_h=15.0)
     result = omn.assign(net, demand(net), mode="car", routes="shortest", congestion=False)
     _, arrays = read(result.map(tmp_path / "aon.html"))
     zones = texts(arrays["zid"])
     pair = next(p for p in range(len(arrays["qo"])) if (zones[arrays["qo"][p]], zones[arrays["qd"][p]]) == ("S", "T"))
-    logsums = [float(arrays["oc"][o]) for o in range(arrays["qs"][pair], arrays["qs"][pair + 1])]
-    assert logsums == pytest.approx([(math.hypot(500.0, 500.0) + 1000.0) / 500.0], rel=1e-9)
+    values = [float(arrays["oc"][o]) for o in range(arrays["qs"][pair], arrays["qs"][pair + 1])]
+    assert values == pytest.approx([(math.hypot(500.0, 500.0) + 1000.0) / 500.0], rel=1e-9)
+
+
+@pytest.mark.parametrize(("routes", "named"), [("shortest", ["car"]), ("logit", [])])
+def test_the_page_names_the_modes_valued_by_their_least_cost(tmp_path, routes, named):
+    # Cars by all-or-nothing take the cheapest route and have no logsum: the page calls their value a least cost; by
+    # the logit, a logsum.
+    net = network()
+    result = omn.assign(net, demand(net), mode="car", routes=routes, congestion=False)
+    meta, _ = read(result.map(tmp_path / f"{routes}.html"))
+    assert meta["least_cost_modes"] == named
 
 
 def test_on_the_map_of_an_assignment_a_link_shows_the_pairs_whose_routes_use_it(tmp_path):

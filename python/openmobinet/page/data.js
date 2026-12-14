@@ -178,6 +178,8 @@ function percentile(values, p) { if (!values.length) return 1; const s = Float64
 const NP = META.n_pairs, HAS_ROUTES = NP > 0, ROUTE_NOTES = META.route_notes || {};
 // How the run assigned each mode: [short name, long name], as the assignments are usually named (DUE, SUE, ...).
 const HOW = META.assignments || {};
+// The modes assigned to shortest routes: no logsum, their value in the choice of mode is their least cost.
+const LEAST_COST = new Set(META.least_cost_modes || []);
 const MODES = META.modes;
 const OPT_PAIR = new Uint32Array(A.om.length);
 for (let p = 0; p < NP; p++) for (let o = A.qs[p]; o < A.qs[p + 1]; o++) OPT_PAIR[o] = p;

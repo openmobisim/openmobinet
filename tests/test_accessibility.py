@@ -247,6 +247,36 @@ def test_a_logsum_without_decay_is_refused():
         accessibility.logsum(skims_of(), OPPORTUNITIES, 0.0)
 
 
+def skims_of_a_run_by_due():
+    """The skims of a run whose cars take the DUE: zones A and B, a car link each way of 10 min and 1 000 veh/h, 100
+    cars from A to B and back, every pair skimmed."""
+    nodes = pd.DataFrame({"node_id": ["A", "B"], "x_m": [0.0, 3000.0], "y_m": 0.0})
+    links = pd.DataFrame({"link_id": ["ab", "ba"], "upstream": ["A", "B"], "downstream": ["B", "A"], "modes": "car", "length_m": 3000.0,
+                          "car_time_min": 10.0, "capacity_veh_h": 1000.0})  # fmt: skip
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
+    rows = pd.DataFrame({"origin": ["A", "B"], "destination": ["B", "A"], "class_id": "everyone", "modes": "car", "trips_per_h": 100.0})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.run(network, omn.Demand.from_table(rows, network), routes={"car": "shortest"}, skim_pairs="all").skims
+
+
+# A logsum belongs to a choice of route by a logit: cars under the DUE take the cheapest route
+# and have none, so a measure of their logsum is refused, saying why and what to do instead.
+def test_the_logsum_of_cars_under_the_due_is_refused_saying_why():
+    with pytest.raises(ValueError, match=r"of car have no logsum: a logsum belongs to a mode whose routes are chosen by a logit.*column='cost'"):
+        accessibility.logsum(skims_of_a_run_by_due(), OPPORTUNITIES, 1.0)
+
+
+def test_a_gravity_measure_of_the_logsum_of_cars_under_the_due_is_refused_too():
+    with pytest.raises(ValueError, match="of car have no logsum"):
+        accessibility.gravity(skims_of_a_run_by_due(), OPPORTUNITIES, 1.0, column="logsum")
+
+
+def test_a_contour_measure_of_the_logsum_of_cars_under_the_due_is_refused_too():
+    with pytest.raises(ValueError, match="of car have no logsum"):
+        accessibility.contour(skims_of_a_run_by_due(), OPPORTUNITIES, 15.0, column="logsum")
+
+
 # --- On DOTNET, against networkx ---
 
 

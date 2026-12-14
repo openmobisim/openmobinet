@@ -14,7 +14,9 @@ With i the zone of origin, j a zone of destination, D_j the opportunities of zon
 
 Each sum runs over every zone j of the skims, the zone itself included when the skims hold it (at its
 zone-to-itself value; leave those rows out to leave a zone's own opportunities out); a pair without a route (an
-infinite or missing value) reaches nothing. Contour and gravity count opportunities; the logsum
+infinite or missing value) reaches nothing. A mode by shortest routes (cars under the DUE or all-or-nothing, walking,
+bikes by `shortest`) has no logsum in its skims: a measure asked of its `logsum` is refused, with what to do instead
+(`NO_LOGSUM`). Contour and gravity count opportunities; the logsum
 is a benefit in the unit of its column (larger is better): only its differences between two situations mean
 something, since its level moves with the unit of D. Each measure returns one row per zone of origin, class and
 mode: `zone_id`, `class_id`, `mode` and `accessibility`.
@@ -27,6 +29,12 @@ from openmobinet import tables
 
 #: The columns that tell one class's and mode's skims from another's, where the skims have them.
 GROUPS = ("class_id", "mode")
+#: Why a measure of the logsum is refused for a mode by shortest routes, and what to do instead.
+NO_LOGSUM = (
+    "a logsum belongs to a mode whose routes are chosen by a logit (cars at the SUE, routes 'logit'); a mode by shortest "
+    "routes (cars under the DUE or all-or-nothing, walking, bikes by 'shortest') takes the cheapest route and has none. "
+    "Run the mode with routes 'logit', or measure by its least cost (column='cost'), or leave its rows out of the skims"
+)
 
 
 def contour(skims, opportunities, threshold, column="time_min"):
@@ -194,6 +202,8 @@ def _pairs(skims, opportunities, column):
     pairs["origin"] = tables.as_text(skims["origin"]).to_numpy()
     pairs["destination"] = tables.as_text(skims["destination"]).to_numpy()
     c = pd.to_numeric(skims[column], errors="coerce").to_numpy(dtype=float)
+    if column == "logsum":
+        _refuse_without_logsum(pairs.assign(missing=np.isnan(c)), groups)
     pairs["c"] = np.where(np.isnan(c), np.inf, c)
     counts = {}
     twice = pairs.duplicated([*groups, "origin", "destination"])
@@ -222,6 +232,18 @@ def _pairs(skims, opportunities, column):
     tables.warn(counts, "pairs_missing", short, "class and mode skims without every pair of their zones (a missing pair reaches nothing)")  # fmt: skip
     pairs.attrs["groups"] = groups
     return pairs
+
+
+def _refuse_without_logsum(pairs, groups):
+    """Refuse the skims when a class's and mode's rows (`groups`) have no logsum at all (`missing` on every row): the
+    skims of a mode by shortest routes (`NO_LOGSUM`)."""
+    if len(pairs) == 0:
+        return
+    every = pairs.groupby(groups, sort=False)["missing"].all().reset_index() if groups else pd.DataFrame({"missing": [bool(pairs["missing"].all())]})
+    without = every[every["missing"].to_numpy(dtype=bool)]
+    if len(without):
+        named = f" of {', '.join(pd.unique(without['mode']))}" if "mode" in without.columns else ""
+        raise ValueError(f"the skims{named} have no logsum: {NO_LOGSUM}")
 
 
 def _per_zone(pairs, also=None):

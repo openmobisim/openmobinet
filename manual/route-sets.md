@@ -330,10 +330,11 @@ the shortest routes of its all-or-nothing loadings, each with the weight of the 
 final times (costs within the relative `route_cost_tolerance`, 0.0001, of the pair's cheapest count as equal, as a
 DUE's used routes cost the same to within its gap; of equal cost the route of more flow, then the one found first),
 or all of them when the assignment used fewer. The gap of the equilibrium has no part in this. The choice of mode
-prices the mode by the logsum over those routes, with path sizes taken over them, so that every mode is priced over
-at most `max_routes` routes and the modes compare fairly; the map draws them, each with its trips, and says on the
+prices a mode with logit routes by the logsum over those routes, with path sizes taken over them, so that every such
+mode is priced over at most `max_routes` routes, and a mode by shortest routes (a DUE's cars among them) by the cost
+of the cheapest of them, its least cost: it has no logsum; the map draws them, each with its trips, and says on the
 pair's card when the assignment used more. **Walking** always
 takes its shortest path (asked by the logit, it is warned of and replaced), so it always has that one route.
 
-The skims give both the `cost` of the cheapest of these routes and the `logsum` over them, the one the choice of
-mode takes (see [Skims](skims)).
+The skims give the `cost` of the cheapest of these routes and, for a mode with logit routes, the `logsum` over
+them, the one the choice of mode takes (see [Skims](skims)).

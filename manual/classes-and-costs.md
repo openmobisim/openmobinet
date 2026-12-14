@@ -35,7 +35,7 @@ of the routes and of the modes takes them, and transit sums its parts of a journ
 | `transit_fare_eur` | the fare of a transit line, paid at each boarding (`fare_eur`) | euros |
 | `cost_per_eur` | nothing in a cost: the cost units a euro is worth to the class, which the appraisal divides by to give a benefit in euros | euros |
 | `car_ln_path_size`, `bike_ln_path_size`, `walk_ln_path_size`, `transit_ln_path_size` | the natural logarithm of a route's path size, in the logit among a mode's routes (see below) | none |
-| `asc_car`, `asc_bike`, `asc_walk`, `asc_transit` | the mode's alternative-specific constant (ASC): part of no cost; the choice of mode adds it to the mode's logsum | none |
+| `asc_car`, `asc_bike`, `asc_walk`, `asc_transit` | the mode's alternative-specific constant (ASC): part of no cost; the choice of mode adds it to the mode's logsum (to its least cost for a mode by shortest routes) | none |
 | `<mode>.<column>` (mode `car`, `bike` or `walk`) | the link column of that name, for example `bike.secondary_m` | the column's own |
 
 The names are openmobisim's, so that a class reads nearly the same in both models, with three differences: the
