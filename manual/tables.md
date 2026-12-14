@@ -47,7 +47,7 @@ One row per link, from its upstream node to its downstream node.
 | `bpr_alpha`, `bpr_beta` | none | no | The link's own parameters of the delay function; where missing, the run's (0.15 and 4). |
 | `bike_time_min`, `walk_time_min` | min | no | The bike's or walker's time on the link. |
 | `bike_speed_km_h`, `walk_speed_km_h` | km/h | no | The link's own bike or walking speed; where both the time and the speed are missing, the network's `bike_speed` (15 km/h) or `walk_speed` (4.8 km/h). |
-| `toll_eur` | euros | no | A toll paid by car on the link, priced by a class's coefficient `money_eur`. |
+| `toll_eur` | euros | no | A toll paid by car on the link, priced by a class's coefficient `car.toll_eur` alone (a class priced by car without it is warned of, `tolls_not_priced`). |
 | `road_class` | text | no | openmobisim's road classes (`motorway`, `trunk`, `primary`, `secondary`, `tertiary`, `residential`, `footway`, `cycleway` and others). `connector` marks a connector; the maps draw the links by their class. |
 | `lanes` | lanes | no | Carried and shown on the map; no model reads it. |
 | `shape` | as the nodes | no | The link's inner points for drawing, `x y;x y;...` in the nodes' coordinates (longitude and latitude, or metres). |
@@ -75,10 +75,10 @@ One row per origin, destination, class and set of modes.
 
 | Column | Unit | Required | Meaning |
 |---|---|---|---|
-| `origin`, `destination` | text | yes | Zone identifiers; a row from or to a zone the network does not have is left out (warning `rows_of_unknown_zone`). A row from a zone to itself is kept but never assigned (warning `intrazonal_trips`). |
+| `origin`, `destination` | text | yes | Zone identifiers; a row from or to a zone the network does not have is left out (warning `rows_of_unknown_zone`). A row from a zone to itself is kept but never assigned (warning `rows_inside_one_zone`). |
 | `class_id` | text | yes | The class of the travellers; a row of a class the classes do not have is left out of a run (warning `rows_of_unknown_class`). |
 | `modes` | text | yes | The modes these travellers may use, separated by `;`, from `car`, `bike`, `walk` and `transit`. `omn.assign` assigns every row naming its mode; `omn.run` shares the row's trips among its modes. |
-| `trips_per_h` | trips per hour | yes | The trips in the hour, zero or more; a row whose trips are negative, missing or not finite is left out (warning `invalid_trips`). |
+| `trips_per_h` | trips per hour | yes | The trips in the hour, zero or more; a row whose trips are negative, missing or not finite is left out (warning `rows_with_invalid_trips`). |
 
 `demand.summary()` counts the rows and trips per class and set of modes, `demand.matrix()` gives the trips as a
 zones-by-zones table, `demand.scale(factor)` a demand with every row multiplied by `factor`.
@@ -90,7 +90,7 @@ Classes are not a table of the network but a dict (or the `[classes]` table of a
 
 | Key | Unit | Default | Meaning |
 |---|---|---|---|
-| `coefficients` | cost per unit of each attribute | time-only | The coefficient of each attribute of the class's cost: the named coefficients (`car_drive_min`, `money_eur` and the others) and `<mode>.<link column>` for any numeric link column, and the ASCs `is_<mode>`, which are part of no cost. A coefficient not given is 0; a class that gives none is time-only (1 on every time, so that its cost is minutes). |
+| `coefficients` | cost per unit of each attribute | time-only | The coefficient of each attribute of the class's cost: the named coefficients (`car_drive_min`, `transit_fare_eur` and the others; `cost_per_eur`, which prices nothing, turns cost units into euros) and `<mode>.<link column>` for any numeric link column, and the ASCs `asc_<mode>`, which are part of no cost. A coefficient not given is 0; a class that gives none is time-only (1 on every time, so that its cost is minutes). |
 | `car_equivalent` | cars | 1 | How many cars one vehicle of the class counts as on the links' capacity. |
 | `barred` | text | none | The name of a true/false link column: the links the class may not use. |
 

@@ -10,7 +10,7 @@ $$c_a = \beta_{\text{time}}\, t_a + \sum_k \beta_k\, z_{a,k},$$
 with $t_a$ the mode's time on the link in minutes (for cars, at the current flows), $z_{a,k}$ any other numeric
 column of the link, and $\beta$ the class's coefficients. The cost of a route is the sum of its links' costs; a
 positive cost is worse, and utility is minus cost. The mode's alternative-specific constant (ASC, the coefficient
-`is_<mode>`) is part of no cost: only the choice of mode adds it (see [The choice of mode](mode-choice)). A class that gives no coefficient at all
+`asc_<mode>`) is part of no cost: only the choice of mode adds it (see [The choice of mode](mode-choice)). A class that gives no coefficient at all
 is time-only: its coefficient on every time is 1 and on everything else 0, so that its cost is minutes. The units
 of a cost are those its coefficients make: on the built-in cases one unit is worth 10 minutes of driving (a
 coefficient of 0.1 per minute).
@@ -32,20 +32,30 @@ of the routes and of the modes takes them, and transit sums its parts of a journ
 | `transit_transfer_wait_min` | each later wait | min |
 | `transit_transfer_walk_min` | the walks between two rides | min |
 | `transit_transfers` | each boarding after the first | transfers |
-| `money_eur` | money: tolls on car links (`toll_eur`) and transit fares (`fare_eur`) | euros |
+| `transit_fare_eur` | the fare of a transit line, paid at each boarding (`fare_eur`) | euros |
+| `cost_per_eur` | nothing in a cost: the cost units a euro is worth to the class, which the appraisal divides by to give a benefit in euros | euros |
 | `car_ln_path_size`, `bike_ln_path_size`, `walk_ln_path_size`, `transit_ln_path_size` | the natural logarithm of a route's path size, in the logit among a mode's routes (see below) | none |
-| `is_car`, `is_bike`, `is_walk`, `is_transit` | the mode's alternative-specific constant (ASC): part of no cost; the choice of mode adds it to the mode's logsum | none |
+| `asc_car`, `asc_bike`, `asc_walk`, `asc_transit` | the mode's alternative-specific constant (ASC): part of no cost; the choice of mode adds it to the mode's logsum | none |
 | `<mode>.<column>` (mode `car`, `bike` or `walk`) | the link column of that name, for example `bike.secondary_m` | the column's own |
 
-The names are openmobisim's (but for the path-size coefficients of bikes, walkers and transit, which are
-openmobinet's own), so that a class reads the same in both models. A coefficient not given is 0.
+The names are openmobisim's, so that a class reads nearly the same in both models, with three differences: the
+path-size coefficients of bikes, walkers and transit are openmobinet's own; openmobisim's one coefficient on euros
+is two here, each with one job (`transit_fare_eur` prices a fare, `cost_per_eur` turns cost units into euros); and
+its constants are named `asc_<mode>`. A coefficient not given is 0.
 
 ## Tolls and fares
 
-A link column `toll_eur` is a toll paid by car, priced at the class's `money_eur`: a class with `money_eur = 0.6`
-pays 1.2 for a toll of 2 euros. A class that gives its own coefficient `car.toll_eur` prices the toll by it
-instead (0 makes the toll free for that class). Cyclists and walkers pay no toll. A transit line's `fare_eur` is
-paid at each boarding of the line, also at `money_eur`.
+A link column `toll_eur` is a toll paid by car, in euros. Like any other link column it enters a class's cost only
+through the class's coefficient on it, `car.toll_eur` (see [A link attribute in the cost](#a-link-attribute-in-the-cost)):
+a class with `car.toll_eur = 0.6` pays 1.2 for a toll of 2 euros, and a class without it pays no toll. A run, an
+assignment of cars or the skims of cars warn once of the classes priced by car without it on links that carry a
+toll (`tolls_not_priced`). Cyclists and walkers pay no toll. A transit line's `fare_eur` is paid at each boarding
+of the line, at the class's `transit_fare_eur`.
+
+The coefficient `cost_per_eur` prices nothing: it is the number of cost units a euro is worth to the class, and the
+appraisal divides a benefit by it to give it in euros (see [Appraisal](appraisal)), as a logsum divided by it is in
+euros. On the built-in cases `transit_fare_eur` and `cost_per_eur` are both 0.6, the value of openmobisim's one
+coefficient on euros; their classes give no `car.toll_eur`, and their links carry no toll.
 
 ## Car equivalents and barred links
 
@@ -108,8 +118,9 @@ import openmobinet as omn
 
 classes = omn.Classes({
     "commuter": {"coefficients": {"car_drive_min": 0.1, "bike_ride_min": 0.12, "walk_min": 0.165,
-                                  "money_eur": 0.6, "car_ln_path_size": -1.0, "is_car": 0.3}},
-    "lorry": {"coefficients": {"car_drive_min": 0.2, "money_eur": 0.3},
+                                  "car.toll_eur": 0.6, "transit_fare_eur": 0.6, "cost_per_eur": 0.6,
+                                  "car_ln_path_size": -1.0, "asc_car": 0.3}},
+    "lorry": {"coefficients": {"car_drive_min": 0.2, "car.toll_eur": 0.3, "cost_per_eur": 0.3},
               "car_equivalent": 2.5, "barred": "no_lorries"},
 })
 print(classes.table().T)

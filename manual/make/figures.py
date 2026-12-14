@@ -52,7 +52,7 @@ def run_figures():
     pair = result.modes[(result.modes["origin"] == "z037") & (result.modes["destination"] == "z026")]
     shares = pair.groupby("mode")["trips_per_h"].sum()
     routes = result.routes[(result.routes["origin"] == "z037") & (result.routes["destination"] == "z026")]
-    modes = result.iterations[result.iterations["model"] == "modes"]
+    modes = result.iterations[result.iterations["loop"] == "modes"]
     print(f"z037 to z026: {shares.sum():.0f} trips/h; " + ", ".join(f"{m} {100 * v / shares.sum():.1f} % over {routes.loc[routes['mode'] == m, 'route'].nunique()} routes" for m, v in shares.items()))
     print(f"mode iterations {len(modes)}, mode gap {modes['gap'].iloc[-1]:.4f}; riders per hour, the most on a stretch {result.lines['flow'].max():.0f}")
 

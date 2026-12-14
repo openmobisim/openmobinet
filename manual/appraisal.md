@@ -32,8 +32,9 @@ and $c$ its price:
 
 $$\Delta CS = \sum_{i \ne j} \sum_k \sum_m \tfrac{1}{2} \left(T^0_{ijkm} + T^1_{ijkm}\right)\left(c^0_{ijkm} - c^1_{ijkm}\right) / \beta_k ,$$
 
-$\beta_k$ the class's coefficient `money_eur` (cost units per euro), so that the benefit is in euros per hour; every
-part of the cost (minutes driven, waited, walked; euros paid) is turned into euros by the class's own trade-offs.
+$\beta_k$ the class's coefficient `cost_per_eur` (the cost units a euro is worth to the class), so that the benefit is
+in euros per hour; every part of the cost (minutes driven, waited, walked; euros paid) is turned into euros by the
+class's own trade-offs.
 The total trips of a pair are fixed in `omn.run`, so a market's new users are travellers who left another mode of
 the same pair: they count once as leaving one market and once as joining the other.
 
@@ -80,7 +81,7 @@ alone (warning `routes_without_network`). The columns `cost_base` and `cost_scen
 On DOTNET, with the ten bike links `bike:21-15`, `bike:15-21`, `bike:15-9`, `bike:9-15`, `bike:9-3`, `bike:3-9`,
 `bike:3-4`, `bike:4-3`, `bike:4-5` and `bike:5-4` (from z039 towards z020) at 20 km/h instead of 15, and the runs made
 as below (cars by DUE to a gap of 0.000001), the rule of half on the mean costs made 660 of 3 240 bike markets lose,
-27.7 euros per hour in all; per route none loses, and the bikes gain 1 451.0 euros per hour instead of 1 597.0.
+27.7 euros per hour in all; per route none loses, and the bikes gain 1 451.1 euros per hour instead of 1 597.2.
 
 It is not the logsum: a logsum over $n$ routes of equal cost is that cost less up to `nest_scale` $\ln n$, a bonus for
 having several routes that no traveller pays (see [The choice of mode](mode-choice)).
@@ -168,30 +169,30 @@ def run(network, **settings):
 
 base = run(dotnet.network)
 again = run(dotnet.network, mode_gap=0.001, mode_iterations=100)         # the base, its mode loop converged further
-appraisal.rule_of_half(base, again)["benefit_eur_h"].sum()               # the floor: 89.0 euros per hour
+appraisal.rule_of_half(base, again)["benefit_eur_h"].sum()               # the floor: 82.5 euros per hour
 
 wider = dotnet.network.update(["car:32-26"], capacity_veh_h=465)          # the most congested car link, 310 veh/h, +50 %
 road = run(wider)
 benefit = appraisal.rule_of_half(base, road)
-benefit.groupby("mode")["benefit_eur_h"].sum()                            # car 487.5 euros per hour, the other modes 0
-yearly = benefit["benefit_eur_h"].sum() * 500                             # 500 hours a year: 243 766 euros
-appraisal.net_present_value(yearly, 2_000_000, 0.04, 30, upkeep=200_000)  # -1 243 204 euros
-appraisal.benefit_cost_ratio(yearly, 2_000_000, 0.04, 30, upkeep=200_000) # 0.77
+benefit.groupby("mode")["benefit_eur_h"].sum()                            # car 458.4 euros per hour, the other modes 0
+yearly = benefit["benefit_eur_h"].sum() * 500                             # 500 hours a year: 229 217 euros
+appraisal.net_present_value(yearly, 2_000_000, 0.04, 30, upkeep=200_000)  # -1 494 783 euros
+appraisal.benefit_cost_ratio(yearly, 2_000_000, 0.04, 30, upkeep=200_000) # 0.73
 ```
 
 The base stops its mode loop after 5 iterations at the default `mode_gap` of 0.005 (about 8 s); the second run needs
-63 mode iterations for 0.001 (about 80 s). Their floor, 89.0 euros per hour, comes almost all from the mode loop:
-a car gap ten times smaller moves the benefit by 11 euros per hour. Part of the error is common to two runs made
-alike and cancels in their difference: the wider road gains 487.5 euros per hour at the default `mode_gap` and 460.3
+42 mode iterations for 0.001 (about 60 s). Their floor, 82.5 euros per hour, comes almost all from the mode loop:
+a car gap ten times smaller moves it by 4 euros per hour. Part of the error is common to two runs made alike and
+cancels in their difference: the wider road gains 458.4 euros per hour at the default `mode_gap` and 464.5
 when both runs are asked for 0.001.
 
 The street `car:32-26` is a residential street of 1 km at 30 km/h, loaded to 1.89 times its capacity. With 50 % more
-capacity it draws 263 more cars an hour (587 to 850 veh/h) and its time falls from 5.86 to 5.35 minutes. The car's
-hours fall from 2 774.7 to 2 735.1 per hour (`appraisal.vehicle_hours`), its kilometres rise from 114 122 to 114 190
-per hour (`appraisal.vehicle_km`) and its CO2 from 17 118 to 17 128 kg per hour at 150 g per kilometre
+capacity it draws 264 more cars an hour (587 to 851 veh/h) and its time falls from 5.86 to 5.37 minutes. The car's
+hours fall from 2 773.6 to 2 739.8 per hour (`appraisal.vehicle_hours`), its kilometres rise from 114 074 to 114 253
+per hour (`appraisal.vehicle_km`) and its CO2 from 17 111 to 17 138 kg per hour at 150 g per kilometre
 (`appraisal.emissions`): drivers come to the faster street from longer routes. With the illustrative values above (a
 discount rate of 4 %, 30 years, an investment of 2 M€ and 200 k€ a year of upkeep) the project is not worth its cost.
-Not every market gains: 1 262 of 18 680 lose, 3.0 euros per hour in all against 490.5 gained, most of them from the
+Not every market gains: 1 372 of 18 680 lose, 3.6 euros per hour in all against 462.0 gained, most of them from the
 zone at the street's downstream end.
 
 ```{figure} _static/figures/appraisal_dotnet.png
@@ -211,7 +212,7 @@ Each is counted under its name and shown once per call, and the work goes on (se
 | `markets_without_a_price` | A market has trips in one run but no route in one of them; the rule of half needs a price in both, so it is left out. |
 | `links_not_in_network` | A link of the result is not in the network given for the kilometres or the emissions; it counts as 0 km. |
 | `missing_factors` | The emission factor of a used link is not a number; the link counts as emitting nothing. |
-| `no_money_coefficient` | A class has no `money_eur`; its benefit in euros is missing. |
+| `no_cost_per_eur` | A class has no `cost_per_eur`; its benefit in euros is missing. |
 | `routes_without_network` | A run opened from a folder keeps no network, so a route it lacks is priced by the bound on its market's mean cost, not by its links; give the result its network (`result.network = network`). |
 | `classes_differ` | The two runs have different classes; their costs are not comparable. |
 | `zero_costs` | A project has neither investment nor upkeep; it has no benefit-cost ratio. |

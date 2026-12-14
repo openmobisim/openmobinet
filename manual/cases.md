@@ -50,9 +50,10 @@ bike. Each demand row names the modes its trips may use, separated by semicolons
 
 Reading Delft warns about 909 stops of the national timetable that are more than 1 500 m from every node of its
 walking network (`stops_far_from_network`: the lines' vehicles pass them, nobody boards or alights there) and about
-114 demand rows inside one zone (`intrazonal_trips`). The classes of both cases have openmobisim's coefficients (0.1 per minute
-of driving, riding a bike or in a vehicle, 0.165 per minute walked, 0.145 per minute waited, 0.5 per transfer,
-0.6 per euro; see [Classes and costs](classes-and-costs)).
+114 demand rows inside one zone (`rows_inside_one_zone`). The classes of both cases have openmobisim's coefficients (0.1
+per minute of driving, riding a bike or in a vehicle, 0.165 per minute walked, 0.145 per minute waited, 0.5 per
+transfer, 0.6 per euro, its one coefficient on euros given here as two of that value: `transit_fare_eur` for a fare
+and `cost_per_eur` for the appraisal; see [Classes and costs](classes-and-costs)).
 
 ```python
 import openmobinet as omn
@@ -126,6 +127,10 @@ zones are network nodes, with no centroid and no connector, and one class, `ever
 - **GMNS Plus** ([github.com/HanZhengIntelliTransport/GMNS_Plus_Dataset](https://github.com/HanZhengIntelliTransport/GMNS_Plus_Dataset)):
   `omn.convert.from_gmns(folder)` reads a folder's `node.csv`, `link.csv` and `demand.csv`; the docstring of
   `from_gmns` gives how each column is read.
+
+The toll of either format (TNTP's `toll`, GMNS's `vdf_toll`) is kept as the link column `toll`, in the file's own
+unit. No cost reads it unless a class gives a coefficient on it, `car.toll` (see
+[Classes and costs](classes-and-costs)): the converted case's one class, time-only, pays no toll.
 
 The terms of the Transportation Networks for Research: its data sets are for academic research purposes only,
 users are responsible for any result or conclusion obtained with them, and a publication that relies on one names

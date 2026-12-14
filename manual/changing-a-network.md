@@ -84,7 +84,7 @@ network = omn.case("dotnet").network
 # Twice the capacity on both directions of one street (vehicles per hour, one value per link).
 wider = network.update(["car:7-8", "car:8-7"], capacity_veh_h=[7032.0, 6982.0])
 
-# A toll of 2 euros on the same street: the column toll_eur, priced by each class's money_eur.
+# A toll of 2 euros on the same street: the column toll_eur, priced by each class's coefficient car.toll_eur.
 tolled = network.with_column("toll_eur", pd.Series({"car:7-8": 2.0, "car:8-7": 2.0}))
 
 # A new road between two nodes, both directions; its length is the straight line between them.
@@ -107,5 +107,14 @@ print(extended.links.tail(2)[["link_id", "length_m"]])
 409  car:8-13  1411.999467
 ```
 
-The toll is priced at the classes' `money_eur`: on DOTNET 0.6 per euro, so 2 euros cost 1.2, as much as 12
-minutes of driving at 0.1 per minute (see [Classes and costs](classes-and-costs)).
+A toll is priced only by a class's coefficient `car.toll_eur`, which DOTNET's classes do not give: a run on the
+tolled network without it prices no toll and warns of each class (`tolls_not_priced`). Given at 0.6 per euro, as
+DOTNET prices a euro of a fare, 2 euros cost 1.2, as much as 12 minutes of driving at 0.1 per minute (see
+[Classes and costs](classes-and-costs)):
+
+```python
+classes = omn.case("dotnet").classes.to_dict()
+for one in classes.values():
+    one["coefficients"]["car.toll_eur"] = 0.6
+paying = omn.Classes(classes)
+```

@@ -126,7 +126,7 @@ A `Search` with five parts:
 | Part | What it holds |
 |---|---|
 | `best` | The best selections, one row each: for `genetic` the fittest, for `nsga2` the first front of the last population. |
-| `history` | One row per generation: `generation`, `evaluations` (different selections evaluated so far), and for `genetic` the `best` and `mean` fitness with the penalty of the population (the mean over the fitnesses that are numbers), for `nsga2` the size of the population's first front (`front_size`) and how many selections of the population are `within_budget`. |
+| `history` | One row per generation: `generation`, `evaluations` (different selections evaluated so far), and for `genetic` the `best` and `mean` fitness with the penalty of the population (the mean over the fitnesses that are numbers), for `nsga2` the size of the population's first front (`front_size`) and how many selections of the population are within the budget (`n_within_budget`). |
 | `evaluated` | Every selection evaluated, one row each, in the order they were met. |
 | `seconds` | The run time of the search. |
 | `warnings` | The count of each warning (below). |
@@ -134,8 +134,9 @@ A `Search` with five parts:
 The rows of `best` and `evaluated` have `selection` (the selection as a string of 0 and 1, such as `"1001"`),
 `projects` (the names of the projects built, from the keys of `costs`), the objective (`value`, what `fitness`
 returned, and `penalised`, the value less the penalty, for `genetic`; one column per objective for `nsga2`; minus
-infinity, in every objective, when the fitness or one of its objectives is not a finite number), `cost`,
-`within_budget` and `generation` (the generation that first met it).
+infinity, in every objective, when the fitness or one of its objectives is not a finite number), `cost_eur` (the
+sum of its projects' costs, in euros), `within_budget` (true or false) and `generation` (the generation that first
+met it).
 
 ## An example: DOTNET
 
@@ -145,7 +146,7 @@ and `car:25-26`) at a net present value of 5.12 million euros. Trying all 16 sel
 the budget to be `0011` (`car:25-26` and `car:13-14`) at 5.62 million euros: four generations of at most eight
 selections were too few to meet it. With four projects, trying every selection is cheaper and sure; a search pays
 when the selections are too many to try. The two differ by 0.50 million euros, about 58 euros per hour over 30 years
-of 500 hours, less than the noise floor of two runs at the default `mode_gap` (89 euros per hour, see
+of 500 hours, less than the noise floor of two runs at the default `mode_gap` (82.5 euros per hour, see
 [Appraisal](appraisal)): at that precision the two selections are not told apart.
 
 ## How many evaluations
@@ -155,7 +156,7 @@ take about 1.7 s, so a search of 50 selections over 50 generations (at most 2 50
 and a lecture-sized search of 100 over 50 more than two hours. Three things help:
 
 - **A looser gap for the search.** At a gap of 0.0001 instead of 0.000001 a run takes 1.2 s instead of 5 to 7 s,
-  and the benefit of a wider street on DOTNET moves from 487.5 to 482.9 euros per hour (0.9 %). Check the best
+  and the benefit of a wider street on DOTNET moves from 458.4 to 482.9 euros per hour (5.3 %). Check the best
   selections again at a small gap.
 - **Every selection once, when the projects are few.** Ten projects have 1 024 selections: evaluated once each (about
   half an hour on DOTNET) and kept as a table, they let the searches run in seconds with `fitness` reading the

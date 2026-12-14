@@ -122,7 +122,7 @@ On the built-in case DOTNET it is empty. On Delft it has 179 rows: 29 `zone off 
 one mode does not reach (13 by bike, 13 on foot, 3 by car), and 150 `zones not reached`, one for each of the 50
 zones and each of the three road modes, each zone unable to reach between 3 and 49 of the others by that mode
 (those outside zones among them). A demand row between two zones that a mode does not join has no route by that
-mode: a run counts it under `trips_without_route` and leaves the mode out of the row's choice.
+mode: a run counts it under `modes_without_route` and leaves the mode out of the row's choice.
 
 ## The zones of the built-in cases
 
