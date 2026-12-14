@@ -135,15 +135,84 @@ def test_the_steps_of_the_mode_loop_are_one_over_n_plus_one():
     assert loop[loop["loop"] == "modes"]["step"].tolist()[:3] == pytest.approx([1 / 2, 1 / 3, 1 / 4], rel=1e-15)
 
 
-def hand_loop(iterations):
-    """The car shares and mode gaps of the loop worked out by hand on `car_or_bike`: s(n) = s(n - 1) + (T(s(n - 1))
-    - s(n - 1)) / (n + 1) from s0, and the gap 2 |s - T(s)| of each iteration."""
+def hand_loop(iterations, step=None):
+    """The car shares and mode gaps of the loop worked out by hand on `car_or_bike`: s(n) = s(n - 1) + a(n) (T(s(n -
+    1)) - s(n - 1)) from s0, a(n) = 1 / (n + 1) (successive averages) or the constant `step`, and the gap 2 |s - T(s)|
+    of each iteration."""
     share, gaps = S0, []
     for n in range(1, iterations + 1):
         gaps.append(2.0 * abs(share - car_share_at(share)))
         if n < iterations:
-            share += (car_share_at(share) - share) / (n + 1)
+            share += (car_share_at(share) - share) * (1.0 / (n + 1) if step is None else step)
     return share, gaps
+
+
+# The mode loop's step `mode_step`: "msa" (successive averages) or a constant in (0, 1]. Near the fixed point s* the
+# error e = s - s* of a constant step s_c follows e(n + 1) = e(n) (1 - s_c (1 - lambda)), lambda = dT/ds at s*: the
+# loop settles exactly when |1 - s_c (1 - lambda)| < 1. On `car_or_bike` lambda = -P (1 - P) dc/ds is about -0.32, so
+# every step in (0, 1] settles at the fixed point that test 7 finds by bisection (the slowest here, 0.25, by a factor
+# of 0.67 an iteration: 60 iterations take its error below 0.0000000001).
+@pytest.mark.parametrize("step", [0.25, 0.5, 1.0])
+def test_a_constant_mode_step_reaches_the_fixed_point_of_car_and_bike(step):
+    assert share_of(car_or_bike(mode_step=step, mode_iterations=60, mode_gap=0.0), "car") == pytest.approx(fixed_point(), abs=1e-9)
+
+
+def test_the_steps_of_a_constant_mode_step_are_that_step():
+    loop = car_or_bike(mode_step=0.5, mode_iterations=4, mode_gap=0.0).iterations
+    assert loop[loop["loop"] == "modes"]["step"].tolist()[:3] == [0.5, 0.5, 0.5]
+
+
+def test_a_constant_mode_step_moves_the_mode_demands_as_by_hand():
+    # s(n) = s(n - 1) + 0.75 (T(s(n - 1)) - s(n - 1)) from s0, three iterations.
+    share, _ = hand_loop(3, step=0.75)
+    assert share_of(car_or_bike(mode_step=0.75, mode_iterations=3, mode_gap=0.0), "car") == pytest.approx(share, rel=1e-9)
+
+
+# Strong feedback: the same two zones with 4 000 trips/h. The car's cost c(s) = 0.1 * 10 * (1 + 0.15 (4 s)^4) at the
+# car share s; at the fixed point (bisection) s* = 0.371 and lambda = -s* (1 - s*) dc/ds = -1.83, below -1: a step of 1
+# swings for ever (factor -1.83), a step of 0.5 settles (factor 1 - 0.5 x 2.83 = -0.415).
+STRONG = 4000.0
+
+
+def strong_fixed_point_and_lambda():
+    def target(s):
+        return 1.0 / (1.0 + math.exp(0.1 * bpr(10.0, STRONG * s, 1000.0) - 1.2))
+
+    low, high = 0.0, 1.0
+    for _ in range(200):
+        middle = 0.5 * (low + high)
+        low, high = (middle, high) if middle < target(middle) else (low, middle)
+    s = 0.5 * (low + high)
+    return s, -s * (1.0 - s) * 0.1 * 10.0 * 0.15 * 4.0 * (STRONG / 1000.0) ** 4 * s**3
+
+
+def strong_feedback(step, iterations=100):
+    network = network_of([car("car", 10.0, 1000.0), bike("bike", 3000.0)])
+    return run(network, [("A", "B", "c", "car;bike", STRONG)], mode_step=step, mode_iterations=iterations, mode_gap=1e-6)
+
+
+@pytest.mark.parametrize("step", [1.0, 0.5])
+def test_a_constant_mode_step_settles_exactly_when_the_recurrence_shrinks_the_error(step):
+    _, lam = strong_fixed_point_and_lambda()
+    settles = abs(1.0 - step * (1.0 - lam)) < 1.0
+    assert (strong_feedback(step).record["found"]["stopped_by"] == "mode_gap") == settles
+
+
+def test_near_the_fixed_point_a_constant_mode_step_shrinks_the_mode_gap_by_the_factor_of_the_recurrence():
+    _, lam = strong_fixed_point_and_lambda()
+    loop = strong_feedback(0.5).iterations
+    gaps = loop[loop["loop"] == "modes"]["gap"].to_numpy()
+    assert gaps[-1] / gaps[-2] == pytest.approx(abs(1.0 - 0.5 * (1.0 - lam)), rel=1e-3)
+
+
+def test_the_record_names_the_mode_step():
+    assert car_or_bike(mode_step=0.5, mode_iterations=1).record["settings"]["mode_step"] == 0.5
+
+
+@pytest.mark.parametrize("step", [0, 0.0, 1.5, -0.5, float("nan"), "average", True, None])
+def test_mode_step_is_msa_or_a_number_above_0_and_at_most_1(step):
+    with pytest.raises(ValueError, match="mode_step"):
+        car_or_bike(mode_step=step)
 
 
 def test_the_loop_stops_at_the_first_mode_gap_at_or_below_mode_gap():

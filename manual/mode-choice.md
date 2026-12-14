@@ -2,7 +2,8 @@
 
 `omn.run(network, demand, classes, transit, **settings)` shares each demand row's trips among the modes the row
 names, and assigns each mode its share by its own assignment. Car times depend on the car flows, so the shares
-and the car flows are found together, by a loop of successive averages.
+and the car flows are found together, by a loop that moves the trips of each mode a step at a time towards the
+shares at the costs found.
 
 ## The nested logit
 
@@ -86,7 +87,20 @@ The loop works on the mode demands $D$: the trips of each row by each mode.
    of 0.005 means that about 0.25 % of the trips that have a choice would change mode. Stop when it is at most
    `mode_gap`, after `mode_iterations` iterations, or after `mode_seconds` seconds; the iteration that stops takes
    no step.
-4. Move $D \leftarrow D + (T - D)/(n+1)$ and go back to 2.
+4. Move $D \leftarrow D + a_n (T - D)$ and go back to 2. The step $a_n$ is `mode_step`: with `"msa"`, successive
+   averages, $a_n = 1/(n+1)$; with a number in $(0, 1]$, that constant step at every iteration.
+
+**The step.** Successive averages converge wherever the loop has a fixed point, but slowly: $D$ after $n$ iterations
+is an average in which the start, the shares at free-flow costs, keeps its weight $1/(n+1)$. A constant step $a$
+forgets the start. Near the fixed point the error $e$ of the mode demands follows
+
+$$e_{n+1} = e_n \left(1 - a\,(1 - \lambda)\right),$$
+
+with $\lambda$ the response of the target to the mode demands at the fixed point (below 0 for the car, whose
+cost rises with its trips; for one pair of zones $\lambda = -P(1-P)\, dc/ds$, $s$ the car's share). The loop settles
+when $|1 - a(1 - \lambda)| < 1$: every step in $(0, 1]$ when $-1 < \lambda \le 0$, and with strong feedback
+($\lambda < -1$) a step of 1, which takes the target whole, swings between two states for ever while a step of 0.5
+settles as long as $\lambda > -3$.
 
 Bike, walking and transit times do not depend on flow: their costs are found once, and they are assigned once,
 with the last $D$ (their loadings are in proportion to the trips, so assigning them at every iteration would change
@@ -96,6 +110,7 @@ nothing).
 |---|---|---|---|
 | `routes` | a dict by mode | car `logit` (link-based SUE), bike `logit`, walk `shortest`, transit `strategies` | How each mode is assigned, for example `routes={"car": "shortest"}` for cars at the DUE; the modes not named keep their default. |
 | `mode_gap` | none | 0.005 | The mode gap at which the loop stops (about 0.25 % of the trips that have a choice of mode would change mode). |
+| `mode_step` | none | `msa` | The loop's step: `"msa"`, successive averages ($1/(n+1)$), or a number above 0 and at most 1, the same at every iteration. |
 | `mode_iterations` | iterations | 50 | The most iterations of the loop. |
 | `mode_seconds` | s | 3 600 | The most seconds of the loop, from the run's start (each car equilibrium has its own limit, `max_seconds`). |
 | `intrazonal_trips` | none | `left_out` | Whether the trips inside one zone enter the choice of mode: `left_out` or `chosen` (above). |
