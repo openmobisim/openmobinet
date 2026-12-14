@@ -58,7 +58,7 @@ class RouteSet:
         self.arcs = np.concatenate(flat).astype(int) if flat else np.empty(0, dtype=int)
         self.route = np.repeat(np.arange(len(flat)), [len(arcs) for arcs in flat])
         self._known, self._link_marks = None, None
-        #: With a largest size (`add`): the routes found for a full set and left out, and how many took another's place.
+        #: With a largest size (`add`): the routes found for a full set that have not joined, and how many took another's place.
         self.left_out, self.replaced = set(), 0
         self._measure()
 
@@ -78,12 +78,13 @@ class RouteSet:
         path sizes are taken again over each pair's whole set.
 
         Two rules may hold a route back. They read the links' costs now, `arc_cost`, and take each pair's routes
-        found cheapest first. `cheaper`: a route joins only when it costs no more than the costliest route of its
-        pair's set. `cap` (above 0): a set never holds more routes than that. A route found for a full set is left
-        out (`left_out` keeps it, to be counted); or, with `replace`, when it costs less than the set's costliest
-        route (of equal cost the one that comes first) it takes that route's place: its place in every vector over
-        the routes, so the flow of the route that leaves is from then on its own. A route that has left a set never
-        joins it again: an unused route looks cheap, so two routes could take each other's place for ever.
+        found cheapest first, in whatever order they are given. `cap` (above 0): a set never holds more routes than
+        that. A route found for a full set is left out (`left_out` keeps it while it has not joined, to be counted);
+        or, with `replace`, when it costs less than the set's costliest route (of equal cost the one that comes
+        first) it takes that route's place: its place in every vector over the routes, so the flow of the route that
+        leaves is from then on its own. A route that has left a set never joins it again: an unused route looks
+        cheap, so two routes could take each other's place for ever. `cheaper`: a route joins a set with room only
+        when it costs no more than the set's costliest route.
 
         Returns the number of routes that joined (`replaced` counts those that took another's place)."""
         pair, lengths = np.asarray(pair), np.asarray(lengths)
@@ -108,20 +109,23 @@ class RouteSet:
                     sets[pair[i]] = {int(at): float(held_cost[at]) for at in places[pair[i]]}
                 mine = sets[pair[i]]
                 costliest = max(mine, key=mine.get, default=None)
-                if cheaper and mine and found_cost[i] > mine[costliest]:
-                    continue
                 if cap > 0 and len(mine) >= cap:
                     if not (replace and found_cost[i] < mine[costliest]):
                         self.left_out.add(marks[i])
                         continue
+                    # The routes are taken cheapest first, so a route that joined at this search (a key below 0)
+                    # never costs more than this one: the costliest is a route the set held, and its key a place.
                     place = costliest
                     del mine[place]
+                elif cheaper and mine and found_cost[i] > mine[costliest]:
+                    continue
                 mine[-1 - i if place is None else place] = float(found_cost[i])
             if place is None:
                 new.append(i)
             else:
                 swaps[place] = i
             self._known.add(marks[i])
+            self.left_out.discard(marks[i])
         if not new and not swaps:
             return 0
         if swaps:  # each route that leaves gives its place, and its links' entries, to the route that takes it

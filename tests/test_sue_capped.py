@@ -15,6 +15,7 @@ import pytest
 from test_sue_link_based import THREE_LINKS, bisect, bpr, by_links, logit_root, numbers, parallel, run, sioux_falls, watched  # noqa: F401 (a fixture)
 
 import openmobinet as omn
+from openmobinet.logit import RouteSet
 
 # Five links side by side, 10 to 14 min, 1 000 veh/h each, 6 000 veh/h, nest_scale 1. Without a largest size the set
 # takes them all, in that order: all 6 000 on link one take 10 * (1 + 0.15 * 6 ** 4) = 1 954 min, so link two (11
@@ -120,6 +121,87 @@ def test_a_route_that_left_a_set_never_joins_it_again():
     assert by_links(result.routes, "flow") == pytest.approx(expected, rel=1e-9)
 
 
+def test_the_links_times_are_taken_again_after_a_route_took_anothers_place():
+    # The four links by Frank and Wolfe's step. The search comes at the first iteration whose residual on links one,
+    # two and three, by hand from the iteration's flows, is at or under `search_gap` (0.001); link four then has link
+    # three's flow, and the residual the loop goes on with is that on links one, two and four at the times of those
+    # flows: by hand, the links' times, the logit's target (nest_scale 1) and sum |f - target| / 3 000 (0.0496).
+    seen, _ = watched(parallel(FOUR_LINKS, 3000.0), method="frank_wolfe", nest_scale=1.0, seed_routes=3, link_penalty=0.0, cap_routes=3, at_cap="replace")
+
+    def residual(flows, links):
+        times = np.array([bpr(t0, f, c) for (_, t0, c), f in zip(links, flows)])
+        return np.abs(flows - 3000.0 * np.exp(-times) / np.exp(-times).sum()).sum() / 3000.0
+
+    flows, seen_residual = next((flows, gap) for _, flows, gap in seen if residual(flows, FOUR_LINKS[:3]) <= 1e-3)
+    assert seen_residual == pytest.approx(residual(flows, [FOUR_LINKS[0], FOUR_LINKS[1], FOUR_LINKS[3]]), rel=1e-9)
+
+
+# Links one (10 min) and two (12 min), 1 000 veh/h each, and three (20 min, no capacity); 2 000 veh/h, nest_scale 1,
+# at most two routes, three looked at per search. The set starts from links one and two, whose SUE (by bisection:
+# 12.63 and 12.94 min) stays under 20 min: link three, new at every search, costs more than the set's costliest route.
+DEARER = [("one", 10.0, 1000.0), ("two", 12.0, 1000.0), ("three", 20.0, np.nan)]
+
+
+def dearer_run(**settings):
+    return run(parallel(DEARER, 2000.0), nest_scale=1.0, seed_routes=2, search_routes=3, cap_routes=2, at_cap="replace", **settings)
+
+
+def test_with_replace_a_new_route_dearer_than_the_sets_costliest_takes_no_place():
+    # The set stays links one and two: their SUE, by bisection in the test.
+    assert by_links(dearer_run(gap=1e-11).routes, "flow") == pytest.approx(logit_root(DEARER[:2], 2000.0, 1.0), rel=1e-9)
+
+
+@pytest.mark.parametrize("join_rule", ["new", "cheaper"])
+def test_with_replace_a_new_route_that_takes_no_place_is_counted_as_left_out(join_rule):
+    # Link three, the one route left out, however many searches find it and whatever the joining rule.
+    assert dearer_run(join_rule=join_rule).record["found"]["route_sets"]["routes_left_out"] == 1
+
+
+# Links one (10 min) and two (11 min), 1 000 veh/h each, `narrow` (12 min, 100 veh/h) and `flat` (12.5 min, no
+# capacity); 2 000 veh/h, nest_scale 1, at most two routes, four looked at per search. The set starts from links one
+# and two; at their SUE (by bisection: 12.03 and 12.19 min) `narrow`, empty, takes 12 min and the place of link two,
+# and `flat` (12.5 min) costs more than what is then the set's costliest route (12.03 min): it is left out. With link
+# two's 921 veh/h `narrow` takes far longer; at the SUE of links one and `narrow` (26.6 and 29.0 min) `flat` costs
+# less than the set's costliest route, and takes the place of `narrow`.
+LATER = [("one", 10.0, 1000.0), ("two", 11.0, 1000.0), ("narrow", 12.0, 100.0), ("flat", 12.5, np.nan)]
+
+
+def test_with_replace_a_route_left_out_at_one_search_can_take_a_place_at_a_later_one():
+    # So the loop ends at the SUE of links one and `flat` (by bisection in the test).
+    result = run(parallel(LATER, 2000.0), nest_scale=1.0, seed_routes=2, search_routes=4, cap_routes=2, at_cap="replace", gap=1e-11)
+    assert by_links(result.routes, "flow") == pytest.approx(logit_root([LATER[0], LATER[3]], 2000.0, 1.0), rel=1e-9)
+
+
+def test_a_route_that_took_a_place_in_the_end_is_not_counted_as_left_out():
+    # `flat` was left out at one search and joined at the next: no route is left out at the end.
+    result = run(parallel(LATER, 2000.0), nest_scale=1.0, seed_routes=2, search_routes=4, cap_routes=2, at_cap="replace")
+    assert result.record["found"]["route_sets"]["routes_left_out"] == 0
+
+
+def test_with_replace_a_new_route_of_the_cost_of_the_sets_costliest_takes_no_place():
+    # Links of 10, 12 and 12 min without capacities, at most two routes, three looked at per search, the set started
+    # from link one: one of the links of 12 min joins, and the other, which costs the same and not less, takes no place.
+    result = run(parallel([("one", 10.0, np.nan), ("two", 12.0, np.nan), ("three", 12.0, np.nan)], 100.0), seed_routes=1, search_routes=3, cap_routes=2, at_cap="replace")
+    assert result.record["found"]["route_sets"]["routes_replaced"] == 0
+
+
+# One route a pair: nothing to find an equilibrium between.
+ONE_ROUTE = [("one", 10.0, 1000.0), ("two", 12.0, 2000.0)]
+
+
+def test_at_a_cap_of_one_replace_is_taken_as_keep_and_every_trip_stays_on_the_route_the_set_starts_from():
+    # All 2 000 veh/h on link one, the cheapest at free-flow times, although it then takes 10 * (1 + 0.15 * 2 ** 4) =
+    # 34 min against link two's 12: the all-or-nothing loading.
+    assert by_links(run(parallel(ONE_ROUTE, 2000.0), cap_routes=1, at_cap="replace").routes, "flow") == {"one": 2000.0}
+
+
+def test_replace_at_a_cap_of_one_is_warned_of_once():
+    case = parallel(ONE_ROUTE, 2000.0)
+    with pytest.warns(omn.TableWarning, match="^replace_at_a_cap_of_one") as caught:
+        omn.assign(case.network, case.demand, mode="car", routes="logit", cap_routes=1, at_cap="replace")
+    assert len([one for one in caught if str(one.message).startswith("replace_at_a_cap_of_one")]) == 1
+
+
 # Properties of the replacement on Sioux Falls: at most two routes a pair, a search at every iteration, so that many
 # routes take another's place.
 REPLACING = dict(cap_routes=2, at_cap="replace", search_gap=np.inf, gap=0.0)
@@ -207,19 +289,32 @@ def test_a_set_started_with_three_routes_holds_the_three_routes_of_the_route_set
     assert result.routes.groupby(["origin", "destination"])["links"].agg(set).to_dict() == expected
 
 
-def test_a_set_asked_to_start_with_more_routes_than_the_cap_starts_with_the_cap_and_is_warned_of_once():
-    # Seven links side by side, no congestion: four asked for the start, at most two held.
+def test_a_set_asked_to_start_with_more_routes_than_the_cap_starts_with_the_cap():
+    # Seven links side by side, 10 to 16 min, no congestion: four asked for the start, at most two held.
+    result = run(parallel([(f"l{minutes}", float(minutes), np.nan) for minutes in range(10, 17)], 100.0), congestion=False, seed_routes=4, cap_routes=2)
+    assert sorted(result.routes["links"]) == ["l10", "l11"]
+
+
+def test_a_start_with_more_routes_than_the_cap_is_warned_of_once():
     case = parallel([(f"l{minutes}", float(minutes), np.nan) for minutes in range(10, 17)], 100.0)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        result = omn.assign(case.network, case.demand, mode="car", routes="logit", route_set="grown", congestion=False, seed_routes=4, cap_routes=2)
-    assert (sorted(result.routes["links"]), len([one for one in caught if str(one.message).startswith("seed_above_cap")])) == (["l10", "l11"], 1)
+        omn.assign(case.network, case.demand, mode="car", routes="logit", route_set="grown", congestion=False, seed_routes=4, cap_routes=2)
+    assert len([one for one in caught if str(one.message).startswith("seed_above_cap")]) == 1
 
 
 def test_a_set_started_from_a_search_for_more_routes_than_the_cap_takes_the_cheapest():
     # Links of 10, 11 and 13 min, no congestion, three routes searched for, at most two held: the two cheapest.
     result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=3, cap_routes=2)
     assert sorted(result.routes["links"]) == ["one", "two"]
+
+
+def test_the_routes_found_for_a_pair_are_taken_cheapest_first_whatever_their_order():
+    # One pair, three routes of one link each given dearest first (3, 1 and 2 cost units), at most two held: the
+    # links of 1 and 2 cost units, the second and the third.
+    routes = RouteSet(3, [[]], np.ones(3))
+    routes.add(np.zeros(3, dtype=int), np.ones(3, dtype=int), np.arange(3), arc_cost=np.array([3.0, 1.0, 2.0]), cap=2)
+    assert sorted(routes.arcs.tolist()) == [1, 2]
 
 
 # The rule a route found at a search joins by.
@@ -249,6 +344,20 @@ def test_under_the_rule_cheaper_a_route_between_the_sets_cheapest_and_costliest_
     # cheapest, so it joins: the SUE of the three links.
     result = run(parallel(BETWEEN, 2000.0), method="msa", seed_routes=2, search_routes=2, join_rule="cheaper", nest_scale=1.0, gap=1e-11, max_iterations=3000)
     assert by_links(result.routes, "flow") == pytest.approx(logit_root(BETWEEN, 2000.0, 1.0), rel=1e-9)
+
+
+def test_under_the_rule_cheaper_a_route_of_the_cost_of_the_sets_costliest_joins():
+    # Two links of 10 min without capacities, two routes looked at per search, the set started from one of them: the
+    # other costs no more, joins, and the logit gives two routes of one cost half the 100 veh/h each.
+    result = run(parallel([("one", 10.0, np.nan), ("two", 10.0, np.nan)], 100.0), seed_routes=1, search_routes=2, join_rule="cheaper")
+    assert by_links(result.routes, "flow") == pytest.approx({"one": 50.0, "two": 50.0}, rel=1e-12)
+
+
+def test_the_rule_cheaper_is_not_for_the_routes_a_set_starts_from():
+    # Links of 10, 11 and 13 min, no congestion, two routes searched for: the set starts from the two cheapest, the
+    # second among them although it costs more than the first.
+    result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=2, join_rule="cheaper")
+    assert sorted(result.routes["links"]) == ["one", "two"]
 
 
 def test_with_one_route_a_search_the_rule_cheaper_changes_nothing(sioux_falls):

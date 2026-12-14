@@ -97,11 +97,9 @@ def settings_of(mode, given, counts=None):
     `seed_routes` routes the route-set search finds for it there, as for a fixed set of that size, and takes each pair's
     `search_routes` cheapest routes at the costs of an iteration when they are new: whenever the residual on the present
     sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow;
-    under `join_rule` `cheaper` a route found at a search joins only when it costs no more than its set's costliest
-    route there (`new`, the default: every new route joins); with `cap_routes` above 0 no set holds more routes than
-    that (0, the default: no largest size), and a new route found for a full set is left out (`at_cap` `keep`, the
-    default) or, when it costs less than the set's costliest route, takes that route's place and its flow (`replace`;
-    a route that has left a set never joins it again))
+    `join_rule` `cheaper` lets a route join only when it costs no more than its set's costliest (default `new`: every
+    new route); `cap_routes` above 0 is a set's largest size (default 0: none), a new route found for a full set being
+    left out (`at_cap` `keep`, the default) or taking the costliest route's place when it costs less (`replace`))
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
     SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
     keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). Whatever
@@ -153,12 +151,32 @@ def settings_of(mode, given, counts=None):
         if isinstance(run[name], bool) or not whole or run[name] < least:
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a whole number, {least} or more")
         run[name] = int(run[name])
-    if run["routes"] == "logit" and run["route_set"] == "grown" and run["seed_routes"] > run["cap_routes"] > 0:
+    within_cap(mode, run, counts)
+    run["threads"] = thread_count(run["threads"])
+    return run
+
+
+def within_cap(mode, run, counts):
+    """What a largest size of the sets that grow (`cap_routes` above 0) asks of two other settings; each change is
+    warned of once and counted in `counts`. A set cannot start from more routes than it may hold: `seed_routes` above
+    the cap becomes the cap. And at a cap of 1 no route takes another's place: one route a pair always carries all
+    the pair's trips, so the residual is zero whatever the route, and the loop would stop right after its first
+    replacements, at flows that are the equilibrium of nothing. `at_cap` `replace` is then taken as `keep`: each
+    pair keeps the route its set starts from, the all-or-nothing loading at free-flow costs.
+
+    `replace` is an experiment. The set it ends on can be worse for the travellers than the one `keep` holds: a route
+    that carries nothing looks cheap under congestion, so the route that leaves is not always the worse of the two,
+    and it may not come back (`logit.RouteSet.add`)."""
+    if not (run["routes"] == "logit" and run["route_set"] == "grown" and run["cap_routes"] > 0):
+        return
+    if run["seed_routes"] > run["cap_routes"]:
         about = f"mode asked for route sets that start from more routes (`seed_routes` {run['seed_routes']}) than a set may hold (`cap_routes` {run['cap_routes']}): the sets start from `cap_routes` routes"
         tables.warn(counts, "seed_above_cap", [mode], about)
         run["seed_routes"] = run["cap_routes"]
-    run["threads"] = thread_count(run["threads"])
-    return run
+    if run["cap_routes"] == 1 and run["at_cap"] == "replace" and run["congestion"]:
+        about = "mode asked for sets of one route in which a new route takes the place of the costliest (`cap_routes` 1, `at_cap` replace): one route a pair has no equilibrium to find, so each pair keeps the route its set starts from (`at_cap` keep), an all-or-nothing loading"
+        tables.warn(counts, "replace_at_a_cap_of_one", [mode], about)
+        run["at_cap"] = "keep"
 
 
 def settings_used(run):
