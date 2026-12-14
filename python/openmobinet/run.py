@@ -327,7 +327,8 @@ def run(network, demand, classes=None, transit=None, **settings):
         target = trips[:, None] * shares(asc + cost)
         mode_gap = float(np.abs(flows - target).sum() / choosing) if choosing > 0 else 0.0
         stop = mode_stop(mode_gap, n, time.perf_counter() - started, loop)
-        step = np.nan if stop else (1.0 / (n + 1) if loop["mode_step"] == "msa" else loop["mode_step"])  # successive averages, or the constant step; the iteration that stops takes none: its gap is the result's
+        step = 1.0 / (n + 1) if loop["mode_step"] == "msa" else loop["mode_step"]  # successive averages, or the constant step
+        step = np.nan if stop else step  # the iteration that stops takes no step: its gap is the result's
         if not stop:
             flows = flows + step * (target - flows)
         car_gap = car_result.record["found"].get("gap", np.nan) if car_result is not None else np.nan

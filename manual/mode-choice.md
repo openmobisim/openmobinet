@@ -90,17 +90,20 @@ The loop works on the mode demands $D$: the trips of each row by each mode.
 4. Move $D \leftarrow D + a_n (T - D)$ and go back to 2. The step $a_n$ is `mode_step`: with `"msa"`, successive
    averages, $a_n = 1/(n+1)$; with a number in $(0, 1]$, that constant step at every iteration.
 
-**The step.** Successive averages converge wherever the loop has a fixed point, but slowly: $D$ after $n$ iterations
-is an average in which the start, the shares at free-flow costs, keeps its weight $1/(n+1)$. A constant step $a$
-forgets the start. Near the fixed point the error $e$ of the mode demands follows
+**The step.** A fixed point always exists here: the target is a continuous function of the mode demands, which stay
+between zero and each row's trips. Near it the error $e$ of the mode demands follows
 
-$$e_{n+1} = e_n \left(1 - a\,(1 - \lambda)\right),$$
+$$e_{n+1} = e_n \left(1 - a_n (1 - \lambda)\right),$$
 
-with $\lambda$ the response of the target to the mode demands at the fixed point (below 0 for the car, whose
-cost rises with its trips; for one pair of zones $\lambda = -P(1-P)\, dc/ds$, $s$ the car's share). The loop settles
-when $|1 - a(1 - \lambda)| < 1$: every step in $(0, 1]$ when $-1 < \lambda \le 0$, and with strong feedback
-($\lambda < -1$) a step of 1, which takes the target whole, swings between two states for ever while a step of 0.5
-settles as long as $\lambda > -3$.
+with $a_n$ the step and $\lambda$ the response of the target to the mode demands at the fixed point (at most 0 for
+the car, whose cost rises with its trips; for one pair of zones $\lambda = -P(1-P)\, dc/ds$, $s$ the car's share). A
+constant step $a$ forgets the start, and the loop settles when $|1 - a(1 - \lambda)| < 1$: every step in $(0, 1]$
+when $-1 < \lambda \le 0$, and with strong feedback ($\lambda < -1$) a step of 1, which takes the target whole, swings
+between two states for ever while a step of 0.5 settles as long as $\lambda > -3$. Successive averages settle near
+the fixed point however strong the car's feedback is, but slowly: once $1/(n+1)$ is below $2/(1 - \lambda)$ every
+factor is below 1 in size, and the steps add up without bound, so the error vanishes; yet $D$ after $n$ iterations is
+an average in which the start, the shares at free-flow costs, keeps its weight $1/(n+1)$. Far from the fixed point
+neither step is sure to reach it for every response.
 
 Bike, walking and transit times do not depend on flow: their costs are found once, and they are assigned once,
 with the last $D$ (their loadings are in proportion to the trips, so assigning them at every iteration would change

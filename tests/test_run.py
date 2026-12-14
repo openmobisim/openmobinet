@@ -761,3 +761,35 @@ def test_under_the_due_two_equal_car_routes_share_the_modes_at_the_fixed_point_o
 
 def test_under_the_due_the_modes_table_holds_no_logsum_for_the_car(equal_routes_by_due):
     assert math.isnan(equal_routes_by_due.modes.set_index("mode").loc["car", "logsum"])
+
+
+# The `modes` table's least cost is the skims' `cost`, row by row, at the final times. Two car links of 10 and 12 min
+# (1 000 veh/h each) and a bike link; 2 500 trips/h by car or bike congest the car links, so that the car's final
+# cost lies well above its free-flow cost of 1.0.
+@pytest.mark.parametrize("routes", ["shortest", "logit"])
+def test_after_a_congested_run_the_modes_tables_cost_is_the_skims_cost_row_by_row(routes):
+    network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0), bike("bike", 3000.0)])
+    result = run(network, [("A", "B", "c", "car;bike", 2500.0)], routes={"car": routes})
+    keys = ["origin", "destination", "class_id", "mode"]
+    joined = result.modes.merge(result.skims[[*keys, "cost"]], on=keys, how="left", suffixes=("", "_skim"))
+    assert joined["cost"].tolist() == joined["cost_skim"].tolist()
+
+
+# Bikes by `shortest` take their cheapest route: no logsum, and the choice of mode takes its cost. Bike routes of 3 km
+# (12 min, cost 1.2) and 3.5 km by M (14 min, 1.4), a car route of 8 min (0.8), no congestion: the car's share is
+# exp(-0.8) / (exp(-0.8) + exp(-1.2)), not that against the logsum of the two bike routes (the nested logit above).
+def bikes_by_shortest():
+    network = network_of(
+        [car("car", 8.0), bike("direct", 3000.0), bike("am", 1000.0, down="M"), bike("mb", 2500.0, up="M")],
+        points={"A": 0.0, "M": 1000.0, "B": 3000.0},
+    )
+    return run(network, [("A", "B", "c", "car;bike", 100.0)], routes={"bike": "shortest"})
+
+
+def test_bikes_by_shortest_routes_have_no_logsum():
+    assert math.isnan(logsum_of(bikes_by_shortest(), "bike"))
+
+
+def test_bikes_by_shortest_routes_enter_the_choice_of_mode_by_their_least_cost():
+    expected = math.exp(-0.8) / (math.exp(-0.8) + math.exp(-1.2))
+    assert share_of(bikes_by_shortest(), "car") == pytest.approx(expected, rel=1e-12)

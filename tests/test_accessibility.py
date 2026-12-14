@@ -272,6 +272,11 @@ def test_a_gravity_measure_of_the_logsum_of_cars_under_the_due_is_refused_too():
         accessibility.gravity(skims_of_a_run_by_due(), OPPORTUNITIES, 1.0, column="logsum")
 
 
+def test_a_contour_measure_of_the_logsum_of_cars_under_the_due_is_refused_too():
+    with pytest.raises(ValueError, match="of car have no logsum"):
+        accessibility.contour(skims_of_a_run_by_due(), OPPORTUNITIES, 15.0, column="logsum")
+
+
 # --- On DOTNET, against networkx ---
 
 
