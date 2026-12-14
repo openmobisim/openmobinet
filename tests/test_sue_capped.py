@@ -31,20 +31,20 @@ FIVE_LINKS = [("one", 10.0, 1000.0), ("two", 11.0, 1000.0), ("three", 12.0, 1000
 @pytest.mark.parametrize("at_cap", ["keep", "replace"])
 def test_no_set_ever_holds_more_routes_than_the_cap(at_cap):
     # At every iteration, the number of route flows of the one pair.
-    seen, _ = watched(parallel(FIVE_LINKS, 6000.0), nest_scale=1.0, cap_routes=3, at_cap=at_cap)
+    seen, _ = watched(parallel(FIVE_LINKS, 6000.0), nest_scale=1.0, cap_routes=3, at_cap=at_cap, seed_routes=0)
     assert max(len(flows) for _, flows, _ in seen) == 3
 
 
 def test_a_set_that_is_full_keeps_its_routes_and_their_flows_are_the_fixed_point_over_them():
     # The first three links found (above) are held; link four, found next, is left out. The SUE of the three links
     # by bisection in the test.
-    result = run(parallel(FIVE_LINKS, 6000.0), method="msa", nest_scale=1.0, cap_routes=3, gap=1e-11, max_iterations=3000)
+    result = run(parallel(FIVE_LINKS, 6000.0), method="msa", nest_scale=1.0, cap_routes=3, gap=1e-11, max_iterations=3000, seed_routes=0)
     assert by_links(result.routes, "flow") == pytest.approx(logit_root(FIVE_LINKS[:3], 6000.0, 1.0), rel=1e-9)
 
 
 def test_a_cap_no_set_reaches_changes_nothing():
     # The three links, all found: a largest size of 3 or more is never in the way (a property).
-    free, capped = (run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, cap_routes=cap) for cap in (0, 3))
+    free, capped = (run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, cap_routes=cap, seed_routes=0) for cap in (0, 3))
     assert numbers(free.routes) == numbers(capped.routes)
 
 
@@ -373,7 +373,7 @@ def test_the_rule_cheaper_is_not_for_the_routes_a_set_starts_from():
 
 def test_with_one_route_a_search_the_rule_cheaper_changes_nothing(sioux_falls):
     # A pair's cheapest route costs no more than any route of its set, so it always joins (a property).
-    new, cheaper = (run(sioux_falls, max_iterations=30, join_rule=rule) for rule in ("new", "cheaper"))
+    new, cheaper = (run(sioux_falls, max_iterations=30, join_rule=rule, seed_routes=0, cap_routes=0) for rule in ("new", "cheaper"))
     assert numbers(new.routes) == numbers(cheaper.routes)
 
 

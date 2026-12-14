@@ -83,7 +83,7 @@ TWO_LINKS = [("one", 10.0, 1000.0), ("two", 12.0, 2000.0)]
 def test_the_link_based_sue_of_two_links_nears_the_root_with_more_iterations():
     """Two tiers: the difference from the root after 5 iterations, and a smaller one after 50 under 1e-9 of it."""
     root = logit_root(TWO_LINKS, 2000.0, 1.0)["one"]
-    after_5, after_50 = (abs(by_links(run(parallel(TWO_LINKS, 2000.0), method="msa", nest_scale=1.0, gap=0.0, max_iterations=n).routes, "flow")["one"] - root) / root for n in (5, 50))
+    after_5, after_50 = (abs(by_links(run(parallel(TWO_LINKS, 2000.0), method="msa", nest_scale=1.0, gap=0.0, max_iterations=n, seed_routes=0, cap_routes=0).routes, "flow")["one"] - root) / root for n in (5, 50))
     print(f"link-based SUE, relative error of link one: {after_5:.2e} after 5, {after_50:.2e} after 50 iterations")
     assert after_50 < after_5 and after_50 < 1e-9
 
@@ -94,7 +94,7 @@ def test_the_sue_of_two_links_is_the_root_whether_the_set_is_fixed_or_grown(rout
     case = parallel(TWO_LINKS, 2000.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        result = omn.assign(case.network, case.demand, mode="car", routes="logit", route_set=route_set, route_set_size=2, nest_scale=1.0, gap=1e-11, max_iterations=2000)
+        result = omn.assign(case.network, case.demand, mode="car", routes="logit", route_set=route_set, route_set_size=2, nest_scale=1.0, gap=1e-11, max_iterations=2000, seed_routes=0, cap_routes=0)
     assert by_links(result.routes, "flow") == pytest.approx(logit_root(TWO_LINKS, 2000.0, 1.0), rel=1e-9)
 
 
@@ -126,12 +126,12 @@ def test_the_routes_are_numbered_in_the_order_they_are_found():
     # At free flow the cheapest is oa;ad1 (12 min). With all 2 000 on it, ad1 takes 8 * (1 + 0.15 * 4 ** 4) = 315
     # min, and the cheapest is oa;ad2 (12.5 min, against 13 by od). The two then share the trips, and however
     # they share them both take more than 9 min on their second link, so od (13 min) is the cheapest in its turn.
-    assert by_links(run(shared_links()).routes, "route") == {"oa;ad1": 0, "oa;ad2": 1, "od": 2}
+    assert by_links(run(shared_links(), seed_routes=0, cap_routes=0).routes, "route") == {"oa;ad1": 0, "oa;ad2": 1, "od": 2}
 
 
 def test_the_path_sizes_are_taken_over_the_set_grown():
     # The two routes by A share O -> A (2 of their 6 km): (2 / 6) / 2 + 4 / 6 = 5 / 6. The direct route: 1.
-    assert by_links(run(shared_links()).routes, "path_size") == pytest.approx({"oa;ad1": 5 / 6, "oa;ad2": 5 / 6, "od": 1.0}, rel=1e-12)
+    assert by_links(run(shared_links(), seed_routes=0, cap_routes=0).routes, "path_size") == pytest.approx({"oa;ad1": 5 / 6, "oa;ad2": 5 / 6, "od": 1.0}, rel=1e-12)
 
 
 @pytest.fixture(scope="module")
@@ -178,13 +178,13 @@ THREE_LINKS = [("one", 10.0, 1000.0), ("two", 11.0, 800.0), ("three", 12.0, 2000
 
 def test_every_route_found_keeps_its_flow_whatever_max_routes():
     # At most 2 routes asked: the SUE is still that of the three links (the root in the test).
-    result = run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2, gap=1e-11, max_iterations=3000)
+    result = run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, max_routes=2, gap=1e-11, max_iterations=3000, seed_routes=0, cap_routes=0)
     assert by_links(result.routes, "flow") == pytest.approx(logit_root(THREE_LINKS, 3000.0, 1.0), rel=1e-9)
 
 
 def test_the_record_counts_the_routes_found():
     # The three links, each found in its turn (above).
-    assert run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0).record["found"]["route_sets"]["routes_found"] == 3
+    assert run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, seed_routes=0, cap_routes=0).record["found"]["route_sets"]["routes_found"] == 3
 
 
 def test_a_search_gives_each_pair_its_search_routes_cheapest_routes():
@@ -219,7 +219,7 @@ def numbers(table):
 
 @pytest.mark.parametrize("threads", [2, 8])
 def test_a_link_based_sue_is_identical_at_any_number_of_threads(sioux_falls, threads):
-    one, other = (run(sioux_falls, max_iterations=20, threads=t) for t in (1, threads))
+    one, other = (run(sioux_falls, max_iterations=20, threads=t, seed_routes=0, cap_routes=0) for t in (1, threads))
     assert all(numbers(getattr(one, name)) == numbers(getattr(other, name)) for name in ("links", "link_classes", "routes", "skims", "iterations"))
 
 
