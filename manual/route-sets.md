@@ -285,7 +285,8 @@ and held to two: 34 589.9 against 33 646.6 cost units × trips per hour; Delft, 
 replacement itself is what you study.
 
 With several new routes found for one pair at a search (`search_routes` above 1), they are taken cheapest first. A set
-asked to start from more routes than `cap_routes` starts from `cap_routes` routes, with a warning. With
+asked to start from more routes than `cap_routes` starts from `cap_routes` routes, with a warning when `seed_routes`
+was asked for and without one when it is the default (the record holds the seed used). With
 `cap_routes=1` every pair keeps the one route its set starts from, its cheapest at free-flow cost: an all-or-nothing
 loading, in which no route can take another's place (one route a pair always carries all the pair's trips, so there is
 no equilibrium between routes to find); `at_cap="replace"` is then warned of and taken as `keep`. The record of

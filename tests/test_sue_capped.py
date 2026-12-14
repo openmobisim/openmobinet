@@ -303,6 +303,17 @@ def test_a_start_with_more_routes_than_the_cap_is_warned_of_once():
     assert len([one for one in caught if str(one.message).startswith("seed_above_cap")]) == 1
 
 
+def test_a_cap_below_the_default_seed_lowers_the_seed_without_a_warning():
+    # The same seven links, at most two held, the seed left at its default (3): the sets start from two routes, the
+    # two cheapest links (10 and 11 min; link l10 raised by the link penalty of 0.2 costs 12), and the seed, which
+    # the caller did not ask for, is not warned of.
+    case = parallel([(f"l{minutes}", float(minutes), np.nan) for minutes in range(10, 17)], 100.0)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = omn.assign(case.network, case.demand, mode="car", routes="logit", route_set="grown", congestion=False, cap_routes=2)
+    assert ([str(one.message) for one in caught if str(one.message).startswith("seed_above_cap")], sorted(result.routes["links"])) == ([], ["l10", "l11"])
+
+
 def test_a_set_started_from_a_search_for_more_routes_than_the_cap_takes_the_cheapest():
     # Links of 10, 11 and 13 min, no congestion, three routes searched for, at most two held: the two cheapest.
     result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=3, cap_routes=2)
