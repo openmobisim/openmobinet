@@ -1029,15 +1029,15 @@ omn.appraisal.rule_of_half(base, scenario, network=None)
 ```
 
 The benefit of `scenario` against `base` (two results of `omn.run` on the same zones and classes) to the
-travellers of each market (origin, destination, class, mode), by the rule of half (see the module's text).
+travellers of each origin-destination pair, class and mode, by the rule of half (see the module's text).
 
-One row per market with trips in either run: `origin`, `destination`, `class_id`, `mode`, `trips_base_per_h`,
-`trips_scenario_per_h`, `cost_base`, `cost_scenario` (the market's price, in the class's cost units),
-`benefit` (cost units per hour; for a mode on logit routes summed over the market's routes, each priced in
-both runs) and `benefit_eur_h` (euros per hour: divided by the class's `cost_per_eur`, the cost units a euro is
-worth to it). The zones' kinds are read from `network` (by default the base's network): only pairs of two
-different inside zones count. A market without a price in one of the runs (no route) is left out, counted and
-warned.
+One row per origin-destination pair, class and mode with trips in either run: `origin`, `destination`,
+`class_id`, `mode`, `trips_base_per_h`, `trips_scenario_per_h`, `cost_base`, `cost_scenario` (the row's price,
+in the class's cost units), `benefit` (cost units per hour; for a mode on logit routes summed over the row's
+routes, each priced in both runs) and `benefit_eur_h` (euros per hour: divided by the class's `cost_per_eur`,
+the cost units a euro is worth to it). The zones' kinds are read from `network` (by default the base's
+network): only pairs of two different inside zones count. A pair, class and mode without a price in one of the
+runs (no route) is left out, counted and warned.
 
 ### `omn.appraisal.net_present_value`
 
