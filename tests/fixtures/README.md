@@ -14,6 +14,8 @@ Research Centre; CC BY 4.0, © European Union, 1995–2026) and Rijkswaterstaat'
 Each row: `trip_id`, the origin's and destination's longitude and latitude (`origin_lon_deg`, `origin_lat_deg`,
 `destination_lon_deg`, `destination_lat_deg`, degrees), `departure_s` (seconds after midnight), `class_id` and
 `modes` (the modes the traveller may use, separated by `;`). The tests recount the built-in cases' demand from them.
+`class_id` holds the record's class names; the built-in cases name each class by its modes instead (the map
+`CLASS_NAMES` of `cases/make/from_openmobisim.py`, `CLASS_OF_PUBLISHED` in the tests).
 
 # The published timetables of the two built-in cases
 

@@ -6,7 +6,7 @@ credit = "DOTNET, a synthetic city, CC BY 4.0"
 bike_speed = 15.0
 walk_speed = 4.8
 
-[classes.bike_only.coefficients]
+[classes.bike-transit.coefficients]
 car_drive_min = 0.1
 bike_ride_min = 0.1
 walk_min = 0.165
@@ -24,7 +24,7 @@ is_bike = 0.0
 is_walk = 0.5
 is_transit = 0.25
 
-[classes.car_and_bike.coefficients]
+[classes.car-bike-transit.coefficients]
 car_drive_min = 0.1
 bike_ride_min = 0.1
 walk_min = 0.165
@@ -42,7 +42,7 @@ is_bike = 0.0
 is_walk = 0.5
 is_transit = 0.25
 
-[classes.car_only.coefficients]
+[classes.car-transit.coefficients]
 car_drive_min = 0.1
 bike_ride_min = 0.1
 walk_min = 0.165
@@ -60,7 +60,7 @@ is_bike = 0.0
 is_walk = 0.5
 is_transit = 0.25
 
-[classes.no_vehicle.coefficients]
+[classes.transit.coefficients]
 car_drive_min = 0.1
 bike_ride_min = 0.1
 walk_min = 0.165

@@ -167,15 +167,15 @@ for routes in ("strategies", "logit"):
     print(pair[["class_id", "cost", "logsum", "time_min", "strategy_cost", "strategy_time_min"]].round(3).head(1).to_string(index=False))
     if routes == "logit":
         mine = result.routes[(result.routes["origin"] == "z037") & (result.routes["destination"] == "z026")
-                             & (result.routes["class_id"] == "car_and_bike")]
+                             & (result.routes["class_id"] == "car-bike-transit")]
         print(mine[["route", "legs", "in_vehicle_min", "time_min", "cost", "probability"]].round(3).to_string(index=False))
 ```
 
 ```
-  class_id  cost  logsum  time_min  strategy_cost  strategy_time_min
-bike_only 7.662    7.23      50.0          7.662               50.0
-  class_id  cost  logsum  time_min  strategy_cost  strategy_time_min
-bike_only 7.662    7.23      50.0          7.662               50.0
+    class_id  cost  logsum  time_min  strategy_cost  strategy_time_min
+bike-transit 7.662    7.23      50.0          7.662               50.0
+    class_id  cost  logsum  time_min  strategy_cost  strategy_time_min
+bike-transit 7.662    7.23      50.0          7.662               50.0
  route                  legs  in_vehicle_min  time_min  cost  probability
      0            B4:2:40>29             7.5      50.0 7.662        0.421
      1            B2:2:36>34             7.5      50.0 7.662        0.421

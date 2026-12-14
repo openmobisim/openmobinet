@@ -29,7 +29,7 @@ def skims_figure():
         result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit)
     car_times = result.links[result.links["mode"] == "car"].set_index("link_id")["time_min"]
     skims = omn.skim(dotnet.network, dotnet.classes, mode="car", link_times=car_times)
-    ax = omn.plot.od_matrix(skims, value="time_min", class_id="car_and_bike")
+    ax = omn.plot.od_matrix(skims, value="time_min", class_id="car-bike-transit")
     ax.figure.savefig(FIGURES / "skims_car_minutes.png", dpi=150, bbox_inches="tight")
     plt.close(ax.figure)
 
@@ -58,7 +58,7 @@ def run_figures():
 
 
 def accessibility_figure():
-    """DOTNET at the defaults with skims of every pair (class car_and_bike): the trips arriving that each zone
+    """DOTNET at the defaults with skims of every pair (class car-bike-transit): the trips arriving that each zone
     reaches within 15 minutes by bike, and the Lorenz curves of that measure for four modes, each zone weighed by
     the trips it sends."""
     with warnings.catch_warnings():
@@ -68,7 +68,7 @@ def accessibility_figure():
     trips = dotnet.demand.table
     arriving = trips.groupby("destination")["trips_per_h"].sum()
     produced = trips.groupby("origin")["trips_per_h"].sum()
-    skims = result.skims[result.skims["class_id"] == "car_and_bike"]
+    skims = result.skims[result.skims["class_id"] == "car-bike-transit"]
     within = omn.accessibility.contour(skims, arriving, threshold=15)
     fig, (left, right) = plt.subplots(1, 2, figsize=(12, 5.5), gridspec_kw={"width_ratios": [1.25, 1]})
     bike = within[within["mode"] == "bike"].set_index("zone_id")["accessibility"]
