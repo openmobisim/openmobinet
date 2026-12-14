@@ -370,8 +370,7 @@ def test_a_class_without_car_toll_eur_is_warned_of_the_toll_once():
 
 
 def test_the_cost_of_a_pair_leaves_out_the_modes_asc():
-    # A to B on the hand network: 2.2 min on its links at 1 per minute. The car's ASC of 5 is part of no cost (the
-    # user, 2026-12-08): 2.2.
+    # A to B on the hand network: 2.2 min on its links at 1 per minute. The car's ASC of 5 is part of no cost: 2.2.
     network, _ = hand_case(HAND_DEMAND)
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "asc_car": 5.0}}})
     skims = omn.skim(network, classes, mode="car").set_index(["origin", "destination"])

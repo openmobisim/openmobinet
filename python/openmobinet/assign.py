@@ -150,7 +150,10 @@ def settings_of(mode, given, counts=None):
 def settings_used(run):
     """The settings a run used, for its record: those of the congestion only under congestion, those of the logit
     only under logit routes; there `route_set` always (`fixed` or `grown`), the settings of a set that grows only
-    when it does, and `step_exponent` for successive averages, `method` for another method."""
+    when it does, and `step_exponent` for successive averages, `method` for another method. Under congestion on
+    shortest routes (the DUE, the system optimum) also those its skims' logsums depend on (`nest_scale`,
+    `max_routes`, `route_cost_tolerance`), and with the skims of pairs without demand the search's
+    (`route_set_size`, `link_penalty`, `path_size_penalty`)."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
         grown = ["search_routes", "seed_routes"] if run["route_set"] == "grown" else []
@@ -160,6 +163,8 @@ def settings_used(run):
             used += ["search_gap"] if grown else []
     elif run["congestion"]:
         used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
+        used += ["nest_scale", "max_routes", "route_cost_tolerance"]  # the logsum over the routes it used
+        used += ["route_set_size", "link_penalty", "path_size_penalty"] if run["skim_pairs"] != "demand" else []
     used += ["skim_pairs", "intrazonal_factor"] if run["skim_pairs"] != "demand" else ["skim_pairs"]
     return {name: run[name] for name in [*used, "threads"]}
 

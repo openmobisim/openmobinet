@@ -119,8 +119,11 @@ def skims_of(source, pairs_by_class, extra=None, extra_columns=()):
 #: The settings `skim` reads for a road mode, and for transit; it reads no other setting of an assignment.
 ROAD_SETTINGS = ("nest_scale", "route_set_size", "max_routes", "route_cost_tolerance", "link_penalty", "path_size_penalty", "intrazonal_factor")
 TRANSIT_SETTINGS = ("wait_factor", "tie_tolerance", "route_set_size", "max_routes", "nest_scale", "intrazonal_factor")
+#: Walkers take their shortest path alone: of the road mode's settings their skims read `intrazonal_factor` only, and
+#: `routes` (asked as the logit, it is warned of as `walking_by_logit` and replaced).
+WALK_SETTINGS = ("routes", "intrazonal_factor")
 #: What the warning `settings_ignored` of `skim` says.
-IGNORED = "setting(s) that omn.skim does not read, ignored (its skims of every pair come from no assignment: the routes of a fixed route set's search at the times given, for transit both its cheapest routes and its optimal strategy)"
+IGNORED = "setting(s) that omn.skim does not read, ignored (its skims of every pair come from no assignment: the routes of a fixed route set's search at the times given, a walker's shortest path alone, for transit both its cheapest routes and its optimal strategy)"
 #: What the warning `classes_without_cost` says.
 WITHOUT_COST = "class(es) without trips whose cost cannot be made (a coefficient or its barred links name a column the links lack): left out of the skims of every pair"
 
@@ -202,8 +205,9 @@ def skim(network, classes=None, mode="car", link_times=None, transit=None, threa
     (walking: its shortest path alone). A zone to itself: each value is `intrazonal_factor` times that of the zone
     nearest by cost. A pair without a route has an infinite cost and missing sums. Zones without a node are left out,
     and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per core. The settings are those
-    of `omn.assign` that these read (`ROAD_SETTINGS`), at its defaults; any other setting of an assignment is warned
-    of once and ignored (`settings_ignored`): the skims of every pair come from no assignment.
+    of `omn.assign` that these read (`ROAD_SETTINGS`; walking, `WALK_SETTINGS`: its one route sets no route set and
+    no logit), at its defaults; any other setting of an assignment is warned of once and ignored
+    (`settings_ignored`): the skims of every pair come from no assignment.
 
     Transit (`mode="transit"`, with its lines `transit`): `cost` and the parts of a journey along the pair's cheapest
     transit route, `logsum` over the `max_routes` cheapest of its `route_set_size` cheapest transit routes, and the
@@ -223,7 +227,7 @@ def skim(network, classes=None, mode="car", link_times=None, transit=None, threa
         tables.warn(counts, "settings_ignored", sorted(set(settings) - set(TRANSIT_SETTINGS)), IGNORED)
         return transit_skims(network, transit, classes, skim_pairs(network, classes, mode, None, "all"), run)
     run = settings_of(mode, {**settings, "threads": threads}, counts)
-    read = ROAD_SETTINGS + (("routes",) if mode == "walk" else ())  # walkers' routes: their shortest path, always
+    read = WALK_SETTINGS if mode == "walk" else ROAD_SETTINGS
     tables.warn(counts, "settings_ignored", sorted(set(settings) - set(read)), IGNORED)
     if mode == "car":
         tables.warn(counts, "tolls_not_priced", [f"class '{c}'" for c in costs.unpriced_tolls(network, classes, classes.ids)], costs.TOLLS_NOT_PRICED)

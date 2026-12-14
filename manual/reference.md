@@ -495,8 +495,9 @@ lowest cost (`loads.picked`, at `route_cost_tolerance`), at `nest_scale` and the
 (walking: its shortest path alone). A zone to itself: each value is `intrazonal_factor` times that of the zone
 nearest by cost. A pair without a route has an infinite cost and missing sums. Zones without a node are left out,
 and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per core. The settings are those
-of `omn.assign` that these read (`ROAD_SETTINGS`), at its defaults; any other setting of an assignment is warned
-of once and ignored (`settings_ignored`): the skims of every pair come from no assignment.
+of `omn.assign` that these read (`ROAD_SETTINGS`; walking, `WALK_SETTINGS`: its one route sets no route set and
+no logit), at its defaults; any other setting of an assignment is warned of once and ignored
+(`settings_ignored`): the skims of every pair come from no assignment.
 
 Transit (`mode="transit"`, with its lines `transit`): `cost` and the parts of a journey along the pair's cheapest
 transit route, `logsum` over the `max_routes` cheapest of its `route_set_size` cheapest transit routes, and the

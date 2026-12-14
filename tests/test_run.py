@@ -460,6 +460,12 @@ def test_the_record_holds_intrazonal_trips():
     assert run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen").record["settings"]["intrazonal_trips"] == "chosen"
 
 
+def test_with_the_trips_inside_one_zone_chosen_every_modes_record_holds_the_factor_they_are_priced_at():
+    # The skims of the pairs with demand alone hold no zone to itself, but the choice reads the factor, 1 here.
+    settings = run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen", intrazonal_factor=1.0).record["settings"]
+    assert [settings[mode].get("intrazonal_factor") for mode in ("car", "bike", "walk", "transit")] == [1.0, 1.0, 1.0, 1.0]
+
+
 def test_skims_of_each_zone_to_itself_asked_with_its_trips_left_out_are_warned_of():
     # With the trips inside one zone left out no mode has any: the skims hold the pairs with demand alone.
     result = run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="demand_and_inside")
@@ -525,7 +531,7 @@ def test_the_record_holds_mode_seconds_apart_from_the_cars_max_seconds():
     assert (settings["mode_seconds"], settings["car"]["max_seconds"], "max_seconds" in settings) == (60.0, 30.0, False)
 
 
-@pytest.mark.parametrize("seconds", [-1.0, float("nan"), "60"])
+@pytest.mark.parametrize("seconds", [-1.0, float("nan"), "60", None])
 def test_mode_seconds_is_a_number_zero_or_more(seconds):
     with pytest.raises(ValueError, match="mode_seconds"):
         car_or_bike(mode_seconds=seconds)

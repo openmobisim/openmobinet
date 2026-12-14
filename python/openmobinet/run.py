@@ -98,7 +98,8 @@ def settings_of(given, counts=None):
     if not whole or loop["mode_iterations"] < 1:
         raise ValueError(f"settings: mode_iterations is {loop['mode_iterations']!r}; it is a whole number, 1 or more")
     for name in ("mode_gap", "mode_seconds"):
-        if isinstance(loop[name], (bool, str)) or not float(loop[name]) >= 0:
+        number = isinstance(loop[name], (int, float, np.integer, np.floating)) and not isinstance(loop[name], (bool, np.bool_))
+        if not number or not loop[name] >= 0:
             raise ValueError(f"settings: {name} is {loop[name]!r}; it is a number, zero or more")
         loop[name] = float(loop[name])
     if loop["intrazonal_trips"] not in INTRAZONAL_TRIPS:
@@ -113,15 +114,22 @@ def settings_of(given, counts=None):
     return loop, by_mode
 
 
-def road_record(run, result=None):
+def road_record(run, result=None, inside_chosen=False):
     """The settings a road mode used in a run, for its record: those of its assignment, and those of its cost in
     the choice of mode (`ROUTE_SET`), whatever way it is assigned. With the `result` of the mode's last
     assignment, those that assignment ran with, as its own record holds them: under congestion its `method` is
     the one it used, successive averages when the classes with car trips count as different numbers of cars
-    (`assign.method_used`), whatever `method` asks."""
+    (`assign.method_used`), whatever `method` asks. `with_inside_factor` when the trips inside one zone are chosen."""
     used = dict(result.record["settings"]) if result is not None else road_settings_used(run)
+    return with_inside_factor(used | {name: run[name] for name in ROUTE_SET}, run, inside_chosen)
+
+
+def with_inside_factor(used, run, inside_chosen):
+    """The settings `used` of a mode's record, with `intrazonal_factor` (from the mode's settings `run`) when the
+    trips inside one zone are chosen (`inside_chosen`): their logsum of a zone to itself reads it, whatever pairs
+    the skims hold. `threads` stays last."""
     threads = used.pop("threads")
-    return used | {name: run[name] for name in ROUTE_SET} | {"threads": threads}
+    return used | ({"intrazonal_factor": run["intrazonal_factor"]} if inside_chosen else {}) | {"threads": threads}
 
 
 def demand_of_run(demand, network, classes, transit, counts, inside_chosen=False):
@@ -398,6 +406,7 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
             found["gap"], found["stopped_by"] = results[mode].record["found"]["gap"], results[mode].record["found"]["stopped_by"]
         of_modes[mode] = found
     mode_rows = iterations[iterations["loop"] == "modes"]
+    chosen = loop["intrazonal_trips"] == "chosen"  # the logsum of a zone to itself reads `intrazonal_factor`
     found = {
         "iterations": int(len(mode_rows)),
         "mode_gap": float(mode_rows["gap"].iloc[-1]) if len(mode_rows) else 0.0,
@@ -414,8 +423,8 @@ def result_of(network, demand, classes, transit, loop, by_mode, counts, rows, na
         "model": "run",
         "settings": {
             **{name: loop[name] for name in ("mode_iterations", "mode_gap", "mode_seconds", "intrazonal_trips", "threads")},
-            **{mode: road_record(by_mode[mode], results.get(mode)) for mode in ("car", "bike", "walk")},
-            "transit": transit_settings_used(by_mode["transit"]),
+            **{mode: road_record(by_mode[mode], results.get(mode), chosen) for mode in ("car", "bike", "walk")},
+            "transit": with_inside_factor(transit_settings_used(by_mode["transit"]), by_mode["transit"], chosen),
         },
         "parameters": network.parameters,
         "classes": classes.to_dict(),

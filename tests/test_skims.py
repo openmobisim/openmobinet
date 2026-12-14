@@ -635,3 +635,12 @@ def test_a_setting_that_the_skims_of_transit_do_not_read_is_warned_of():
     transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
     with pytest.warns(omn.TableWarning, match="^settings_ignored: 1 .*for example routes$"):
         omn.skim(network, mode="transit", transit=transit, routes="logit")
+
+
+def test_a_walkers_skims_warn_of_the_route_set_settings_they_do_not_read():
+    # Walkers take their shortest path alone: no set of routes, nothing picked from one.
+    nodes = pd.DataFrame({"node_id": ["O", "D"], "x_m": [0.0, 1000.0], "y_m": 0.0})
+    links = pd.DataFrame({"link_id": ["w1", "w2"], "upstream": "O", "downstream": "D", "modes": "walk", "length_m": 1000.0})
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
+    with pytest.warns(omn.TableWarning, match="^settings_ignored: 2 .*for example max_routes$"):
+        omn.skim(network, mode="walk", max_routes=3, route_set_size=4)

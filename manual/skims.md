@@ -45,10 +45,12 @@ openmobinet gives skims in two ways:
   pair of zones (transit with its lines, `transit=`), at free-flow times or at the link times given (a Series of minutes by `link_id`, such as a result's
   congested car times); its logsums are those of the route-set search at those times, with the settings of
   `omn.assign` that it reads (`route_set_size`, `max_routes`, `route_cost_tolerance`, `nest_scale`, `link_penalty`,
-  `path_size_penalty`, `intrazonal_factor`); for transit, with those of `omn.assign_transit` (`wait_factor`,
-  `tie_tolerance`, `route_set_size`, `max_routes`, `nest_scale`, `intrazonal_factor`). It comes from no assignment:
-  any other setting of one (`gap`, `method`, `routes` for cars and bikes, `skim_pairs`, and so on) is ignored and
-  warned of once, by name (`settings_ignored`).
+  `path_size_penalty`, `intrazonal_factor`; walking, on its shortest path alone, reads `intrazonal_factor` only);
+  for transit, with those of `omn.assign_transit` (`wait_factor`, `tie_tolerance`, `route_set_size`, `max_routes`,
+  `nest_scale`, `intrazonal_factor`). It comes from no assignment: any other setting of one (`gap`, `method`,
+  `routes` for cars and bikes, `skim_pairs`, and so on) is ignored and warned of once, by name
+  (`settings_ignored`). `omn.run` gives the same warning for `skim_pairs="demand_and_inside"` while the trips inside
+  one zone are left out (`intrazonal_trips="left_out"`): no mode then has trips from a zone to itself to skim.
 
 | Setting | Unit | Default | Meaning |
 |---|---|---|---|

@@ -61,7 +61,8 @@ of the choice of mode, the `modes` table and every assignment, and counted in th
 to itself is as its skim gives it, `intrazonal_factor` (0.5) times the cost of the zone nearest by the mode's cost
 (see [Skims](skims)); the car's follows the times of each mode iteration. Their trips then count in the shares and
 the `modes` table, but no mode assigns them: they load no link. Which pairs the skims hold is `skim_pairs`, a
-setting of its own: with `"demand_and_inside"` (or `"all"`) a zone to itself with chosen trips has its row there.
+setting of its own: with `"demand_and_inside"` (or `"all"`) a zone to itself with chosen trips has its row there
+(`"demand_and_inside"` with the trips left out holds the pairs of `"demand"`, and is warned of: `settings_ignored`).
 In the record, the run's `trips_per_h` then includes `trips_inside_one_zone_per_h`, each mode's `share` counts them,
 and each mode's `trips_assigned_per_h` leaves them out.
 
