@@ -9,7 +9,7 @@ several criteria (multi-criteria analysis), and the zones that win or lose.
 per hour and c its price, the mean generalised cost of one of its trips, in the base (0) and in the scenario (1):
 
     benefit = 1/2 (T0 + T1) (c0 - c1)                       in the class's cost units per hour
-    benefit in euros = benefit / beta_k                     beta_k the class's coefficient `money_eur`
+    benefit in euros = benefit / beta_k                     beta_k the class's coefficient `cost_per_eur`
 
 The travellers who stay in the market gain T0 (c0 - c1), those who join it half of that each (Rietveld 2013, p.
 331). Only trips between two different zones inside the study area count (both of kind `inside`). The price of a
@@ -92,9 +92,10 @@ def rule_of_half(base, scenario, network=None):
     One row per market with trips in either run: `origin`, `destination`, `class_id`, `mode`, `trips_base_per_h`,
     `trips_scenario_per_h`, `cost_base`, `cost_scenario` (the market's price, in the class's cost units),
     `benefit` (cost units per hour; for a mode on logit routes summed over the market's routes, each priced in
-    both runs) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
-    zones' kinds are read from `network` (by default the base's network): only pairs of two different inside zones
-    count. A market without a price in one of the runs (no route) is left out, counted and warned."""
+    both runs) and `benefit_eur_h` (euros per hour: divided by the class's `cost_per_eur`, the cost units a euro is
+    worth to it). The zones' kinds are read from `network` (by default the base's network): only pairs of two
+    different inside zones count. A market without a price in one of the runs (no route) is left out, counted and
+    warned."""
     network = network if network is not None else base.network
     inside = _inside_zones(network)
     counts = {}
@@ -114,7 +115,7 @@ def rule_of_half(base, scenario, network=None):
     table["benefit"] = 0.5 * trips * (table["cost_base"] - table["cost_scenario"])
     by_routes = _route_benefits(base, scenario, table, counts)  # markets on logit routes: the rule of half per route
     table["benefit"] = np.where(np.isnan(by_routes), table["benefit"], by_routes)
-    table["benefit_eur_h"] = table["benefit"] / table["class_id"].map(_money(base, scenario, set(table["class_id"]), counts)).astype(float)
+    table["benefit_eur_h"] = table["benefit"] / table["class_id"].map(_per_euro(base, scenario, set(table["class_id"]), counts)).astype(float)
     return table[order].sort_values(MARKET, ignore_index=True)
 
 
@@ -342,14 +343,15 @@ def _route_costs(result, routes):
     return out
 
 
-def _money(base, scenario, used, counts):
-    """Each class's coefficient `money_eur` (cost units per euro); missing (warned) where a class of `used` has none."""
+def _per_euro(base, scenario, used, counts):
+    """Each class's coefficient `cost_per_eur` (the cost units a euro is worth to it); missing (warned) where a class
+    of `used` has none."""
     classes = base.record.get("classes", {})
     if scenario.record.get("classes", {}) != classes:
         tables.warn(counts, "classes_differ", ["the two runs"], "pair(s) of runs with different classes: their costs are not comparable")  # fmt: skip
-    money = {k: one.get("coefficients", {}).get("money_eur", 0.0) for k, one in classes.items()}
-    tables.warn(counts, "no_money_coefficient", [k for k, v in money.items() if not v and k in used], "class(es) without a coefficient money_eur: no benefit in euros")  # fmt: skip
-    return {k: (v if v else np.nan) for k, v in money.items()}
+    per_euro = {k: one.get("coefficients", {}).get("cost_per_eur", 0.0) for k, one in classes.items()}
+    tables.warn(counts, "no_cost_per_eur", [k for k, v in per_euro.items() if not v and k in used], "class(es) without a coefficient cost_per_eur: no benefit in euros")  # fmt: skip
+    return {k: (v if v else np.nan) for k, v in per_euro.items()}
 
 
 def _discounting(benefits, upkeep, rate, years):

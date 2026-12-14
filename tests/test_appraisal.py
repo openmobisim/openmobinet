@@ -119,7 +119,7 @@ def test_a_mode_the_result_does_not_have_is_refused():
 
 
 # --- The rule of half on runs made by hand ---------------------------------------------------------------------
-# Zones A, B, C inside, X outside. Class c (money 0.5 cost units per euro), class d (0.25). The markets and their
+# Zones A, B, C inside, X outside. Class c (`cost_per_eur` 0.5 cost units per euro), class d (0.25). The markets and their
 # prices, base and scenario:
 #   A to B, c, car      100 -> 120 trips/h, cheapest route 2.0 -> 1.5        benefit 1/2 (220)(0.5)  = 55  ->  110 euros
 #   A to B, c, bike      50 ->  40 trips/h, two logit routes:
@@ -138,7 +138,7 @@ def zones_network():
         return omn.Network.from_tables(nodes, links, zones)
 
 
-CLASSES = {"c": {"car_equivalent": 1.0, "coefficients": {"money_eur": 0.5}}, "d": {"car_equivalent": 1.0, "coefficients": {"money_eur": 0.25}}}
+CLASSES = {"c": {"car_equivalent": 1.0, "coefficients": {"cost_per_eur": 0.5}}, "d": {"car_equivalent": 1.0, "coefficients": {"cost_per_eur": 0.25}}}
 
 
 def made(markets, routes, classes=CLASSES):
@@ -188,9 +188,19 @@ def test_a_markets_benefit_is_half_its_trips_before_and_after_times_its_fall_in_
     assert row["benefit"] == pytest.approx(0.5 * (100 + 120) * (2.0 - 1.5))  # 55 cost units per hour
 
 
-def test_the_benefit_in_euros_divides_by_the_classs_money_coefficient():
+def test_the_benefit_in_euros_divides_by_the_classs_cost_per_eur():
     table = appraisal.rule_of_half(BASE, SCENARIO, zones_network())
     assert market(table, "B", "A", "d", "car")["benefit_eur_h"] == pytest.approx(8.0 / 0.25)  # 32 euros per hour
+
+
+def test_the_benefit_in_euros_divides_by_cost_per_eur_and_not_by_transit_fare_eur():
+    # The car market A to B of class c: 1/2 (100 + 120)(2.0 - 1.5) = 55 cost units per hour. The class's euro is worth
+    # 0.5 cost units and a euro of a fare (no line here) costs it 3: 55 / 0.5 = 110 euros per hour, not 55 / 3.
+    classes = {"c": {"car_equivalent": 1.0, "coefficients": {"cost_per_eur": 0.5, "transit_fare_eur": 3.0}}}
+    base = made([("A", "B", "c", "car", 100.0, 2.0, NAN)], [], classes)
+    scenario = made([("A", "B", "c", "car", 120.0, 1.5, NAN)], [], classes)
+    table = appraisal.rule_of_half(base, scenario, zones_network())
+    assert market(table, "A", "B", "c", "car")["benefit_eur_h"] == pytest.approx(55.0 / 0.5)
 
 
 def test_a_logit_modes_price_is_the_mean_of_its_route_costs_weighted_by_their_probabilities():
@@ -226,11 +236,11 @@ def test_a_market_without_a_route_in_one_run_is_left_out_and_warned():
     assert len(table) == 0
 
 
-def test_a_class_without_a_money_coefficient_has_no_benefit_in_euros_and_is_warned():
+def test_a_class_without_cost_per_eur_has_no_benefit_in_euros_and_is_warned():
     classes = {"c": {"car_equivalent": 1.0, "coefficients": {}}}
     one = made([("A", "B", "c", "car", 10.0, 2.0, NAN)], [], classes)
     two = made([("A", "B", "c", "car", 10.0, 1.0, NAN)], [], classes)
-    with pytest.warns(omn.TableWarning, match="no_money_coefficient"):
+    with pytest.warns(omn.TableWarning, match="no_cost_per_eur"):
         table = appraisal.rule_of_half(one, two, zones_network())
     assert math.isnan(table["benefit_eur_h"].iloc[0])
 
@@ -256,7 +266,7 @@ def test_a_result_that_is_not_of_omn_run_is_refused():
 
 # --- The rule of half on two runs of omn.run, against the fixed points by bisection -----------------------------
 # Car against bike on two zones (as in test_run.py): one car link of 10 min, capacity K; one bike link of 3 km,
-# 12 min at 15 km/h; 2 000 trips/h; 0.1 per minute by both, money 0.5 per euro. Each mode has one route, so its
+# 12 min at 15 km/h; 2 000 trips/h; 0.1 per minute by both, 0.5 cost units per euro (`cost_per_eur`). Each mode has one route, so its
 # price is that route's cost: car 0.1 t(2 000 s), bike 1.2; at the fixed point the car share s is
 #     s = 1 / (1 + exp(0.1 t(2 000 s) - 1.2)),     t(x) = 10 (1 + 0.15 (x / K)^4).
 # The base has K = 1 000 veh/h, the scenario K = 1 500. The bike's price does not change, so only the car's market
@@ -272,7 +282,7 @@ def car_or_bike(capacity, mode_iterations=120):
         ]
     )
     network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 0.1, "bike_ride_min": 0.1, "money_eur": 0.5}}})
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 0.1, "bike_ride_min": 0.1, "cost_per_eur": 0.5}}})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         demand = omn.Demand.from_table(pd.DataFrame([("A", "B", "c", "car;bike", 2000.0)], columns=DEMAND_COLUMNS), network)
@@ -338,7 +348,7 @@ def four_modes():
     stops = pd.DataFrame({"stop_id": ["SA", "SB"], "x_m": [0.0, 3000.0], "y_m": 0.0})
     lines = pd.DataFrame({"line_id": ["L", "K"], "headway_min": [10.0, 20.0]})
     calls = pd.DataFrame({"line_id": ["L", "L", "K", "K"], "sequence": [0, 1, 0, 1], "stop_id": ["SA", "SB", "SA", "SB"], "time_to_next_min": [6.0, np.nan, 5.0, np.nan]})
-    coefficients = {"car_drive_min": 0.1, "bike_ride_min": 0.1, "transit_in_vehicle_min": 0.1, "transit_first_wait_min": 0.1, "money_eur": 0.5}
+    coefficients = {"car_drive_min": 0.1, "bike_ride_min": 0.1, "transit_in_vehicle_min": 0.1, "transit_first_wait_min": 0.1, "cost_per_eur": 0.5}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         transit = omn.Transit.from_tables(lines, calls, stops, network)
@@ -372,7 +382,7 @@ def on_routes(trips, routes, times=None, network=None, mode="bike", key="links",
     """A result of omn.run made by hand with one market, A to B, class c, `mode`: `routes` (its `key`, links or legs,
     probability, cost) its logit routes; `times` (link to minutes) its links table; `network` kept as the run's
     network; `cheapest` the skims' cost (by default its cheapest route's); `coefficients` added to the class's."""
-    classes = {"c": {"car_equivalent": 1.0, "coefficients": {"bike_ride_min": 0.1, "money_eur": 0.5, **(coefficients or {})}}}
+    classes = {"c": {"car_equivalent": 1.0, "coefficients": {"bike_ride_min": 0.1, "cost_per_eur": 0.5, **(coefficients or {})}}}
     modes = pd.DataFrame([("A", "B", "c", mode, mode, 0.0, 0.0, 1.0, trips)], columns=MODES_COLUMNS)
     cost = cheapest if cheapest is not None else min(cost for _, _, cost in routes)
     skims = pd.DataFrame([("A", "B", "c", mode, cost, NAN)], columns=["origin", "destination", "class_id", "mode", "cost", "strategy_cost"])
@@ -516,7 +526,7 @@ def faster_long_route():
         warnings.simplefilter("ignore", omn.TableWarning)
         network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["A", "B"], "node_id": ["A", "B"]}))
         demand = omn.Demand.from_table(pd.DataFrame([("A", "B", "c", "bike", 100.0)], columns=DEMAND_COLUMNS), network)
-        classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 0.1, "money_eur": 0.5}}})
+        classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 0.1, "cost_per_eur": 0.5}}})
         faster = network.update(["l1", "l2"], bike_speed_km_h=18.75)
         return omn.run(network, demand, classes), omn.run(faster, demand, classes)
 

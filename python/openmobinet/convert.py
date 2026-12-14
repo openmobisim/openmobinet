@@ -57,8 +57,9 @@ def from_tntp(net, trips, node=None, flow=None, time_unit="min", length_unit="mi
     Nodes are 1 to the file's number of nodes; a node below the first through node gets `through = false`. Without
     a node file the nodes are placed on a circle (in metres; for drawing only). Each link gets `car_time_min` (the
     file's free-flow time, in `time_unit`: min, h or s), `capacity_veh_h`, `bpr_alpha` (b), `bpr_beta` (power),
-    `length_m` (the file's length in `length_unit`: mi, km, m or ft), and `toll` and `link_type` as read; with a
-    flow file, `reference_flow` (vehicles per hour). Each TNTP zone is a zone whose node is the node of the same
+    `length_m` (the file's length in `length_unit`: mi, km, m or ft), and `toll` and `link_type` as read (the toll
+    in the file's own unit, kept as the column `toll`: no cost reads it unless a class gives a coefficient on it,
+    `car.toll`); with a flow file, `reference_flow` (vehicles per hour). Each TNTP zone is a zone whose node is the node of the same
     number. The demand is class `everyone`, mode `car`, in trips per hour.
     """
     metres = _unit(METRES_PER, length_unit, "length_unit")
@@ -93,7 +94,8 @@ def from_gmns(folder):
     as plane coordinates as they stand). A node whose `zone_id` is not empty is that
     zone's node. Links: `link_id`, `from_node_id`, `to_node_id`, `length` (m), `lanes`, `capacity` (veh/h),
     `free_speed` (km/h), `vdf_alpha`, `vdf_beta`, `vdf_fftt` (min, the car's free-flow time), `vdf_toll` (as
-    `toll`), `geometry` (a WKT LINESTRING; its inner points become `shape`) and `link_type`. Demand: `o_zone_id`,
+    `toll`, which no cost reads unless a class gives a coefficient on it, `car.toll`), `geometry` (a WKT LINESTRING;
+    its inner points become `shape`) and `link_type`. Demand: `o_zone_id`,
     `d_zone_id`, `volume` (trips per hour). Every other column is carried.
     """
     folder = Path(folder)

@@ -41,7 +41,7 @@ of the link at the final times, in its cost units).
 | `logsum` | cost units | The logsum over the routes the assignment used for the pair (the choice of mode's), or for a pair without demand over the routes of the fixed route-set search at the final costs (after a route-based SUE, at free-flow cost, priced at the final costs); walking: its cost; transit: over its cheapest transit routes (see [Skims](skims)). |
 | `time_min` | min | Along the pair's cheapest route (that of `cost`); transit: the minutes ridden, waited and walked along it. |
 | `length_m` | m | As `time_min`, for the length; missing for transit. |
-| other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, `toll_eur`), summed along the pair's cheapest route. |
+| other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, a toll's `car.toll_eur` among them), summed along the pair's cheapest route. |
 | `access_walk_min`, `first_wait_min`, `in_vehicle_min`, `transfer_walk_min`, `transfer_wait_min`, `transfers`, `egress_walk_min`, `fare_eur` | min, min, min, min, min, transfers, min, euros | Transit only: the parts of a journey along the cheapest transit route (see [Skims](skims)). |
 | `strategy_cost`, `strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`, `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`, `strategy_fare_eur`, `strategy_time_min` | cost units, min, min, min, min, min, transfers, min, euros, min | Transit only: the optimal strategy's expected cost, its expected parts (the same parts as the cheapest route's; the cost is each part times its coefficient) and its expected minutes walked, waited and ridden (see [Transit](transit)). |
 
@@ -81,14 +81,14 @@ print(omn.shortest_route(dotnet.network, "z037", "z026", classes=dotnet.classes,
 `flow`, the riders per hour on to the next stop.
 
 **modes** (`omn.run`): `origin`, `destination`, `class_id`, `modes` (the row's set of modes), `mode`, `logsum` (the
-mode's logsum over its routes in the choice of mode), `asc` (the class's `is_<mode>`, which the choice adds to the
+mode's logsum over its routes in the choice of mode), `asc` (the class's `asc_<mode>`, which the choice adds to the
 logsum), `share` (of the row's trips) and `trips_per_h`.
 
 **iterations**
 
 | Column | Unit | Meaning |
 |---|---|---|
-| `model` | text | The mode of an assignment's iteration, or `modes` for an iteration of the mode loop. |
+| `loop` | text | The loop the row is an iteration of: an assignment's, by its mode, or `modes` for the mode loop. |
 | `iteration` | number | Its number (0 for a model of one loading). |
 | `gap` | none | The relative gap (DUE, system optimum), the residual of the route flows (SUE), or the mode gap (mode loop); missing for one loading. |
 | `step` | none | The step taken; missing at the iteration that stops. |
@@ -103,7 +103,8 @@ and for an assignment its `mode`; the `settings` the model used (for a run, per 
 `route_set`, `fixed` or `grown`); the network's `parameters`;
 the `classes` with all their coefficients; the counts of the `network`, the `demand` and the `transit` lines;
 every warning met, with its count (`warnings`); what the model found (`found`); and its run time in `seconds`.
-`found` holds the iterations, the gap and what stopped the loop (`stopped_by`), the mode gap of a run, the trips
+`found` holds the iterations, the gap and what stopped the loop (`stopped_by`), the mode gap of a run (whose car's
+gap is `car_gap`, apart from its mode loop's; per mode, `modes.car.gap`), the trips
 inside one zone and without a route, how a link-based SUE's sets grew (`route_sets`, in the record of `omn.assign`
 only, not of `omn.run`), and per mode: the trips
 assigned, the share, the hours and kilometres travelled per hour on links other than connectors, the mean time of

@@ -204,12 +204,12 @@ def run_without_route_only():
 
 
 def test_a_row_without_a_route_is_counted_once_per_demand_row():
-    assert run_without_route().record["warnings"]["trips_without_route"] == 3  # three rows, on two pairs
+    assert run_without_route().record["warnings"]["rows_without_route"] == 3  # three rows, on two pairs
 
 
 def test_a_row_without_a_route_is_shown_in_a_warning():
     network, demand = hand_case(WITHOUT_ROUTE)
-    with pytest.warns(omn.TableWarning, match="^trips_without_route: 3 "):
+    with pytest.warns(omn.TableWarning, match="^rows_without_route: 3 "):
         omn.assign(network, demand, mode="car", routes="shortest", congestion=False)
 
 
@@ -230,7 +230,11 @@ def run_with_a_row_inside_one_zone():
 
 
 def test_a_row_from_a_zone_to_itself_is_counted():
-    assert run_with_a_row_inside_one_zone().record["warnings"]["intrazonal_trips"] == 1
+    assert run_with_a_row_inside_one_zone().record["warnings"]["rows_inside_one_zone"] == 1
+
+
+def test_the_iterations_table_names_the_loop_of_each_row_by_its_mode():
+    assert run_with_a_row_inside_one_zone().iterations["loop"].tolist() == ["car"]
 
 
 def test_the_trips_inside_one_zone_are_in_the_record():
@@ -291,53 +295,84 @@ def tolled(mode="car"):
 
 
 def test_a_skim_sums_the_time_the_length_and_the_toll_along_the_shortest_route():
-    # Coefficients 0.1 per minute and 0.5 per euro: route 1 costs 1.0 + 1.5 = 2.5, route 2 costs 1.2, the least:
-    # time 12 min, length 5 000 m, toll 0.
-    classes = omn.Classes({"payer": {"coefficients": {"car_drive_min": 0.1, "money_eur": 0.5}}})
+    # Coefficients 0.1 per minute and 0.5 per euro of toll (`car.toll_eur`): route 1 costs 1.0 + 1.5 = 2.5, route 2
+    # costs 1.2, the least: time 12 min, length 5 000 m, toll 0.
+    classes = omn.Classes({"payer": {"coefficients": {"car_drive_min": 0.1, "car.toll_eur": 0.5}}})
     row = omn.skim(tolled(), classes, mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
     assert row[["cost", "time_min", "length_m", "toll_eur"]].tolist() == pytest.approx([1.2, 12.0, 5000.0, 0.0], rel=1e-12)
 
 
+@pytest.mark.filterwarnings("ignore:tolls_not_priced")  # a time-only class prices no toll, as the warning says
 def test_a_time_only_class_takes_the_tolled_link_when_it_is_the_fastest():
     # Time-only: the direct link, 10 min against 12, 4 000 m.
     row = omn.skim(tolled(), mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
     assert row[["cost", "time_min", "length_m"]].tolist() == pytest.approx([10.0, 10.0, 4000.0], rel=1e-12)
 
 
-def test_a_classs_own_coefficient_on_the_toll_replaces_its_money_coefficient():
-    # 0.1 per minute, 0.5 per euro of money, and the class's own 0.02 per euro of toll. The toll of 3 euros is priced
-    # once, by the class's own coefficient: route 1 costs 1.0 + 0.06 = 1.06, below route 2's 1.2. Priced by both it
-    # would cost 2.56 and route 2 would be taken.
-    classes = omn.Classes({"payer": {"coefficients": {"car_drive_min": 0.1, "money_eur": 0.5, "car.toll_eur": 0.02}}})
+def test_a_toll_is_priced_by_car_toll_eur_alone_and_not_by_the_coefficients_on_euros():
+    # 0.1 per minute, 0.5 per euro of a transit fare and 0.5 cost units a euro is worth, and 0.02 per euro of toll.
+    # The toll of 3 euros is priced by `car.toll_eur` alone: route 1 costs 1.0 + 0.06 = 1.06, below route 2's 1.2.
+    # Priced by either coefficient on euros as well it would cost 2.56 or more, and route 2 would be taken.
+    classes = omn.Classes({"payer": {"coefficients": {"car_drive_min": 0.1, "transit_fare_eur": 0.5, "cost_per_eur": 0.5, "car.toll_eur": 0.02}}})
     row = omn.skim(tolled(), classes, mode="car").set_index(["origin", "destination"]).loc[("P", "Q")]
     assert row[["cost", "time_min", "toll_eur"]].tolist() == pytest.approx([1.06, 10.0, 3.0], rel=1e-12)
 
 
 def test_a_toll_is_the_cars_and_a_walker_does_not_pay_it():
-    # The same links for walkers, 0.1 per minute and 0.5 per euro: the toll is not theirs, so the direct link at
-    # 10 min costs 1.0, below 1.2. Were the toll priced, 2.5 would send them round.
-    classes = omn.Classes({"payer": {"coefficients": {"walk_min": 0.1, "money_eur": 0.5}}})
+    # The same links for walkers, 0.1 per minute and 0.5 per euro of a car's toll: the toll is not theirs, so the
+    # direct link at 10 min costs 1.0, below 1.2. Were the toll priced, 2.5 would send them round.
+    classes = omn.Classes({"payer": {"coefficients": {"walk_min": 0.1, "car.toll_eur": 0.5}}})
     row = omn.skim(tolled("walk"), classes, mode="walk").set_index(["origin", "destination"]).loc[("P", "Q")]
     assert row[["cost", "time_min"]].tolist() == pytest.approx([1.0, 10.0], rel=1e-12)
 
 
 def test_a_cyclist_does_not_pay_the_toll_either():
-    # The same links for bikes, 0.1 per minute and 0.5 per euro: the direct link at 10 min costs 1.0.
-    classes = omn.Classes({"payer": {"coefficients": {"bike_ride_min": 0.1, "money_eur": 0.5}}})
+    # The same links for bikes, 0.1 per minute and 0.5 per euro of a car's toll: the direct link at 10 min costs 1.0.
+    classes = omn.Classes({"payer": {"coefficients": {"bike_ride_min": 0.1, "car.toll_eur": 0.5}}})
     row = omn.skim(tolled("bike"), classes, mode="bike").set_index(["origin", "destination"]).loc[("P", "Q")]
     assert row[["cost", "time_min"]].tolist() == pytest.approx([1.0, 10.0], rel=1e-12)
 
 
 def test_a_walkers_skim_does_not_list_the_toll_it_does_not_pay():
-    classes = omn.Classes({"payer": {"coefficients": {"walk_min": 0.1, "money_eur": 0.5}}})
+    classes = omn.Classes({"payer": {"coefficients": {"walk_min": 0.1, "car.toll_eur": 0.5}}})
     assert "toll_eur" not in omn.skim(tolled("walk"), classes, mode="walk").columns
 
 
+# A toll is priced only by a class's coefficient `car.toll_eur`: a class with car trips on links that carry a toll and
+# without that coefficient is warned of (`tolls_not_priced`), counted once per class. Classes a (0.1 per minute, 0.5
+# cost units per euro, no toll coefficient) and b (0.5 per euro of toll) on the tolled links.
+TOLL_CLASSES = {"a": {"coefficients": {"car_drive_min": 0.1, "cost_per_eur": 0.5}}, "b": {"coefficients": {"car_drive_min": 0.1, "car.toll_eur": 0.5}}}
+
+
+def tolled_assignment(rows, **settings):
+    network = tolled()
+    demand = omn.Demand.from_table(pd.DataFrame(rows, columns=["origin", "destination", "class_id", "modes", "trips_per_h"]), network)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        return omn.assign(network, demand, omn.Classes(TOLL_CLASSES), mode="car", routes="shortest", congestion=False, **settings)
+
+
+def test_a_class_with_car_trips_on_tolled_links_and_no_car_toll_eur_is_counted():
+    result = tolled_assignment([("P", "Q", "a", "car", 10.0), ("P", "Q", "b", "car", 10.0)])
+    assert result.record["warnings"]["tolls_not_priced"] == 1  # class a
+
+
+def test_a_class_without_car_trips_is_not_warned_of_the_toll():
+    assert "tolls_not_priced" not in tolled_assignment([("P", "Q", "b", "car", 10.0)]).record["warnings"]
+
+
+def test_a_class_without_car_toll_eur_is_warned_of_the_toll_once():
+    network = tolled()
+    demand = omn.Demand.from_table(pd.DataFrame([("P", "Q", "a", "car", 10.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"]), network)
+    with pytest.warns(omn.TableWarning, match="^tolls_not_priced: 1 ") as caught:
+        omn.assign(network, demand, omn.Classes(TOLL_CLASSES), mode="car", routes="shortest", congestion=False)
+    assert len([one for one in caught if str(one.message).startswith("tolls_not_priced")]) == 1
+
+
 def test_the_cost_of_a_pair_leaves_out_the_modes_asc():
-    # A to B on the hand network: 2.2 min on its links at 1 per minute. The car's ASC of 5 is part of no cost (the
-    # user, 2026-12-08): 2.2.
+    # A to B on the hand network: 2.2 min on its links at 1 per minute. The car's ASC of 5 is part of no cost: 2.2.
     network, _ = hand_case(HAND_DEMAND)
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "asc_car": 5.0}}})
     skims = omn.skim(network, classes, mode="car").set_index(["origin", "destination"])
     assert skims.loc[("A", "B"), "cost"] == pytest.approx(2.2, rel=1e-12)
 
@@ -352,7 +387,7 @@ def test_a_zone_to_itself_costs_half_the_cost_to_its_nearest_zone():
 def test_the_cost_of_a_route_leaves_out_the_modes_asc():
     # 2.2 min at 1 per minute; the car's ASC of 5 is part of no cost.
     network, _ = hand_case(HAND_DEMAND)
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "asc_car": 5.0}}})
     assert omn.shortest_route(network, "A", "B", mode="car", classes=classes)["cost"][0] == pytest.approx(2.2, rel=1e-12)
 
 
@@ -521,7 +556,7 @@ def saved_twice(folder):
     """Into one folder: a result by the logit, which holds a routes table, then one on shortest routes, which holds
     none."""
     network, demand = hand_case(HAND_DEMAND)
-    omn.assign(network, demand, mode="car", routes="logit", congestion=False, max_routes=2).save(folder)
+    omn.assign(network, demand, mode="car", routes="logit", congestion=False, route_set_size=2).save(folder)
     omn.assign(network, demand, mode="car", routes="shortest", congestion=False).save(folder)
 
 
@@ -544,6 +579,19 @@ def hand_record(**settings):
 
 def test_the_record_holds_the_settings_the_run_used():
     assert hand_record(threads=2)["settings"] == {"routes": "shortest", "congestion": False, "skim_pairs": "demand", "threads": 2}
+
+
+SKIMS_SETTINGS = ("nest_scale", "max_routes", "route_cost_tolerance", "route_set_size", "link_penalty", "path_size_penalty")
+
+
+@pytest.mark.parametrize("skim_pairs", ["demand", "all"])
+def test_the_record_of_an_all_or_nothing_assignment_names_what_its_skims_depend_on(skim_pairs):
+    # A pair with demand has one route, whose cost is its logsum: nothing more is read. Every pair (`all`): a pair
+    # without demand is searched (route_set_size routes that differ by link_penalty and path_size_penalty) and has
+    # the logsum, at nest_scale, of its max_routes picked at route_cost_tolerance. The defaults: 0.5, 6, 0.0001, 6, 0.2, 0.
+    settings = hand_record(skim_pairs=skim_pairs)["settings"]
+    expected = dict(zip(SKIMS_SETTINGS, (0.5, 6, 0.0001, 6, 0.2, 0.0))) if skim_pairs == "all" else dict.fromkeys(SKIMS_SETTINGS)
+    assert {name: settings.get(name) for name in SKIMS_SETTINGS} == expected
 
 
 def test_the_record_holds_the_networks_parameters():

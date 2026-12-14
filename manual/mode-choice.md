@@ -20,8 +20,8 @@ with $c_r$ the cost of route $r$ by the mode (see [Classes and costs](classes-an
 route choice (the setting `nest_scale` is $1/\mu$: 0.5 cost units by default, so $\mu = 2$ per cost unit), $b_m$ the
 class's path-size coefficient for the mode, and $\varepsilon_r$ and $\varepsilon_m$ random terms, independent
 across routes, modes and travellers, Gumbel distributed with location 0 and scale 1. $\text{ASC}_m$ is the mode's
-**alternative-specific constant**, in the code the class's coefficient `is_<mode>` (`is_car`, `is_bike`,
-`is_walk`, `is_transit`). It is not a cost: no route cost and no logsum holds it. It is added only here, in the
+**alternative-specific constant**, in the code the class's coefficient `asc_<mode>` (`asc_car`, `asc_bike`,
+`asc_walk`, `asc_transit`). It is not a cost: no route cost and no logsum holds it. It is added only here, in the
 choice of mode, for a preference for the mode that the route costs leave out (comfort, reliability, the need to own
 and park a vehicle, and so on). It has the sign of a cost: a positive ASC makes the mode less attractive, and only
 the differences between the modes' ASCs matter. $L_m$ is the mode's logsum ([Williams 1977](#williams-1977)) for
@@ -40,26 +40,31 @@ consistent with travellers who each choose the option of highest utility.
 ## Which routes a mode is priced by
 
 - **A road mode** (car, bike, walk) is priced by the routes its assignment used, and of them each pair's
-  `max_routes` routes of lowest cost at the final times (or all, when it used fewer), path sizes taken over those:
+  `max_routes` routes of lowest cost at the final times (or all, when it used fewer; costs within
+  `route_cost_tolerance`, 0.0001, of the cheapest count as equal, and of equal cost the route of more flow comes
+  first), path sizes taken over those:
   a DUE's routes of its loadings, a logit's route set, made at once or grown (see [Route sets](route-sets)).
   Walkers always take their shortest path (asked by the logit, it is warned of and replaced), so walking's logsum
   is the cost of the shortest walk. Before its first assignment, the car is priced by the routes its assignment starts from at
   free-flow times.
-- **Transit** is priced by the logsum over each pair's `max_routes` cheapest transit routes, whichever way it is
+- **Transit** is priced by the logsum over the `max_routes` cheapest of each pair's `route_set_size` cheapest
+  transit routes, whichever way it is
   assigned; under optimal strategies, its flows on the lines are the strategies' (see [Transit](transit)).
 
 So every mode is priced by the logsum of at most `max_routes` routes, and the modes compare fairly.
 
 ## Trips inside one zone
 
-A demand row from a zone to itself has no route. By default (`skim_pairs="demand"`) its trips are left out of the
-choice of mode, the `modes` and `skims` tables and every assignment, and counted in the record
-(`trips_inside_one_zone_per_h`). With `skim_pairs="demand_and_inside"` (or `"all"`) their mode is chosen: each mode's
-logsum of a zone to itself is as its skim gives it, `intrazonal_share` (0.5) times the cost of the zone nearest by
-the mode's cost (see [Skims](skims)); the car's follows the times of each mode iteration. Their trips then count in
-the shares and the `modes` table, and their zone to itself has its row in the skims, but no mode assigns them: they
-load no link. In the record, the run's `trips_per_h` then includes `trips_inside_one_zone_per_h`, each mode's
-`share` counts them, and each mode's `trips_assigned_per_h` leaves them out.
+A demand row from a zone to itself has no route. By default (`intrazonal_trips="left_out"`) its trips are left out
+of the choice of mode, the `modes` table and every assignment, and counted in the record
+(`trips_inside_one_zone_per_h`). With `intrazonal_trips="chosen"` their mode is chosen: each mode's logsum of a zone
+to itself is as its skim gives it, `intrazonal_factor` (0.5) times the cost of the zone nearest by the mode's cost
+(see [Skims](skims)); the car's follows the times of each mode iteration. Their trips then count in the shares and
+the `modes` table, but no mode assigns them: they load no link. Which pairs the skims hold is `skim_pairs`, a
+setting of its own: with `"demand_and_inside"` (or `"all"`) a zone to itself with chosen trips has its row there
+(`"demand_and_inside"` with the trips left out holds the pairs of `"demand"`, and is warned of: `settings_ignored`).
+In the record, the run's `trips_per_h` then includes `trips_inside_one_zone_per_h`, each mode's `share` counts them,
+and each mode's `trips_assigned_per_h` leaves them out.
 
 ## The mode loop
 
@@ -72,7 +77,7 @@ The loop works on the mode demands $D$: the trips of each row by each mode.
    choice of mode: those of the rows with at least two modes that have a route (it is 0 when there are none). It
    counts each trip that would change mode twice, once in the mode it leaves and once in the mode it joins: a gap
    of 0.005 means that about 0.25 % of the trips that have a choice would change mode. Stop when it is at most
-   `mode_gap`, after `mode_iterations` iterations, or after `max_seconds` seconds; the iteration that stops takes
+   `mode_gap`, after `mode_iterations` iterations, or after `mode_seconds` seconds; the iteration that stops takes
    no step.
 4. Move $D \leftarrow D + (T - D)/(n+1)$ and go back to 2.
 
@@ -85,10 +90,12 @@ nothing).
 | `routes` | a dict by mode | car `logit` (link-based SUE), bike `logit`, walk `shortest`, transit `strategies` | How each mode is assigned, for example `routes={"car": "shortest"}` for cars at the DUE; the modes not named keep their default. |
 | `mode_gap` | none | 0.005 | The mode gap at which the loop stops (about 0.25 % of the trips that have a choice of mode would change mode). |
 | `mode_iterations` | iterations | 50 | The most iterations of the loop. |
-| `max_seconds` | s | 3 600 | The most seconds of the loop, and of each car equilibrium. |
+| `mode_seconds` | s | 3 600 | The most seconds of the loop, from the run's start (each car equilibrium has its own limit, `max_seconds`). |
+| `intrazonal_trips` | none | `left_out` | Whether the trips inside one zone enter the choice of mode: `left_out` or `chosen` (above). |
 
 Every other setting of `omn.assign` and `omn.assign_transit` is passed to the assignments that read it (for
-example `max_routes`, `nest_scale` and `threads` to all; `gap` and `method` to the cars').
+example `route_set_size`, `max_routes`, `nest_scale` and `threads` to all; `gap`, `max_seconds` and `method` to the
+cars').
 
 On the two built-in cases at the defaults, the loop stops after few iterations, and more iterations change the
 mode shares little:
@@ -110,7 +117,7 @@ A run's result holds every mode's tables (see [Reading results](results)) and tw
 - `modes`: one row per demand row and mode it may use, with the mode's `logsum` ($L_m$), its `asc`
   ($\text{ASC}_m$), its `share` of the row's trips and its `trips_per_h`. The shares are those of the loop's last $D$, within the mode
   gap of the logit at the final costs.
-- `iterations`: the rows of the mode loop (`model = "modes"`), each with its mode gap (`gap`), its step and the
+- `iterations`: the rows of the mode loop (`loop = "modes"`), each with its mode gap (`gap`), its step and the
   car's relative gap at its end (`car_gap`); then the rows of the last car assignment.
 
 For one pair of DOTNET at the defaults:

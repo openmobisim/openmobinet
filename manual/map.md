@@ -65,11 +65,13 @@ The pairs and their trips are those of a run (its `modes` table), or of an assig
 `omn.assign_transit`): the demand rows it assigned, with the logsum and time of its skims.
 
 - **A road mode**: of the routes its assignment used, the pair's `max_routes` routes of lowest cost at the final
-  times, each with its trips; the card says when the assignment used more. For a DUE (or a system optimum) the
+  times (costs within `route_cost_tolerance` counting as equal), each with its trips; the card says when the
+  assignment used more. For a DUE (or a system optimum) the
   routes are found again from the result's loadings, as `routes_between` finds them; for a logit, they are its
   route set. Walking, on its shortest path, has that one route.
-- **Transit**: under the logit, its routes; under optimal strategies, the cheapest routes whose logsum is transit's
-  logsum in the choice of mode, each with its logit share (the lines' flows are the strategies'). Rides are drawn
+- **Transit**: under the logit, the `max_routes` cheapest of its routes, each with its trips; under optimal
+  strategies, the cheapest routes whose logsum is transit's logsum in the choice of mode, each with its logit share
+  (the lines' flows are the strategies'). Rides are drawn
   along their lines' stops, walks dotted. The map of `omn.assign_transit` by optimal strategies draws no transit
   route: a strategy is a rule at each stop, not one route.
 

@@ -12,6 +12,9 @@ named by every mode its trips may use other than walking, in the order car, bike
 (`car-bike-transit`); walking is open to every class, which is why it is not in the name. The three classes that
 come from outside the area or carry goods cannot walk: they are named by where they come from or what they carry,
 then their mode (`outside-car`, `outside-transit`, `goods-car`). A published class without a name stops the script.
+The coefficients take the names of openmobinet as `run.toml` is read (`COEFFICIENT_NAMES`): the record's one
+coefficient on euros, `money_eur`, becomes two of the same value, `transit_fare_eur` (a transit fare) and
+`cost_per_eur` (the cost units a euro is worth, for the appraisal), and each `is_<mode>` becomes `asc_<mode>`.
 
 How the published trips become zones and a demand table:
 1. The trip-end points are the distinct (longitude, latitude) of the trips' origins and destinations.
@@ -35,8 +38,8 @@ How the published trips become zones and a demand table:
 7. The published nodes and links stay unchanged and in their order; the centroids and connectors follow them.
 8. The demand counts the trips (one trip each, all departing within one hour) per origin zone, destination zone,
    class and set of modes.
-9. `case.toml` takes the speeds and the classes' coefficients from `run.toml`, its sources from `LICENCE.md`, and
-   the credit the network's licence asks of a map (`CREDITS`).
+9. `case.toml` takes the speeds and the classes' coefficients from `run.toml` (the coefficients under the names of
+   openmobinet), its sources from `LICENCE.md`, and the credit the network's licence asks of a map (`CREDITS`).
 
 How the published timetable (`gtfs.zip`, one service day) becomes transit lines by frequency:
 10. A line is one route with one sequence of stops. Its departures are those from its first stop inside the
@@ -81,6 +84,14 @@ CLASS_NAMES = {
     "from_outside_car": "outside-car",
     "from_outside_transit": "outside-transit",
     "goods": "goods-car",
+}
+#: The names of openmobinet of each coefficient of the published record whose name differs, in their order.
+COEFFICIENT_NAMES = {
+    "money_eur": ("transit_fare_eur", "cost_per_eur"),
+    "is_car": ("asc_car",),
+    "is_bike": ("asc_bike",),
+    "is_walk": ("asc_walk",),
+    "is_transit": ("asc_transit",),
 }
 RESIDENT = ("bike-transit", "car-bike-transit", "car-transit", "transit")  # the classes living inside the study area
 EARTH_M = 6_371_008.8  # the radius of the Earth, metres
@@ -138,10 +149,14 @@ def area_m2(cell):
 
 
 def named_classes(trips, run):
-    """The trips and run.toml with each published class under its name of CLASS_NAMES, in the same order."""
+    """The trips and run.toml with each published class under its name of CLASS_NAMES and each coefficient under its
+    names of COEFFICIENT_NAMES, in the same order."""
     published = set(trips["class_id"]) | set(run["parameters"]["coefficients"])
     assert published <= set(CLASS_NAMES), f"a published class has no name: {sorted(published - set(CLASS_NAMES))}"
-    coefficients = {CLASS_NAMES[c]: v for c, v in run["parameters"]["coefficients"].items()}
+    coefficients = {
+        CLASS_NAMES[c]: {new: value for name, value in v.items() for new in COEFFICIENT_NAMES.get(name, (name,))}
+        for c, v in run["parameters"]["coefficients"].items()
+    }
     run = {**run, "parameters": {**run["parameters"], "coefficients": coefficients}}
     return trips.assign(class_id=trips["class_id"].map(CLASS_NAMES)), run
 
@@ -456,7 +471,9 @@ def case_toml(name, run, licence, added):
         "zone_points": "The trip-end points of the published trips, each with its zone and its trip ends.",
         "demand": f"{said['trips.parquet']} The published trips, all departing within one hour, counted per origin "
         "zone, destination zone, class and set of modes.",
-        "classes": f"{said['run.toml']} The coefficients and speeds of the published run.toml.",
+        "classes": f"{said['run.toml']} The coefficients and speeds of the published run.toml, the classes renamed by "
+        "their modes, money_eur split into transit_fare_eur and cost_per_eur of the same value, and each is_<mode> "
+        "named asc_<mode>.",
         "transit": f"{said['gtfs.zip']} One line per route and sequence of stops of the published timetable, its "
         f"headway the {(run['window_end_s'] - run['window_start_s']) // 60} minutes of the run's window divided by "
         "its departures from its first stop in them; a sequence without one is left out.",

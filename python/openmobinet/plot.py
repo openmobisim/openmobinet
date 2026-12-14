@@ -420,13 +420,14 @@ def routes(network, routes, ax=None, path=None):
 
 
 def convergence(result, ax=None, path=None):
-    """The gap of a run against its iterations, on a logarithmic axis, one line per model (a mode's in its colour)."""
+    """The gap of a run against its iterations, on a logarithmic axis, one line per loop of the `iterations` table
+    (a mode's in its colour; `modes`, the mode loop of `omn.run`)."""
     ax = _axes(ax, figsize=(7, 4))
-    models = result.iterations.groupby("model", sort=False)
-    colors = _category_colors([str(model) for model, _ in models])
-    for model, rows in models:
-        ax.plot(rows["iteration"], rows["gap"], color=colors[str(model)], linewidth=1.8, marker="o", markersize=4,
-                markeredgecolor=SURFACE, markeredgewidth=0.8, label=str(model))  # fmt: skip
+    loops = result.iterations.groupby("loop", sort=False)
+    colors = _category_colors([str(loop) for loop, _ in loops])
+    for loop, rows in loops:
+        ax.plot(rows["iteration"], rows["gap"], color=colors[str(loop)], linewidth=1.8, marker="o", markersize=4,
+                markeredgecolor=SURFACE, markeredgewidth=0.8, label=str(loop))  # fmt: skip
     ax.set_yscale("log")
     ax.set_xlabel("iteration")
     ax.set_ylabel("gap")
@@ -716,17 +717,17 @@ def _tree_rows(result, origin, destination, class_id):
     return by_mode, of_mode
 
 
-def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=None, path=None):
+def choice_tree(result, origin, destination, class_id=None, shown_routes=6, ax=None, path=None):
     """The choice of one pair of zones as a tree: its trips per hour, split by mode (each mode's share of the trips
     and its logsum, and its ASC when it is not 0 and the same for every class, "ASC differs by class" when the classes
     added have different ones, from the `modes` table), then, for the modes with routes in the
-    `routes` table, by route (each route's probability within its mode and its time; the `max_routes` likeliest,
+    `routes` table, by route (each route's probability within its mode and its time; the `shown_routes` likeliest,
     the others together). A mode without routes there shows its time from the `skims` (for transit by optimal
     strategies, the strategy's expected minutes ridden, waited and walked). The classes are added (the logsum and the
     time trip-weighted means) unless `class_id` names one. A branch is as thick as its trips."""
     by_mode, of_mode = _tree_rows(result, origin, destination, class_id)
     total = float(by_mode["trips"].sum())
-    leaves = {mode: min(len(of_mode.get(mode, [])), max_routes + 1) or 1 for mode in by_mode.index}
+    leaves = {mode: min(len(of_mode.get(mode, [])), shown_routes + 1) or 1 for mode in by_mode.index}
     ax = _axes(ax, figsize=(9, max(3.0, 0.42 * sum(leaves.values()) + 1.0)))
     colors = _category_colors(list(by_mode.index))
     y, at = sum(leaves.values()), {}
@@ -739,8 +740,8 @@ def choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=Non
         routes = of_mode.get(mode)
         tops = []
         if routes is not None and len(routes):
-            shown = routes.head(max_routes)
-            rest = routes.iloc[max_routes:]
+            shown = routes.head(shown_routes)
+            rest = routes.iloc[shown_routes:]
             items = [(f"route {i + 1}: {r.probability:.1%} · {r.time:.1f} min", r.trips) for i, r in enumerate(shown.itertuples())]
             if len(rest):
                 items.append((f"{len(rest)} other routes: {rest['probability'].sum():.1%}", float(rest["trips"].sum())))
@@ -783,7 +784,7 @@ def run_convergence(result, axes=None, path=None):
     if axes is None:
         axes = plt.subplots(1, 2, figsize=(11, 4), facecolor=SURFACE)[1]
     iterations, settings = result.iterations, result.record.get("settings", {})
-    loop, car = iterations[iterations["model"] == "modes"], iterations[iterations["model"] == "car"]
+    loop, car = iterations[iterations["loop"] == "modes"], iterations[iterations["loop"] == "car"]
     left, right = axes
     marks = {"marker": "o", "markersize": 4, "markeredgecolor": SURFACE, "markeredgewidth": 0.8, "linewidth": 1.8}
     left.plot(loop["iteration"], loop["gap"], color=KINDS[0], label="mode gap", **marks)

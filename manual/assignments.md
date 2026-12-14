@@ -62,7 +62,7 @@ among routes of equal cost the one taken is fixed but follows no rule to rely on
 
 ## Stochastic assignment (logit, without congestion)
 
-**How it works.** Each pair has a route set of `max_routes` routes (6 by default), found once at free-flow costs:
+**How it works.** Each pair has a route set of `route_set_size` routes (6 by default), found once at free-flow costs:
 its cheapest route, then routes that differ from those found before (see [Route sets](route-sets)). The pair's
 trips spread over them by the logit of their costs with the path-size term (see
 [Classes and costs](classes-and-costs)), in one loading:
@@ -72,8 +72,10 @@ $$P_r \propto \exp(-\mu\, c_r - b\,\ln PS_r),$$
 with $\mu$ the scale of the choice of route (see [Classes and costs](classes-and-costs.md#the-choice-of-route)).
 
 **Settings.** `routes="logit"` (for cars also `congestion=False`: their set is then made at once,
-`route_set="fixed"` being the default without congestion), `max_routes`, `nest_scale` ($1/\mu$, 0.5 cost units),
-`link_penalty`, `path_size_penalty`, and the class's coefficient `<mode>_ln_path_size` ($b$).
+`route_set="fixed"` being the default without congestion), `route_set_size`, `nest_scale` ($1/\mu$, 0.5 cost units),
+`link_penalty`, `path_size_penalty`, and the class's coefficient `<mode>_ln_path_size` ($b$). Of the routes an
+assignment used, the skims and the choice of mode take each pair's `max_routes` of lowest cost (6 by default; see
+[Route sets](route-sets)).
 
 **Advantages.** Travellers who perceive costs differently spread over routes that are nearly as good, so a pair's
 trips are not all on one route, and the result changes smoothly with the costs. It is the default for bikes, whose
@@ -185,7 +187,7 @@ takes larger steps). openmobinet has two SUEs, which differ in where each pair's
 
 ### Route-based SUE
 
-**How it works.** Each pair's `max_routes` routes are found before the loading, at free-flow costs (the cheapest,
+**How it works.** Each pair's `route_set_size` routes are found before the loading, at free-flow costs (the cheapest,
 then routes that differ by the `link_penalty`), and stay fixed; the trips spread over them by the path-size logit,
 $P_r \propto \exp(-\mu\, c_r - b\,\ln PS_r)$, at the congested costs.
 

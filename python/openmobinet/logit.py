@@ -1,6 +1,6 @@
 """Route sets, path sizes, logit loading and the stochastic user equilibrium.
 
-The route set of a pair of zones, for a class and a mode, is its `max_routes` cheapest loopless routes at the
+The route set of a pair of zones, for a class and a mode, is its `route_set_size` cheapest loopless routes at the
 class's free-flow cost; with a penalty (`link_penalty`, `path_size_penalty`) the routes after the first differ more
 (see `route_set`). Among them the travellers of the pair spread by a logit model:
 
@@ -129,6 +129,21 @@ class RouteSet:
         entries = which[self.pair[self.route]]
         part = RouteSet(self.n_arcs, [], self.arc_length)
         part.n_pairs, part.pair = int(which.sum()), (np.cumsum(which) - 1)[self.pair[taken]]
+        part.arcs, part.route = self.arcs[entries], renumbered[self.route[entries]]
+        part._measure()
+        return part, taken
+
+    def of_routes(self, keep):
+        """The routes `keep` (true or false per route) as a set of their own over the same pairs, each pair's routes in
+        their order and their path sizes taken again over the routes kept, and the place in this set of each of
+        them."""
+        keep = np.asarray(keep, dtype=bool)
+        taken = np.flatnonzero(keep)
+        renumbered = np.full(self.n_routes, -1)
+        renumbered[taken] = np.arange(len(taken))
+        entries = keep[self.route]
+        part = RouteSet(self.n_arcs, [], self.arc_length)
+        part.n_pairs, part.pair = self.n_pairs, self.pair[taken]
         part.arcs, part.route = self.arcs[entries], renumbered[self.route[entries]]
         part._measure()
         return part, taken
@@ -273,8 +288,8 @@ def routes_table(network, classes, graph, found, times):
     return pd.concat(parts, ignore_index=True)
 
 
-def routes(network, origin, destination, mode="car", k=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None):
-    """The route set of `k` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the cheapest
+def routes(network, origin, destination, mode="car", route_set_size=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None):
+    """The route set of `route_set_size` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the cheapest
     loopless route, then routes that differ by the penalties; see `route_set`), as a routes table: per route its
     `links`, `length_m`, `time_min`, `cost`, `path_size` and the `probability` the logit model gives it within this set
     (`nest_scale` the inverse of its scale). The costs are those of `class_id` in `classes` (default: the first class;
@@ -282,9 +297,10 @@ def routes(network, origin, destination, mode="car", k=6, classes=None, class_id
 
     The routes come cheapest first, routes of equal cost in the order of their links in the links table. Without
     a penalty, when several routes of equal cost compete for the last place, which of them is taken is fixed (the same on every
-    run) but follows no rule a user can rely on; the routes for `k` are always among the routes for `k + 1`.
+    run) but follows no rule a user can rely on; the routes for `route_set_size` are always among the routes for
+    `route_set_size + 1`.
     `link_penalty` and `path_size_penalty` (default: those of an assignment, 0.2 and 0) make the routes after the
-    first differ (see `route_set`); with both 0 the routes are the `k` cheapest.
+    first differ (see `route_set`); with both 0 the routes are the `route_set_size` cheapest.
     """
     from openmobinet.assign import DEFAULTS  # here: the assignment imports this module
 
@@ -294,8 +310,8 @@ def routes(network, origin, destination, mode="car", k=6, classes=None, class_id
     class_id = classes.ids[0] if class_id is None else str(class_id)
     if class_id not in classes:
         raise ValueError(f"classes: '{class_id}' is not one of the classes {', '.join(classes.ids)}")
-    if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k < 1:
-        raise ValueError(f"routes: k is {k!r}; it is a whole number, 1 or more")
+    if isinstance(route_set_size, bool) or not isinstance(route_set_size, (int, np.integer)) or route_set_size < 1:
+        raise ValueError(f"routes: route_set_size is {route_set_size!r}; it is a whole number, 1 or more")
     if isinstance(nest_scale, bool) or not isinstance(nest_scale, (int, float, np.integer, np.floating)) or not 0 < nest_scale < np.inf:
         raise ValueError(f"routes: nest_scale is {nest_scale!r}; it is a number above zero")
     for name, value in (("link_penalty", link_penalty), ("path_size_penalty", path_size_penalty)):
@@ -318,7 +334,7 @@ def routes(network, origin, destination, mode="car", k=6, classes=None, class_id
     coefficients = classes[class_id]["coefficients"]
     other = costs.fixed_cost(network, classes, class_id, mode)[graph.link_rows]
     arc_cost = coefficients[costs.TIME_COEFFICIENT[mode]] * times + other
-    found = route_set(network, graph, arc_cost, pairs["origin_node"], pairs["destination_node"], k, threads, penalty=(link_penalty, path_size_penalty))
+    found = route_set(network, graph, arc_cost, pairs["origin_node"], pairs["destination_node"], route_set_size, threads, penalty=(link_penalty, path_size_penalty))
     route_cost = found.sum(np.where(np.isfinite(arc_cost), arc_cost, 0.0))
     probability = found.probabilities(route_cost, float(nest_scale), coefficients[f"{mode}_ln_path_size"])[0]
     one = {"set": found, "pairs": pairs, "flow": np.full(found.n_routes, np.nan), "probability": probability}

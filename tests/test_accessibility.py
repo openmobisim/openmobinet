@@ -252,7 +252,7 @@ def test_a_logsum_without_decay_is_refused():
 
 def test_dotnet_contour_counts_what_networkx_reaches_within_the_threshold():
     # Every pair's free-flow minutes by networkx on the car links (length over speed); a zone to itself half the
-    # minutes to its nearest zone (`intrazonal_share` 0.5; the class is time-only, so nearest by cost is nearest by
+    # minutes to its nearest zone (`intrazonal_factor` 0.5; the class is time-only, so nearest by cost is nearest by
     # time); the opportunities are the trips each zone attracts. T = 6.5 min, no pair's minutes within 1e-6 of it.
     case = omn.case("dotnet")
     links = case.network.links

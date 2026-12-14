@@ -38,7 +38,9 @@ DEFAULTS = {
     "gap": 1e-4,
     "max_seconds": 3600.0,
     "nest_scale": 0.5,
+    "route_set_size": 6,
     "max_routes": 6,
+    "route_cost_tolerance": 1e-4,
     "link_penalty": 0.2,
     "path_size_penalty": 0.0,
     "step_exponent": 0.75,
@@ -47,7 +49,7 @@ DEFAULTS = {
     "search_routes": 1,
     "seed_routes": 0,
     "skim_pairs": "demand",
-    "intrazonal_share": 0.5,
+    "intrazonal_factor": 0.5,
     "threads": 0,
 }
 #: The words a setting may take.
@@ -77,11 +79,12 @@ def settings_of(mode, given, counts=None):
     best step towards a mix of the all-or-nothing flows, or under the logit of its shares, and the two points before,
     which needs fewer iterations), `frank_wolfe` (the best step on the line towards them) or `msa` (successive
     averages); `objective` is `user` (the user equilibrium) or `system` (the system optimum); `bpr_alpha` and `bpr_beta`
-    are the delay function's parameters on links without their own; the run stops at the relative gap `gap` or after
-    `max_iterations`. Under logit routes: `max_routes` is the size of a pair's route set (a walker's is 1: its shortest
-    path), `nest_scale` the inverse of the logit's scale mu (the shares are proportional to exp(-mu * cost); mu is often written theta), `link_penalty`
+    are the delay function's parameters on links without their own; the run stops at the relative gap `gap`, after
+    `max_iterations` or after `max_seconds`. Under logit routes: `route_set_size` is the size of a pair's fixed route
+    set, the routes generated and loaded (a walker's is 1: its shortest path), `nest_scale` the inverse of the logit's
+    scale mu (the shares are proportional to exp(-mu * cost); mu is often written theta), `link_penalty`
     (0.2 by default) and `path_size_penalty` (0 by default) make the routes after a pair's first differ (both 0: its
-    `max_routes` cheapest routes; see `logit.route_set`); with congestion this is the SUE, whose route flows move until
+    `route_set_size` cheapest routes; see `logit.route_set`); with congestion this is the SUE, whose route flows move until
     their residual is `gap`: by the best step on Fisk's objective, or under `msa` by 1 / (n + 1) ** `step_exponent`
     (0.75 by default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1 the
     steps die out before the equilibrium is reached). `route_set` is `grown` (the default under congestion: the SUE is
@@ -91,9 +94,12 @@ def settings_of(mode, given, counts=None):
     sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow)
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
     SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
-    keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). The skims
+    keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). Whatever
+    the assignment, of the routes it used for a pair and class the skims and the choice of mode of `run` take, and the
+    map draws, its `max_routes` of lowest cost at the final times (`loads.picked`), costs within the relative
+    `route_cost_tolerance` (0.0001) of the pair's cheapest counting as equal (a walker's `max_routes` is 1). The skims
     hold the pairs with demand (`skim_pairs = "demand"`), also each zone to itself with trips (`"demand_and_inside"`),
-    or every pair of zones (`"all"`), a zone to itself costing `intrazonal_share` (0.5) times the cost to its nearest
+    or every pair of zones (`"all"`), a zone to itself costing `intrazonal_factor` (0.5) times the cost to its nearest
     zone. `threads` is 0 for one per core, and a run never
     uses more threads than the machine has cores, whatever is asked."""
     if mode not in DEFAULT_ROUTES:
@@ -108,7 +114,7 @@ def settings_of(mode, given, counts=None):
         tables.warn(counts, "walking_by_logit", ["walk"], "mode asked to choose routes by the logit, which walking never does: walkers take their shortest path")
         run["routes"] = "shortest"
     if mode == "walk":  # walkers take their shortest path: a pair's route set is that one route
-        run["max_routes"] = 1
+        run["route_set_size"] = run["max_routes"] = 1
     run["congestion"] = mode == "car" if run["congestion"] is None else bool(run["congestion"]) and mode == "car"
     if run["route_set"] is None:  # a set grows only under congestion
         run["route_set"] = "grown" if run["congestion"] else "fixed"
@@ -118,21 +124,21 @@ def settings_of(mode, given, counts=None):
     for name, words in CHOICES.items():
         if run[name] not in words:
             raise ValueError(f"settings: {name} is '{run[name]}'; it is one of {', '.join(words)}")
-    for name in ("link_penalty", "path_size_penalty"):
+    for name in ("link_penalty", "path_size_penalty", "route_cost_tolerance", "intrazonal_factor"):
         if isinstance(run[name], (bool, str)):
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a number, zero or more")
-    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent", "link_penalty", "path_size_penalty", "search_gap", "intrazonal_share"):
+    for name in ("bpr_alpha", "bpr_beta", "gap", "max_seconds", "nest_scale", "step_exponent", "link_penalty", "path_size_penalty", "search_gap", "route_cost_tolerance", "intrazonal_factor"):
         run[name] = float(run[name])
         if not run[name] >= 0:
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
-    for name in ("link_penalty", "path_size_penalty", "intrazonal_share"):
+    for name in ("link_penalty", "path_size_penalty", "route_cost_tolerance", "intrazonal_factor"):
         if not np.isfinite(run[name]):
             raise ValueError(f"settings: {name} is {run[name]}; it is a number, zero or more")
     if not (run["nest_scale"] > 0 and np.isfinite(run["nest_scale"])):
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is a number above zero")
     if run["routes"] == "logit" and run["congestion"] and run["objective"] == "system":
         raise ValueError("settings: objective 'system' is for shortest routes; logit routes under congestion have no system optimum here")
-    for name, least in (("max_iterations", 1), ("max_routes", 1), ("search_routes", 1), ("seed_routes", 0)):
+    for name, least in (("max_iterations", 1), ("route_set_size", 1), ("max_routes", 1), ("search_routes", 1), ("seed_routes", 0)):
         whole = isinstance(run[name], (int, np.integer, float)) and float(run[name]).is_integer()
         if isinstance(run[name], bool) or not whole or run[name] < least:
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a whole number, {least} or more")
@@ -144,24 +150,32 @@ def settings_of(mode, given, counts=None):
 def settings_used(run):
     """The settings a run used, for its record: those of the congestion only under congestion, those of the logit
     only under logit routes; there `route_set` always (`fixed` or `grown`), the settings of a set that grows only
-    when it does, and `step_exponent` for successive averages, `method` for another method."""
+    when it does, and `step_exponent` for successive averages, `method` for another method. On shortest routes, also
+    those its skims' logsums depend on (`nest_scale`, `max_routes`, `route_cost_tolerance`): under congestion (the
+    DUE, the system optimum: the logsum over the routes it used), and with the skims of pairs without demand,
+    with congestion or without, those and the search's (`route_set_size`, `link_penalty`, `path_size_penalty`).
+    Without congestion a pair with demand has one route, whose cost is its logsum."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
         grown = ["search_routes", "seed_routes"] if run["route_set"] == "grown" else []
-        used += ["route_set", "nest_scale", "max_routes", "link_penalty", "path_size_penalty", *grown]
+        used += ["route_set", "nest_scale", "route_set_size", "max_routes", "route_cost_tolerance", "link_penalty", "path_size_penalty", *grown]
         if run["congestion"]:
             used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent" if run["method"] == "msa" else "method"]
             used += ["search_gap"] if grown else []
-    elif run["congestion"]:
-        used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
-    used += ["skim_pairs", "intrazonal_share"] if run["skim_pairs"] != "demand" else ["skim_pairs"]
+    else:
+        searched = run["skim_pairs"] != "demand"  # the skims of pairs without demand: a search, and a logsum over it
+        if run["congestion"]:
+            used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
+        used += ["nest_scale", "max_routes", "route_cost_tolerance"] if run["congestion"] or searched else []
+        used += ["route_set_size", "link_penalty", "path_size_penalty"] if searched else []
+    used += ["skim_pairs", "intrazonal_factor"] if run["skim_pairs"] != "demand" else ["skim_pairs"]
     return {name: run[name] for name in [*used, "threads"]}
 
 
 def demand_rows(demand, classes, mode, graph, counts):
     """The demand rows that `mode` is assigned: every row naming the mode, with trips, of a known class, between
     two different zones that have a node; with the node index of each end. What is left out is counted in
-    `counts`: `rows_of_unknown_class`, `intrazonal_trips`, and `trips_without_route` for a zone without a node.
+    `counts`: `rows_of_unknown_class`, `rows_inside_one_zone`, and `rows_without_route` for a zone without a node.
     Also returns the rows left out for a zone without a node, and those from a zone to itself (never assigned).
     """
     table = demand._table
@@ -172,7 +186,7 @@ def demand_rows(demand, classes, mode, graph, counts):
     rows = rows[~unknown]
     inside = rows["origin"] == rows["destination"]
     if inside.any():  # counted here for this mode; the warning was shown when the demand was read
-        counts["intrazonal_trips"] = int(inside.sum())
+        counts["rows_inside_one_zone"] = int(inside.sum())
     intrazonal = rows[inside].reset_index(drop=True)
     rows = rows[~inside]
     zones = list(graph.zone_node)
@@ -425,8 +439,8 @@ def no_routes(p, sets, felt):
 
 
 def fixed_routes(p, sets, felt):
-    """SUE, route-based: each pair's `max_routes` routes at the class's free-flow cost, made at the first call."""
-    return (sets if sets is not None else {c: p.route_set(c, p.run["max_routes"]) for c in p.ids}), 0
+    """SUE, route-based: each pair's `route_set_size` routes at the class's free-flow cost, made at the first call."""
+    return (sets if sets is not None else {c: p.route_set(c, p.run["route_set_size"]) for c in p.ids}), 0
 
 
 def grown_routes(p, sets, felt):
@@ -593,7 +607,7 @@ def iterate(p, find, watch=None):
             previous, before = points_kept(point, point is y, previous)
             last_step = step
         iterations.append(
-            {"model": p.graph.mode, "iteration": n, "gap": gap, "step": step, "objective": numbers.get("objective", np.nan), "seconds": time.perf_counter() - p.started}
+            {"loop": p.graph.mode, "iteration": n, "gap": gap, "step": step, "objective": numbers.get("objective", np.nan), "seconds": time.perf_counter() - p.started}
         )
         if done:
             break
@@ -636,7 +650,7 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     adds to all, t(X) + X * t'(X); the objective is then the total time sum X * t(X) in car-equivalent minutes plus the
     other costs, each class weighted by its car equivalent. The times returned are the real ones.
 
-    The SUE's route sets (`route_set`): route-based, each pair's `max_routes` routes made once at free-flow cost;
+    The SUE's route sets (`route_set`): route-based, each pair's `route_set_size` routes made once at free-flow cost;
     link-based, sets that grow by each pair's cheapest routes (`grown_routes`), every route found keeping its
     flow. Without congestion the loop returns the point at free-flow times.
 
@@ -668,9 +682,9 @@ def assign(network, demand, classes=None, mode="car", **settings):
     """Assign the demand of one mode: every demand row naming `mode` travels by it.
 
     Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
-    `max_iterations`, `max_seconds`, `gap`, `nest_scale`, `max_routes`, `link_penalty`, `path_size_penalty`,
-    `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`, `skim_pairs`, `intrazonal_share`,
-    `threads`. With shortest routes and
+    `max_iterations`, `max_seconds`, `gap`, `nest_scale`, `route_set_size`, `max_routes`, `route_cost_tolerance`,
+    `link_penalty`, `path_size_penalty`, `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`,
+    `skim_pairs`, `intrazonal_factor`, `threads`. With shortest routes and
     without congestion this is the all-or-nothing assignment
     at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
     With logit routes the trips of a pair spread over its route set: one loading without congestion, the
@@ -679,9 +693,9 @@ def assign(network, demand, classes=None, mode="car", **settings):
     `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
     demand and class, also each zone to itself with trips with `skim_pairs = "demand_and_inside"`, or every pair with
     `skim_pairs = "all"`, made when first read: the cost, time and length of its
-    cheapest route at the final times, and its `logsum` over the routes the assignment used, or for a pair without
-    demand over the routes of the search of `route_set = "fixed"` at the final costs, after a route-based SUE at
-    free-flow cost), `routes` (under logit routes: every route with
+    cheapest route at the final times, and its `logsum` over the routes the assignment used (its `max_routes` of
+    lowest cost), or for a pair without demand over those of the routes of the search of `route_set = "fixed"` at the
+    final costs, after a route-based SUE at free-flow cost), `routes` (under logit routes: every route with
     its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
     of the route flows; the step; the objective), and the record.
 
@@ -694,6 +708,9 @@ def assign(network, demand, classes=None, mode="car", **settings):
     run = settings_of(mode, settings, counts)
     graph = mode_graph(network, mode)
     rows, lost, inside = demand_rows(demand, classes, mode, graph, counts)
+    if mode == "car":
+        unpriced = costs.unpriced_tolls(network, classes, [c for c in classes.ids if c in set(rows["class_id"])])
+        tables.warn(counts, "tolls_not_priced", [f"class '{c}'" for c in unpriced], costs.TOLLS_NOT_PRICED)
     free_flow = costs.free_flow_min(network, mode)
     time_min, iterations, routes, mix, grown, stop = free_flow, None, None, None, None, None
     if run["routes"] == "logit" or run["congestion"]:
@@ -717,11 +734,11 @@ def assign(network, demand, classes=None, mode="car", **settings):
     routed = np.isfinite(least)
     without_route = [f"{o} to {d}" for o, d in zip(rows["origin"][~routed], rows["destination"][~routed])]
     without_route += [f"{o} to {d}" for o, d in zip(lost["origin"], lost["destination"])]
-    tables.warn(counts, "trips_without_route", without_route, f"{mode} demand row(s) without a route, not assigned")
+    tables.warn(counts, "rows_without_route", without_route, f"{mode} demand row(s) without a route, not assigned")
     links = links_table(network, classes, mode, graph, flows, free_flow, time_min)
     if not iterations:  # one loading, no gap
         seconds = time.perf_counter() - started
-        iterations = [{"model": mode, "iteration": 0, "gap": np.nan, "step": 1.0, "objective": np.nan, "seconds": seconds}]
+        iterations = [{"loop": mode, "iteration": 0, "gap": np.nan, "step": 1.0, "objective": np.nan, "seconds": seconds}]
     iterations = pd.DataFrame(iterations)
     of_mode = {
         "trips_assigned_per_h": float(rows["trips_per_h"][routed].sum()),
@@ -837,7 +854,7 @@ def record_of(network, demand, classes, mode, run, counts, found):
     network and the demand, every warning with its count, then what it found."""
     warnings = dict(network.warnings)
     for name, count in demand.warnings.items():
-        if name != "intrazonal_trips":  # the demand's count is over all modes; the run's own is this mode's
+        if name != "rows_inside_one_zone":  # the demand's count is over all modes; the run's own is this mode's
             warnings[name] = warnings.get(name, 0) + count
     for name, count in counts.items():
         warnings[name] = warnings.get(name, 0) + count

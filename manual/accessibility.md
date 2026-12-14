@@ -36,7 +36,7 @@ pandas and numpy, short enough to read in a few minutes.
 
 Each measure returns one row per zone of origin, class and mode: `zone_id`, `class_id`, `mode` and
 `accessibility`. The sums run over every zone of destination, the zone itself included at its zone-to-itself value
-(`intrazonal_share` times the value to its nearest zone; see [Skims](skims)) when the skims hold that row; a pair
+(`intrazonal_factor` times the value to its nearest zone; see [Skims](skims)) when the skims hold that row; a pair
 without a route reaches nothing. No threshold and no decay has a default: their values depend on the mode, the purpose of the trips and
 the place, and are estimated from travel behaviour ([Geurs and van Wee 2004](#geurs-van-wee-2004)).
 
@@ -95,7 +95,7 @@ $\frac{1}{\beta} \ln \sum_j e^{-\beta c_{ij}}$, in which every zone counts alike
 
 By default $c_{ij}$ is the pair's logsum over its routes (see [Skims](skims)), in the class's cost units, and
 $\beta$ is per cost unit. Larger is better. Divide by the class's time coefficient (for example `car_drive_min`)
-to read it in minutes, or by `money_eur` to read it in euros: the consumer surplus of
+to read it in minutes, or by its `cost_per_eur` to read it in euros: the consumer surplus of
 [Ben-Akiva and Lerman (1985)](#ben-akiva-lerman-1985). Take the route logsums of both situations from the
 route-based SUE (`route_set = "fixed"`), whose route sets stay the same for every pair, with demand or without (a
 pair without demand takes the routes searched at free-flow cost; see [Skims](skims)). Only differences

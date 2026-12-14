@@ -62,9 +62,9 @@ def every_pair(zones, origins=None):
     return pd.DataFrame({"origin": np.repeat(origins, len(zones)), "destination": np.tile(zones, len(origins))})
 
 
-def inside_zones(table, share):
+def inside_zones(table, factor):
     """One class's skims of one mode with the rows of a zone to itself filled: each value (`cost` and every column
-    after it) is `share` times that of the zone nearest by `cost` (the least finite cost from it to another zone of
+    after it) is `factor` times that of the zone nearest by `cost` (the least finite cost from it to another zone of
     the table), and its `logsum` is its `cost` (one notional route). A zone that reaches no other zone has an
     infinite cost and missing values."""
     inside = (table["origin"] == table["destination"]).to_numpy()
@@ -73,7 +73,7 @@ def inside_zones(table, share):
     values = list(table.columns[table.columns.get_loc("cost") :])
     reached = table[~inside & np.isfinite(table["cost"].to_numpy(dtype=float))]
     nearest = reached.loc[reached.groupby("origin", sort=False)["cost"].idxmin()].set_index("origin")[values]
-    filled = share * nearest.reindex(table["origin"][inside]).to_numpy(dtype=float)
+    filled = factor * nearest.reindex(table["origin"][inside]).to_numpy(dtype=float)
     filled[:, 0] = np.where(np.isnan(filled[:, 0]), np.inf, filled[:, 0])
     table.loc[inside, values] = filled
     table.loc[inside, "logsum"] = table.loc[inside, "cost"]
@@ -89,7 +89,7 @@ def skims_of(source, pairs_by_class, extra=None, extra_columns=()):
     the parts of a journey); then the columns `extra` gives,
     a function of a class and its pairs' origins and destinations (transit's optimal strategy,
     `transit.strategy_columns`), named `extra_columns`. Without the ASC. A pair without a route has an infinite cost
-    and logsum and missing values; a zone to itself: `inside_zones` at `intrazonal_share`. A pair whose `kept` is
+    and logsum and missing values; a zone to itself: `inside_zones` at `intrazonal_factor`. A pair whose `kept` is
     false (`skim_pairs`) is skimmed only for a zone to itself to find its nearest zone, and left out."""
     parts = []
     for class_id, one in source.sets(pairs_by_class).items():
@@ -109,13 +109,21 @@ def skims_of(source, pairs_by_class, extra=None, extra_columns=()):
             table[name] = along(values)
         for name, values in ({} if extra is None else extra(class_id, origin, destination)).items():
             table[name] = values
-        table = inside_zones(table, source.run["intrazonal_share"])
+        table = inside_zones(table, source.run["intrazonal_factor"])
         parts.append(table[one.pairs["kept"].to_numpy(dtype=bool)] if "kept" in one.pairs.columns else table)
     if not parts:
         return pd.DataFrame(columns=[*KEYS, "cost", "logsum", *source.value_names, *extra_columns])
     return pd.concat(parts, ignore_index=True)
 
 
+#: The settings `skim` reads for a road mode, and for transit; it reads no other setting of an assignment.
+ROAD_SETTINGS = ("nest_scale", "route_set_size", "max_routes", "route_cost_tolerance", "link_penalty", "path_size_penalty", "intrazonal_factor")
+TRANSIT_SETTINGS = ("wait_factor", "tie_tolerance", "route_set_size", "max_routes", "nest_scale", "intrazonal_factor")
+#: Walkers take their shortest path alone: of the road mode's settings their skims read `intrazonal_factor` only, and
+#: `routes` (asked as the logit, it is warned of as `walking_by_logit` and replaced).
+WALK_SETTINGS = ("routes", "intrazonal_factor")
+#: What the warning `settings_ignored` of `skim` says.
+IGNORED = "setting(s) that omn.skim does not read, ignored (its skims of every pair come from no assignment: the routes of a fixed route set's search at the times given, a walker's shortest path alone, for transit both its cheapest routes and its optimal strategy)"
 #: What the warning `classes_without_cost` says.
 WITHOUT_COST = "class(es) without trips whose cost cannot be made (a coefficient or its barred links name a column the links lack): left out of the skims of every pair"
 
@@ -167,7 +175,7 @@ def skim_pairs(network, classes, mode, rows, which, counts=None, inside=None):
 def inside_logsums(source, rows):
     """Each row's logsum of a zone to itself (the demand rows `rows`, each from a zone to itself) by the mode of the
     route source `source`, as its skims give it: the zone to every zone skimmed (`skims_of`), the zone to itself
-    takes `intrazonal_share` times the cost of the zone nearest by the mode's cost (`inside_zones`; infinite when it
+    takes `intrazonal_factor` times the cost of the zone nearest by the mode's cost (`inside_zones`; infinite when it
     reaches no other zone), and its logsum is that cost. Without the ASC."""
     zone_node = mode_graph(source.network, "walk" if source.mode == "transit" else source.mode).zone_node
     of_class = {class_id: (rows["class_id"] == class_id).to_numpy() for class_id in pd.unique(rows["class_id"])}
@@ -192,27 +200,37 @@ def skim(network, classes=None, mode="car", link_times=None, transit=None, threa
 
     The times are the free-flow times, or `link_times` (a Series of minutes by `link_id`, such as a run's congested
     car times) where given. A pair's routes are those of the search of `route_set = "fixed"` at those times: its
-    `max_routes` routes, which differ by `link_penalty` and `path_size_penalty`, at `nest_scale` and the class's
-    `<mode>_ln_path_size` (walking: its shortest path alone). A zone to itself: each value is `intrazonal_share`
-    times that of the zone nearest by cost. A pair without a route has an infinite cost and missing sums. Zones
-    without a node are left out, and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per
-    core. The settings are those of `omn.assign`, at its defaults.
+    `route_set_size` routes, which differ by `link_penalty` and `path_size_penalty`, of which the `max_routes` of
+    lowest cost (`loads.picked`, at `route_cost_tolerance`), at `nest_scale` and the class's `<mode>_ln_path_size`
+    (walking: its shortest path alone). A zone to itself: each value is `intrazonal_factor` times that of the zone
+    nearest by cost. A pair without a route has an infinite cost and missing sums. Zones without a node are left out,
+    and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per core. The settings are those
+    of `omn.assign` that these read (`ROAD_SETTINGS`; walking, `WALK_SETTINGS`: its one route sets no route set and
+    no logit), at its defaults; any other setting of an assignment is warned of once and ignored
+    (`settings_ignored`): the skims of every pair come from no assignment.
 
     Transit (`mode="transit"`, with its lines `transit`): `cost` and the parts of a journey along the pair's cheapest
-    transit route, `logsum` over its `max_routes` cheapest transit routes, and the optimal strategy's expected cost
-    and parts (`transit.transit_skims`); the settings are those of `omn.assign_transit`.
+    transit route, `logsum` over the `max_routes` cheapest of its `route_set_size` cheapest transit routes, and the
+    optimal strategy's expected cost and parts (`transit.transit_skims`); the settings are those of
+    `omn.assign_transit` that these read (`TRANSIT_SETTINGS`), the others warned of and ignored.
     """
     from openmobinet.assign import settings_of  # here: the assignment imports this module
 
     classes = Classes() if classes is None else classes
+    counts = {}
     if mode == "transit":
         from openmobinet.transit import settings_of as transit_settings, transit_skims  # here: transit imports this module
 
         if transit is None:
             raise ValueError("skim: transit needs its lines, `transit`")
         run = transit_settings({**settings, "threads": threads})
+        tables.warn(counts, "settings_ignored", sorted(set(settings) - set(TRANSIT_SETTINGS)), IGNORED)
         return transit_skims(network, transit, classes, skim_pairs(network, classes, mode, None, "all"), run)
-    run = settings_of(mode, {**settings, "threads": threads})
+    run = settings_of(mode, {**settings, "threads": threads}, counts)
+    read = WALK_SETTINGS if mode == "walk" else ROAD_SETTINGS
+    tables.warn(counts, "settings_ignored", sorted(set(settings) - set(read)), IGNORED)
+    if mode == "car":
+        tables.warn(counts, "tolls_not_priced", [f"class '{c}'" for c in costs.unpriced_tolls(network, classes, classes.ids)], costs.TOLLS_NOT_PRICED)
     source = RouteSource(network, classes, mode, run, time_min=mode_times(network, mode, link_times))
     return skims_of(source, skim_pairs(network, classes, mode, None, "all"))
 

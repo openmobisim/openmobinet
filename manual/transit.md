@@ -20,9 +20,9 @@ A transit journey is made of parts, and its cost is the sum of each part times t
 | The later waits | `transit_transfer_wait_min` | min |
 | Each boarding after the first | `transit_transfers` | transfers |
 | The walk from the last stop to the destination | `transit_egress_min` | min |
-| The fare of each line boarded | `money_eur` | euros |
+| The fare of each line boarded | `transit_fare_eur` | euros |
 
-Transit's alternative-specific constant, `is_transit`, is not a part of the cost: only the choice of mode adds it
+Transit's alternative-specific constant, `asc_transit`, is not a part of the cost: only the choice of mode adds it
 (see [The choice of mode](mode-choice)).
 
 To give each walk its own coefficient, the walking network is laid out three times: before the first ride (the
@@ -107,7 +107,8 @@ riding another line ahead to a stop where the awaited line calls too costs as mu
 lines are then boarded too, and the boardings rise (on Delft with time-only classes by 2 %).
 
 **Settings.** `routes="strategies"`, `wait_factor` (0.5), `tie_tolerance` (0.01), `threads`; and those its skims read:
-`max_routes` (6) and `nest_scale` (0.5) for the logsum over the cheapest routes, `skim_pairs` and `intrazonal_share`.
+`route_set_size` (6), `max_routes` (6) and `nest_scale` (0.5) for the logsum over the cheapest routes, `skim_pairs`
+and `intrazonal_factor`.
 
 **Advantages.** It is the classical assignment of frequency-based transit, it accounts for common lines (a
 traveller served by two lines waits for whichever comes first), and it is fast: 0.02 seconds for DOTNET, 0.52
@@ -120,7 +121,7 @@ prices transit by its routes (below), and the interactive map of a run draws tho
 
 ## Logit transit routes
 
-**How it works.** Each pair's `max_routes` cheapest transit routes are found, a route being a sequence of rides
+**How it works.** Each pair's `route_set_size` cheapest transit routes are found, a route being a sequence of rides
 (which line is boarded at which stop and left at which), never at one stop twice, every walk taken at its least
 time. Each line is waited for on its own, `wait_factor` times its headway. The pair's trips spread over the routes
 by the logit,
@@ -129,9 +130,11 @@ $$P_r \propto \exp(-\mu\, c_r - b\,\ln PS_r),$$
 
 with $\mu$ the scale of [the choice of route](classes-and-costs.md#the-choice-of-route) (the setting `nest_scale`
 is $1/\mu$), $b$ the class's `transit_ln_path_size` (0, the plain logit, on the built-in cases) and
-$PS_r$ the route's path size by riding minutes. The skims give the logsum of the routes as `logsum`.
+$PS_r$ the route's path size by riding minutes. The skims give the logsum of the `max_routes` cheapest of them as
+`logsum`, the one the choice of mode takes.
 
-**Settings.** `routes="logit"`, `max_routes` (6), `nest_scale` (0.5), `wait_factor`, `threads`.
+**Settings.** `routes="logit"`, `route_set_size` (6), `max_routes` (6), `nest_scale` (0.5), `wait_factor`,
+`threads`.
 
 **Advantages.** The trips spread over routes that are nearly as good, and the routes are listed in the result's
 `routes` table with their rides, their time, their cost and their share. With $b = -1$, routes that share most of
@@ -199,17 +202,20 @@ route's `legs` are its rides, `line:stop boarded>stop left`, joined by `;`.
 - `skims` (made when read; see [Skims](skims)): per pair with demand and class (also each zone to itself with
   trips with `skim_pairs="demand_and_inside"`; every pair with `skim_pairs="all"`), the cheapest route's `cost` and parts (`access_walk_min`, `first_wait_min`, `in_vehicle_min`,
   `transfer_walk_min`, `transfer_wait_min`, `transfers`, `egress_walk_min`, `fare_eur`) and its `time_min`; the
-  `logsum` over the `max_routes` cheapest routes; the optimal strategy's `strategy_cost` and its expected parts and
+  `logsum` over the `max_routes` cheapest of its `route_set_size` cheapest routes; the optimal strategy's
+  `strategy_cost` and its expected parts and
   minutes; `length_m` is missing.
 - `routes` (logit only): per route its `legs`, `in_vehicle_min`, `time_min`, `cost`,
   `path_size`, `probability` and `flow`.
 - The record: the boardings per hour and the mean time of a trip, among the rest. A pair that no journey with at
-  least one ride joins has an infinite cost, is not assigned, and is counted under `trips_without_route`.
+  least one ride joins has an infinite cost, is not assigned, and its demand row is counted under
+  `rows_without_route`.
 
 ## Transit in the choice of mode
 
-In `omn.run`, transit is priced in the choice of mode by the logsum over each pair's `max_routes` cheapest transit
-routes, to which the choice adds its ASC `is_transit`, whichever way it is assigned: so every mode is priced by the logsum of at most
+In `omn.run`, transit is priced in the choice of mode by the logsum over the `max_routes` cheapest of each pair's
+`route_set_size` cheapest transit routes, to which the choice adds its ASC `asc_transit`, whichever way it is
+assigned: so every mode is priced by the logsum of at most
 `max_routes` routes. Under optimal strategies its flows on the lines are still those of the strategies. Its skims
 give both the strategy's expected cost (`strategy_cost`) and the logsum the choice of mode takes (`logsum`), which
 differ: in the default runs of the built-in cases, `strategy_cost` minus `logsum` is, over every pair and class with transit trips, from -0.35 to +0.69 cost units on DOTNET and from -0.96 to +0.80

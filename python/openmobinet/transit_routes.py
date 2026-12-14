@@ -7,9 +7,9 @@ its least time: from the zone to the first stop, from a stop to the next line's 
 from the last stop to the zone. Each line is waited for on its own, for `wait_factor` times its headway. The cost of
 a route is the sum of its parts, each at the class's coefficient for it, as under optimal strategies.
 
-The routes are found on a graph of stops in which every walk is one arc (`StopGraph`): the `max_routes` cheapest
-routes of a pair then differ in their boardings or alightings, never in the streets walked. The choice
-among them is the logit of the other modes,
+The routes are found on a graph of stops in which every walk is one arc (`StopGraph`): the `route_set_size` cheapest
+routes of a pair (its route set, which the logit loads) then differ in their boardings or alightings, never in the
+streets walked. The choice among them is the logit of the other modes,
 
     P_r proportional to exp(-c_r / nest_scale - b * ln PS_r)
 
@@ -17,8 +17,9 @@ among them is the logit of the other modes,
 path size by riding minutes. With b = 0, the default, it is the plain logit. With b = -1 routes that share most of their
 ride (the same line boarded one stop earlier) count as nearly one route; the cost of transit can then lie above the cost
 of its cheapest route, and rise with `max_routes`, because a poor route that shares a good route's ride lowers the good
-route's path size. The cost of transit for a pair is the logsum, -nest_scale * ln of the sum of the exponentials; the
-mode's ASC is no part of it (the choice of mode adds it)."""
+route's path size. The cost of transit for a pair is the logsum, -nest_scale * ln of the sum of the exponentials, over
+its `max_routes` cheapest routes (those of its route set the choice of mode prices and the skims take); the mode's ASC
+is no part of it (the choice of mode adds it)."""
 
 import hashlib
 import weakref
@@ -42,7 +43,7 @@ NO_STOP = 2**32 - 1
 #: walked between rides, waited for later lines; the boardings after the first; the minutes walked from the last stop;
 #: the fares paid (euros).
 ROUTE_PARTS = ("access_walk_min", "first_wait_min", "in_vehicle_min", "transfer_walk_min", "transfer_wait_min", "transfers", "egress_walk_min", "fare_eur")
-#: The coefficients a transit journey is paid by; `money_eur` only where a line has a fare.
+#: The coefficients a transit journey is paid by; `transit_fare_eur` only where a line has a fare.
 PARTS = (
     "transit_access_min",
     "transit_egress_min",
@@ -57,7 +58,7 @@ PARTS = (
 def refuse_negative(classes, class_id, with_fare):
     """A part of a transit journey costs zero or more: a class with a coefficient below zero is refused."""
     c = classes[class_id]["coefficients"]
-    for name in (*PARTS, *(("money_eur",) if with_fare else ())):
+    for name in (*PARTS, *(("transit_fare_eur",) if with_fare else ())):
         if c[name] < 0:
             raise ValueError(f"classes: class '{class_id}' has the coefficient '{name}' of {c[name]:g}; a part of a transit journey costs zero or more")
 
@@ -249,7 +250,7 @@ class StopGraph:
         refuse_negative(classes, class_id, bool((self.amount[boarding] > 0).any()))
         per_unit = np.zeros(9)
         per_unit[[ACCESS, EGRESS, TRANSFER, RIDE]] = c["transit_access_min"], c["transit_egress_min"], c["transit_transfer_walk_min"], c["transit_in_vehicle_min"]
-        per_unit[[BOARD_FIRST, BOARD_AGAIN, CHANGE]] = c["money_eur"]  # paid on the fare
+        per_unit[[BOARD_FIRST, BOARD_AGAIN, CHANGE]] = c["transit_fare_eur"]  # paid on the fare
         cost = per_unit[self.kind] * self.amount
         at_first, later = self.kind == BOARD_FIRST, np.isin(self.kind, (BOARD_AGAIN, CHANGE))
         cost[at_first] += wait_factor * c["transit_first_wait_min"] * self.headway[at_first]
@@ -331,18 +332,20 @@ def stop_graph_of(network, transit, classes=None, class_id=None):
 
 def route_sets(network, transit, classes, class_id, origin_nodes, destination_nodes, run, joined=None):
     """The transit routes of each pair of zone nodes (origin_nodes[i], destination_nodes[i]) of one class, as
-    `loads.RouteSource` takes them for the loading, the choice of mode and the skims: its `max_routes` cheapest
+    `loads.RouteSource` takes them for the loading, the choice of mode and the skims: its `route_set_size` cheapest
     routes (`StopGraph.routes`; none for a pair not `joined`, a zone to itself) at the class's costs
     (`StopGraph.costs_of`, each line with its own wait). Returns the class's graph of stops (its walks avoid the
     links it is barred from), the `RouteSet` and each route's cost."""
     graph = stop_graph_of(network, transit, classes, class_id)
     cost = graph.costs_of(classes, class_id, run["wait_factor"])
-    routes = graph.routes(cost, origin_nodes, destination_nodes, run["max_routes"], run["threads"], joined)
+    routes = graph.routes(cost, origin_nodes, destination_nodes, run["route_set_size"], run["threads"], joined)
     return graph, routes, routes.sum(cost)
 
 
-def load(network, transit, rows, classes, run):
-    """The logit loading of the demand `rows` (as `assign.demand_rows` gives them) on their routes.
+def load(network, transit, rows, classes, run, loaded=True):
+    """The logit loading of the demand `rows` (as `assign.demand_rows` gives them) on their routes: each pair's
+    route set (`route_set_size` routes), or with `loaded` false its `max_routes` cheapest (those the choice of mode
+    prices).
 
     Returns the boardings, the alightings and the riders on to the next call of the lines, per call in the order
     of the lines' calls (`StopGraph.per_call`, three rows); the cost of transit for every row (the logsum of its
@@ -353,7 +356,7 @@ def load(network, transit, rows, classes, run):
     """
     from openmobinet.loads import RouteSource  # here: the module of the route sources reads this one
 
-    sets, logsum = RouteSource(network, classes, "transit", run, transit=transit).of_rows(rows)
+    sets, logsum = RouteSource(network, classes, "transit", run, transit=transit, loaded=loaded).of_rows(rows)
     volumes = {}  # per graph of stops: the graph and the volume of each of its arcs
     found = {}
     for class_id, one in sets.items():

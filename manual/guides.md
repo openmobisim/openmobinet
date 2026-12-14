@@ -55,7 +55,7 @@ In this table `case` is a case read by `omn.case` or `omn.read_case`, and `resul
 | Find the problems of a network | `network.check()`; `network.summary()` counts its links, nodes, centroids and zones | [Zones, centroids and connectors](zones.md#checking-a-network), [The tables](tables.md#a-network-from-tables) |
 | Close a link, change a capacity or add a road, and compare two runs | `network.close`, `network.update`, `network.add_links`, each giving a new network; then one run of each and their `modes` and `links` tables side by side | [Changing a network](changing-a-network.md#closing-a-link-two-runs-compared) |
 | Change the demand | `demand.scale(factor)`, `demand.replace(table)` | [Changing a network](changing-a-network) |
-| Put a toll or another link attribute in the cost | a link column `toll_eur`, priced by the class's `money_eur`; any numeric link column by a coefficient `<mode>.<column>` | [Classes and costs](classes-and-costs.md#tolls-and-fares), [A link attribute in the cost](classes-and-costs.md#a-link-attribute-in-the-cost) |
+| Put a toll or another link attribute in the cost | a link column `toll_eur`, priced by the class's coefficient `car.toll_eur`; any numeric link column by a coefficient `<mode>.<column>` | [Classes and costs](classes-and-costs.md#tolls-and-fares), [A link attribute in the cost](classes-and-costs.md#a-link-attribute-in-the-cost) |
 | Write my own classes of travellers | `omn.Classes({...})`, or `omn.Classes.from_toml(path)` | [Classes and costs](classes-and-costs.md#writing-classes) |
 | Choose how the cars are assigned | the settings `routes`, `congestion`, `route_set`, `objective` and `method`; in `omn.run`, `routes` is a dict by mode, for example `routes={"car": "shortest"}` for the deterministic user equilibrium (DUE) | [Assignments](assignments), [the comparison](assignments.md#the-assignments-compared-on-the-built-in-cases) |
 | Assign one mode alone | `omn.assign(network, demand, classes, mode="car")`; transit `omn.assign_transit(network, transit, demand, classes)` | [Assignments](assignments), [Transit](transit) |
@@ -86,7 +86,7 @@ print(result.summary().tail(8).to_string(index=False))
 ```
 
 ```
-{'intrazonal_trips': 114, 'stops_far_from_network': 909}
+{'rows_inside_one_zone': 114, 'stops_far_from_network': 909}
                    quantity mode     value    unit
                 gap of cars       0.000052
                    mode gap       0.003369
@@ -102,8 +102,9 @@ car equilibrium: stopped by  car       gap
   114 demand rows inside one zone and 909 stops of the timetable too far from the walking network to be used
   ([The built-in cases](cases) explains both). Each warning is also shown once, its message starting with its name.
 - **The gaps.** The car equilibrium stopped by its `gap` (0.0001 by default) and the mode loop by its `mode_gap`
-  (0.005 by default). A loop stopped instead by `max_iterations`, `mode_iterations` or `max_seconds` is above its
-  gap, and is warned of (`gap_not_reached`).
+  (0.005 by default). A car equilibrium stopped instead by `max_iterations` or `max_seconds` is above its gap, and
+  is warned of (`gap_not_reached`); so is a mode loop stopped by `mode_iterations` or `mode_seconds`
+  (`mode_gap_not_reached`).
 - **The trips not assigned.** Trips inside one zone (here 1 546 trips per hour of Delft's 37 649) and trips without
   a route load no link.
 
@@ -179,7 +180,8 @@ euros. A day's trips given as trips per hour, for example, load the network many
 **How to notice it.** Volumes far above the capacities, trip times far above those of the place, and loops that do
 not converge. On DOTNET, ten times its demand puts 116 of its 136 car links above their capacity (16 at its own
 demand) and raises the mean car trip from 9.7 to 30.6 minutes. The mode loop stops at its 50 iterations with a mode
-gap of 0.016, above its 0.005, and two car equilibria stop above their gap (both warned as `gap_not_reached`); the
+gap of 0.016, above its 0.005 (warned as `mode_gap_not_reached`), and two car equilibria stop above their gap
+(`gap_not_reached`); the
 run takes about 40 seconds instead of about 1 second.
 
 **What to do.** Give the trips of the hour the model stands for, and every column in the unit of
@@ -190,11 +192,11 @@ run takes about 40 seconds instead of about 1 second.
 **What goes wrong.** A demand row from a zone to itself has no route, and its trips are never assigned. By default
 they are also left out of the choice of mode.
 
-**How to notice it.** The warning `intrazonal_trips` when the demand is read (114 rows on Delft) and the summary's
+**How to notice it.** The warning `rows_inside_one_zone` when the demand is read (114 rows on Delft) and the summary's
 row "trips inside one zone" (1 546 trips per hour on Delft); the run's `modes` table then holds fewer trips than the
 demand (36 103 of Delft's 37 649 trips per hour).
 
-**What to do.** With `skim_pairs="demand_and_inside"` the run chooses their mode too, but they still load no link
+**What to do.** With `intrazonal_trips="chosen"` the run chooses their mode too, but they still load no link
 (see [The choice of mode](mode-choice.md#trips-inside-one-zone)); only smaller zones put them on the network.
 
 ### Skims that hold only the pairs with demand
@@ -229,8 +231,8 @@ as their networks.
 **How to notice it.** Nothing warns when the settings differ: compare the two runs' `result.record["settings"]`
 (per mode, for example `result.record["settings"]["car"]["routes"]`) and the gaps in their summaries. On DOTNET, a
 base with the cars at the DUE (to a gap of 0.000001) and a scenario on the same network with the cars at the default
-stochastic user equilibrium (SUE) give a benefit of -725.9 euros per hour by the rule of half, though nothing was
-built; for scale, the street of [Appraisal](appraisal.md#an-example-dotnet) widened by 50 % gains 487.5 euros per
+stochastic user equilibrium (SUE) give a benefit of -728.5 euros per hour by the rule of half, though nothing was
+built; for scale, the street of [Appraisal](appraisal.md#an-example-dotnet) widened by 50 % gains 458.4 euros per
 hour. Only two runs with different classes are warned of (`classes_differ`).
 
 **What to do.** Make every run of a comparison by one function of the network alone, as the examples of
@@ -241,11 +243,12 @@ hour. Only two runs with different classes are warned of (`classes_differ`).
 **What goes wrong.** A run stops at its gaps, and what is left of them differs from one run to another. The
 difference between two runs holds those errors as well as the project.
 
-**How to notice it.** Nothing warns, unless a loop stops at its most iterations or seconds (`gap_not_reached`).
+**How to notice it.** Nothing warns, unless a loop stops at its most iterations or seconds (`gap_not_reached`,
+`mode_gap_not_reached`).
 Compare the gaps the two runs were asked for (`result.record["settings"]["car"]["gap"]` and
 `result.record["settings"]["mode_gap"]`) and those they reached (the summary's rows "gap of cars" and "mode gap").
 On DOTNET, a base with the cars at the DUE to a gap of 0.000001 and a scenario on the same network to a gap of 0.01
-give a benefit of 185.5 euros per hour by the rule of half, though nothing was built.
+give a benefit of 182.9 euros per hour by the rule of half, though nothing was built.
 
 **What to do.** Run both to a small gap, and take the benefit between two runs of one network, the second converged
 further, as the noise floor below which a benefit cannot be told from noise (see

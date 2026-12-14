@@ -207,10 +207,10 @@ def test_the_history_has_one_row_per_generation():
     assert found.history["generation"].tolist() == list(range(7))
 
 
-def test_cost_and_within_budget_follow_the_selection():
+def test_cost_eur_and_within_budget_follow_the_selection():
     found = quiet(optimize.genetic, additive, list(COST), budget=BUDGET, penalty=1.0, population=20, generations=5)
     bits = np.array([[int(u) for u in text] for text in found.evaluated["selection"]])
-    assert np.allclose(found.evaluated["cost"], bits @ COST)
+    assert np.allclose(found.evaluated["cost_eur"], bits @ COST)
     assert (found.evaluated["within_budget"] == (bits @ COST <= BUDGET)).all()
 
 
@@ -585,7 +585,7 @@ def test_nsga2_counts_the_population_within_the_budget():
     budget = float(math.floor(0.5 * EIGHT_COST.sum()))
     found = optimize.nsga2(value_and_cost, list(EIGHT_COST), budget=budget, population=20, generations=1)
     tenths = bits_of(found.evaluated) @ np.round(EIGHT_COST * 10).astype(int)
-    assert found.history["within_budget"].iloc[0] == int((tenths <= round(budget * 10)).sum())
+    assert found.history["n_within_budget"].iloc[0] == int((tenths <= round(budget * 10)).sum())
 
 
 def test_nsga2_a_front_above_the_budget_is_warned():

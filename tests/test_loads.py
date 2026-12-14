@@ -27,7 +27,7 @@ FIVE_LINKS = [
     ("ab", "A", "B", 18.0, 900.0, 0.15, 4.0),
 ]
 TRIPS = [("A", "B", "car", 900.0), ("A", "B", "truck", 400.0), ("A", "M", "car", 300.0), ("A", "M", "truck", 100.0), ("M", "B", "car", 1200.0)]
-CLASSES = {"car": {"coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}}, "truck": {"coefficients": {"car_drive_min": 1.0, "money_eur": 0.25}}}
+CLASSES = {"car": {"coefficients": {"car_drive_min": 1.0, "car.toll_eur": 1.0}}, "truck": {"coefficients": {"car_drive_min": 1.0, "car.toll_eur": 0.25}}}
 
 
 def five_links(method, **settings):
@@ -107,7 +107,7 @@ def test_without_congestion_a_pairs_route_is_its_shortest_route_by_networkx():
 def test_a_routes_cost_leaves_out_the_modes_asc(congestion):
     # One link of 10 min without a capacity (its time never changes), 1 per minute: 10. The car's ASC of +3 is part
     # of no cost.
-    classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 1.0, "is_car": 3.0}}})
+    classes = omn.Classes({"everyone": {"coefficients": {"car_drive_min": 1.0, "asc_car": 3.0}}})
     case = case_of([("ab", "A", "B", 10.0, np.nan, 0.15, 4.0)], [("A", "B", 100.0)], classes)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)

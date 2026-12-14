@@ -79,7 +79,7 @@ def test_scale_multiplies_every_row_and_leaves_the_original():
 
 @pytest.mark.parametrize("factor", [-1.0, np.nan, np.inf], ids=["negative", "missing", "infinite"])
 def test_a_factor_that_is_not_a_number_zero_or_more_drops_every_row_with_a_warning(factor):
-    with pytest.warns(UserWarning, match="invalid_trips"):
+    with pytest.warns(UserWarning, match="rows_with_invalid_trips"):
         scaled = demand().scale(factor)
     assert len(scaled.table) == 0
 

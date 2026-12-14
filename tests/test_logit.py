@@ -129,13 +129,13 @@ def test_two_demand_rows_of_one_pair_and_class_are_loaded_together():
 def test_routes_of_equal_cost_are_listed_by_their_links_order_in_the_table():
     # Of the three tied routes two are asked: whichever two they are, the one that starts with link oa (earlier in
     # the links table than od) comes first.
-    listed = omn.routes(three_routes().network, "O", "D", mode="bike", k=2)["links"].tolist()
+    listed = omn.routes(three_routes().network, "O", "D", mode="bike", route_set_size=2)["links"].tolist()
     assert listed == sorted(listed, key=lambda links: ["oa", "ad1", "ad2", "od"].index(links.split(";")[0]))
 
 
 def test_the_logsum_of_a_pair_under_logit_routes_leaves_out_the_modes_asc():
     # The logsum 24 - 0.5 * ln 3; the bike's ASC of 2 is part of no logsum.
-    classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 1.0, "is_bike": 2.0}}})
+    classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 1.0, "asc_bike": 2.0}}})
     assert run(three_routes(classes), "bike").skims["logsum"].tolist() == pytest.approx([24 - 0.5 * math.log(3)], rel=1e-12)
 
 
@@ -163,7 +163,7 @@ def test_the_route_set_is_made_at_the_classs_own_cost():
     classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.stress_m": 0.02}}})
     network = case.network.with_column("stress_m", [600.0, 0.0])
     table = pd.DataFrame([("O", "D", "c", "car", 2000.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
-    routes = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", congestion=False, max_routes=1).routes
+    routes = omn.assign(network, omn.Demand.from_table(table, network), classes, mode="car", routes="logit", congestion=False, route_set_size=1).routes
     assert routes["links"].tolist() == ["two"]
 
 
@@ -189,8 +189,8 @@ def test_the_path_size_term_acts_under_congestion_too():
     assert by_links(result.routes, "flow") == pytest.approx({"oa;ad1": 30.0, "oa;ad2": 30.0, "od": 36.0}, rel=1e-12)
 
 
-def test_max_routes_limits_the_set():
-    assert len(run(three_routes(), "bike", max_routes=2).routes) == 2
+def test_route_set_size_limits_the_set():
+    assert len(run(three_routes(), "bike", route_set_size=2).routes) == 2
 
 
 def test_a_route_of_length_zero_has_path_size_one():
@@ -222,8 +222,22 @@ def test_two_routes_split_by_the_binary_logit_of_their_cost_difference(scale):
 
 def test_one_route_per_pair_is_all_or_nothing():
     # With a set of one route, all 2 000 trips take the cheaper link, 10 min against 13.
-    result = run(two_routes(), "car", routes="logit", congestion=False, max_routes=1)
+    result = run(two_routes(), "car", routes="logit", congestion=False, route_set_size=1)
     assert by_links(result.routes, "flow") == {"one": 2000.0}
+
+
+# `route_set_size` is the set loaded; `max_routes` how many of its routes the skims' logsum takes. A set of both links
+# (10 and 13 min), one of them taken.
+def test_the_logit_loads_the_set_of_route_set_size_whatever_max_routes():
+    # P(the cheaper) = 1 / (1 + exp(-3 / 0.5)) of the 2 000 trips.
+    result = run(two_routes(), "car", routes="logit", congestion=False, route_set_size=2, max_routes=1)
+    assert by_links(result.routes, "flow") == pytest.approx({"one": 2000.0 / (1 + math.exp(-6.0)), "two": 2000.0 / (1 + math.exp(6.0))}, rel=1e-12)
+
+
+def test_the_skims_logsum_takes_max_routes_of_the_set_loaded():
+    # One route taken, the cheapest at the final times: the logsum is its cost, 10.
+    result = run(two_routes(), "car", routes="logit", congestion=False, route_set_size=2, max_routes=1)
+    assert result.skims["logsum"].tolist() == pytest.approx([10.0], rel=1e-12)
 
 
 # The stochastic user equilibrium of two parallel links: free-flow 10 and 12 min, capacities 1 000 and 2 000,
@@ -359,7 +373,7 @@ def test_the_first_network_keeps_its_own_routes_after_a_closure():
 
 def test_a_larger_route_set_is_made_when_more_routes_are_asked_of_the_same_network():
     case = three_routes()
-    assert (len(run(case, "bike", max_routes=2).routes), len(run(case, "bike", max_routes=3).routes)) == (2, 3)
+    assert (len(run(case, "bike", route_set_size=2).routes), len(run(case, "bike", route_set_size=3).routes)) == (2, 3)
 
 
 def test_a_class_with_other_costs_gets_its_own_route_set_on_the_same_network():
@@ -371,7 +385,7 @@ def test_a_class_with_other_costs_gets_its_own_route_set_on_the_same_network():
     found = []
     for coefficients in ({"car_drive_min": 1.0}, {"car_drive_min": 1.0, "car.stress_m": 0.02}):
         classes = omn.Classes({"c": {"coefficients": coefficients}})
-        found.append(omn.assign(network, demand, classes, mode="car", routes="logit", congestion=False, max_routes=1).routes["links"].tolist())
+        found.append(omn.assign(network, demand, classes, mode="car", routes="logit", congestion=False, route_set_size=1).routes["links"].tolist())
     assert found == [["one"], ["two"]]
 
 
@@ -388,8 +402,8 @@ def test_each_mode_has_its_own_route_sets_on_the_same_network():
         "bike_time_min": [np.nan, np.nan, 10.0, 12.0],
     }
     network = omn.Network.from_tables(pd.DataFrame(nodes), pd.DataFrame(links), pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
-    omn.routes(network, "O", "D", mode="car", k=2)  # the car's two routes are made and kept
-    assert omn.routes(network, "O", "D", mode="bike", k=2)["links"].tolist() == ["b1"]
+    omn.routes(network, "O", "D", mode="car", route_set_size=2)  # the car's two routes are made and kept
+    assert omn.routes(network, "O", "D", mode="bike", route_set_size=2)["links"].tolist() == ["b1"]
 
 
 def test_the_route_set_is_made_at_free_flow_costs_and_kept_through_the_loop():
@@ -404,28 +418,28 @@ def test_the_route_set_is_made_at_free_flow_costs_and_kept_through_the_loop():
         "car_time_min": [10.0, 11.0, 12.0],
         "capacity_veh_h": [500.0, 500.0, np.nan],
     }
-    result = run(case_of(nodes, links, 2000.0, "car"), "car", routes="logit", max_routes=2, max_iterations=30)
+    result = run(case_of(nodes, links, 2000.0, "car"), "car", routes="logit", route_set_size=2, max_iterations=30)
     assert sorted(result.routes["links"]) == ["one", "two"] and result.links.set_index("link_id")["time_min"]["one"] > 12.0
 
 
 # omn.routes.
 
-def test_routes_gives_the_k_cheapest_routes_of_a_pair():
-    table = omn.routes(three_routes().network, "O", "D", mode="bike", k=3)
+def test_routes_gives_the_route_set_size_cheapest_routes_of_a_pair():
+    table = omn.routes(three_routes().network, "O", "D", mode="bike", route_set_size=3)
     assert sorted(table["links"]) == ["oa;ad1", "oa;ad2", "od"]
 
 
 def test_routes_gives_each_routes_time():
     # 6 km at 15 km/h: 24 min each.
-    assert omn.routes(three_routes().network, "O", "D", mode="bike", k=3)["time_min"].tolist() == pytest.approx([24.0] * 3, rel=1e-12)
+    assert omn.routes(three_routes().network, "O", "D", mode="bike", route_set_size=3)["time_min"].tolist() == pytest.approx([24.0] * 3, rel=1e-12)
 
 
-def test_routes_gives_no_more_than_k_routes():
-    assert len(omn.routes(three_routes().network, "O", "D", mode="bike", k=2)) == 2
+def test_routes_gives_no_more_than_route_set_size_routes():
+    assert len(omn.routes(three_routes().network, "O", "D", mode="bike", route_set_size=2)) == 2
 
 
 def test_routes_gives_each_routes_probability_with_the_classs_path_size_coefficient():
-    table = omn.routes(three_routes().network, "O", "D", mode="bike", k=3, classes=PATH_SIZE_LOGIT)
+    table = omn.routes(three_routes().network, "O", "D", mode="bike", route_set_size=3, classes=PATH_SIZE_LOGIT)
     assert by_links(table, "probability") == pytest.approx({"oa;ad1": 5 / 16, "oa;ad2": 5 / 16, "od": 6 / 16}, rel=1e-12)
 
 
@@ -433,8 +447,8 @@ def test_routes_from_a_zone_to_itself_is_an_empty_table():
     assert len(omn.routes(three_routes().network, "O", "O", mode="bike")) == 0
 
 
-@pytest.mark.parametrize("arguments", [{"k": 0}, {"k": 2.5}, {"nest_scale": 0.0}, {"nest_scale": float("inf")}])
-def test_routes_refuses_a_k_or_a_scale_out_of_its_range(arguments):
+@pytest.mark.parametrize("arguments", [{"route_set_size": 0}, {"route_set_size": 2.5}, {"nest_scale": 0.0}, {"nest_scale": float("inf")}])
+def test_routes_refuses_a_route_set_size_or_a_scale_out_of_its_range(arguments):
     with pytest.raises(ValueError, match=next(iter(arguments))):
         omn.routes(three_routes().network, "O", "D", mode="bike", **arguments)
 
@@ -478,7 +492,7 @@ def test_a_row_without_a_route_is_counted_under_logit_routes():
     case = three_routes()
     table = pd.DataFrame([("D", "O", "everyone", "bike", 5.0)], columns=["origin", "destination", "class_id", "modes", "trips_per_h"])
     result = run(omn.Case("back", case.network, omn.Demand.from_table(table, case.network)), "bike")
-    assert result.record["warnings"]["trips_without_route"] == 1
+    assert result.record["warnings"]["rows_without_route"] == 1
 
 
 def numbers(table):
@@ -512,16 +526,16 @@ def test_the_route_flows_of_sioux_falls_add_up_to_its_trips(sioux_falls):
 def test_the_record_of_a_logit_loading_holds_the_settings_of_the_logit():
     settings = run(three_routes(), "bike", threads=1).record["settings"]
     assert settings == {
-        "routes": "logit", "congestion": False, "route_set": "fixed", "nest_scale": 0.5, "max_routes": 6, "link_penalty": 0.2,
-        "path_size_penalty": 0.0, "skim_pairs": "demand", "threads": 1,
+        "routes": "logit", "congestion": False, "route_set": "fixed", "nest_scale": 0.5, "route_set_size": 6, "max_routes": 6,
+        "route_cost_tolerance": 0.0001, "link_penalty": 0.2, "path_size_penalty": 0.0, "skim_pairs": "demand", "threads": 1,
     }  # fmt: skip
 
 
 def test_the_record_of_a_stochastic_equilibrium_holds_its_settings():
     settings = stochastic(3, threads=1).record["settings"]
     assert settings == {
-        "routes": "logit", "congestion": True, "route_set": "fixed", "nest_scale": 1.0, "max_routes": 6, "link_penalty": 0.2,
-        "path_size_penalty": 0.0, "bpr_alpha": 0.15, "bpr_beta": 4.0, "max_iterations": 3, "gap": 0.0, "max_seconds": 3600.0, "step_exponent": 0.75,
+        "routes": "logit", "congestion": True, "route_set": "fixed", "nest_scale": 1.0, "route_set_size": 6, "max_routes": 6,
+        "route_cost_tolerance": 0.0001, "link_penalty": 0.2, "path_size_penalty": 0.0, "bpr_alpha": 0.15, "bpr_beta": 4.0, "max_iterations": 3, "gap": 0.0, "max_seconds": 3600.0, "step_exponent": 0.75,
         "skim_pairs": "demand", "threads": 1,
     }  # fmt: skip
 

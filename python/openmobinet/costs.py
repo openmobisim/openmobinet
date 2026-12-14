@@ -11,16 +11,21 @@ from openmobinet import tables
 
 #: The coefficient on each mode's time on a link.
 TIME_COEFFICIENT = {"car": "car_drive_min", "bike": "bike_ride_min", "walk": "walk_min"}
-#: The link column a class pays its `money_eur` coefficient on by car, when the links table has it.
+#: The link column of a car link's toll, in euros: priced, like any other link column, only by a class's coefficient
+#: `car.toll_eur`.
 TOLL_COLUMN = "toll_eur"
+#: What the warning `tolls_not_priced` says.
+TOLLS_NOT_PRICED = f"class(es) priced by car without a coefficient car.{TOLL_COLUMN}, on links that carry a toll ({TOLL_COLUMN}): their cost has no toll"
 
 
-def pays_toll_by_money(network, classes, class_id, mode):
-    """Whether the class's `money_eur` prices the links' `toll_eur` for `mode`. A toll is priced once: by car only,
-    and not when the class gives its own coefficient `car.toll_eur`, which then prices the toll alone (given as
-    0, it makes the toll free for the class)."""
-    one = classes[class_id]["coefficients"]
-    return mode == "car" and one["money_eur"] != 0.0 and TOLL_COLUMN in network._links.columns and f"car.{TOLL_COLUMN}" not in one
+def unpriced_tolls(network, classes, class_ids):
+    """Those of the classes `class_ids` whose car cost has no toll although the links carry one (a value of the column
+    `toll_eur` other than 0): the classes without a coefficient `car.toll_eur`. A class that gives it, 0 among the
+    values, prices the toll as it says."""
+    links = network._links
+    if TOLL_COLUMN not in links.columns or not (np.nan_to_num(_column(links, TOLL_COLUMN), nan=0.0) != 0.0).any():
+        return []
+    return [class_id for class_id in class_ids if f"car.{TOLL_COLUMN}" not in classes[class_id]["coefficients"]]
 
 
 def _column(links, name):
@@ -115,9 +120,8 @@ def time_integral(free_flow, flow, capacity, alpha, beta):
 
 def fixed_cost(network, classes, class_id, mode):
     """The part of a class's link cost that does not depend on time, for every link in table order: the sum over
-    the class's `<mode>.<column>` coefficients of coefficient times that column, plus, by car, `money_eur` times
-    the column `toll_eur` (`pays_toll_by_money`). Infinite on a link the class is barred from. A missing attribute
-    counts 0.
+    the class's `<mode>.<column>` coefficients of coefficient times that column (a toll among them, `car.toll_eur`).
+    Infinite on a link the class is barred from. A missing attribute counts 0.
     """
     links = network._links
     one = classes[class_id]
@@ -128,8 +132,6 @@ def fixed_cost(network, classes, class_id, mode):
             if column not in links.columns:
                 raise ValueError(f"classes: class '{class_id}' has the coefficient '{name}', and the links have no column '{column}'")
             cost += coefficient * np.nan_to_num(tables.as_number(links, "links", column).to_numpy(), nan=0.0)
-    if pays_toll_by_money(network, classes, class_id, mode):
-        cost += one["coefficients"]["money_eur"] * np.nan_to_num(_column(links, TOLL_COLUMN), nan=0.0)
     cost[barred_links(links, classes, class_id)] = np.inf
     return cost
 
@@ -165,9 +167,9 @@ def class_cost(network, classes, class_id, mode, time_min):
 
 
 def mode_constant(classes, class_id, mode):
-    """The class's alternative-specific constant (ASC) of `mode`, its coefficient `is_<mode>`. It is part of no cost
+    """The class's alternative-specific constant (ASC) of `mode`, its coefficient `asc_<mode>`. It is part of no cost
     and no logsum: only the choice of mode adds it, to the mode's logsum (`run`)."""
-    return classes[class_id]["coefficients"][f"is_{mode}"]
+    return classes[class_id]["coefficients"][f"asc_{mode}"]
 
 
 def skim_column(column, taken):
@@ -178,9 +180,6 @@ def skim_column(column, taken):
 
 def attribute_columns(network, classes, class_id, mode):
     """The link columns that enter the class's cost for `mode` beside time: those of its `<mode>.<column>`
-    coefficients, then `toll_eur` when the class's `money_eur` prices it (`pays_toll_by_money`)."""
+    coefficients."""
     one = classes[class_id]["coefficients"]
-    names = [name.partition(".")[2] for name, value in one.items() if name.startswith(f"{mode}.") and value != 0.0]
-    if pays_toll_by_money(network, classes, class_id, mode):
-        names.append(TOLL_COLUMN)
-    return names
+    return [name.partition(".")[2] for name, value in one.items() if name.startswith(f"{mode}.") and value != 0.0]

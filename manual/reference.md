@@ -244,9 +244,9 @@ omn.Demand.from_table(table, network)
 The demand of `table` (a DataFrame or the path of a Parquet or CSV file) on the zones of `network`.
 
 A row from or to a zone the network does not have is left out (warning `rows_of_unknown_zone`); so is a
-row whose trips per hour are negative, missing or not finite (warning `invalid_trips`), while a row of
-zero trips is kept; a row from a zone to itself is kept, never assigned, and counted (warning
-`intrazonal_trips`).
+row whose trips per hour are negative, missing or not finite (warning `rows_with_invalid_trips`), while a row
+of zero trips is kept; a row from a zone to itself is kept, never assigned, and counted (warning
+`rows_inside_one_zone`; `run` chooses its mode only with `intrazonal_trips = "chosen"`).
 
 #### `omn.Demand.table` (a property)
 
@@ -279,7 +279,7 @@ demand.scale(factor)
 A new demand with every row's trips per hour multiplied by `factor`. Its rows are the original's, already
 read: with a factor of zero or more it keeps the counts of the original's warnings and does not show them
 again. Any other factor gives rows that are not trips per hour, so the table is read again, as `from_table`
-reads one (warning `invalid_trips`).
+reads one (warning `rows_with_invalid_trips`).
 
 #### `omn.Demand.replace`
 
@@ -411,13 +411,14 @@ riders per hour on to the next stop), `skims` (per pair with demand and class, a
 trips with `skim_pairs = "demand_and_inside"`, or every pair with `skim_pairs = "all"`, made when first read,
 whichever way transit is assigned: the `cost` of the pair's cheapest transit route, the parts of a journey along
 it (`transit_routes.ROUTE_PARTS`) and its `time_min`, the minutes walked, waited and ridden; the `logsum` over its
-`max_routes` cheapest transit routes; and the optimal strategy's expected cost `strategy_cost`, its expected parts
-split as its cost is (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
+`max_routes` cheapest of its `route_set_size` cheapest transit routes; and the optimal strategy's expected cost
+`strategy_cost`, its expected parts split as its cost is (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
 `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`,
 `strategy_fare_eur`) and its minutes ridden, waited and walked, `strategy_time_min`; all without the ASC),
-`routes` (under the logit: each route's rides, minutes ridden and in all, cost, path size, probability and flow),
+`routes` (under the logit: each route of each pair's route set, its rides, minutes ridden and in all, cost, path
+size, probability and flow),
 `iterations` (one row) and the record. A pair that no journey with at least one ride joins has an infinite cost
-and no parts, is not assigned, and is counted (`trips_without_route`).
+and no parts, is not assigned, and is counted (`rows_without_route`).
 
 ## Assignment and the choice of mode
 
@@ -432,9 +433,9 @@ omn.assign(network, demand, classes=None, mode='car', **settings)
 Assign the demand of one mode: every demand row naming `mode` travels by it.
 
 Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
-`max_iterations`, `max_seconds`, `gap`, `nest_scale`, `max_routes`, `link_penalty`, `path_size_penalty`,
-`step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`, `skim_pairs`, `intrazonal_share`,
-`threads`. With shortest routes and
+`max_iterations`, `max_seconds`, `gap`, `nest_scale`, `route_set_size`, `max_routes`, `route_cost_tolerance`,
+`link_penalty`, `path_size_penalty`, `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`,
+`skim_pairs`, `intrazonal_factor`, `threads`. With shortest routes and
 without congestion this is the all-or-nothing assignment
 at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
 With logit routes the trips of a pair spread over its route set: one loading without congestion, the
@@ -443,9 +444,9 @@ link-based SUE says, under `route_sets`, how its sets grew). Returns a `Result` 
 `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
 demand and class, also each zone to itself with trips with `skim_pairs = "demand_and_inside"`, or every pair with
 `skim_pairs = "all"`, made when first read: the cost, time and length of its
-cheapest route at the final times, and its `logsum` over the routes the assignment used, or for a pair without
-demand over the routes of the search of `route_set = "fixed"` at the final costs, after a route-based SUE at
-free-flow cost), `routes` (under logit routes: every route with
+cheapest route at the final times, and its `logsum` over the routes the assignment used (its `max_routes` of
+lowest cost), or for a pair without demand over those of the routes of the search of `route_set = "fixed"` at the
+final costs, after a route-based SUE at free-flow cost), `routes` (under logit routes: every route with
 its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
 of the route flows; the step; the objective), and the record.
 
@@ -464,13 +465,14 @@ Each demand row's trips are shared among the modes it names by the nested logit 
 assigned its share by its own method (`routes` per mode: by default cars at the link-based SUE, bikes by the
 logit on a route set made once, walkers on their shortest path (all-or-nothing), transit by optimal
 strategies); the loop on the shares is successive averages until the mode gap is `mode_gap` or
-`mode_iterations` have passed. Settings: those of `omn.assign`
-and of `omn.assign_transit` (`routes` a dict per mode), and `mode_iterations`, `mode_gap`.
+`mode_iterations` have passed (or `mode_seconds`). Settings: those of `omn.assign`
+and of `omn.assign_transit` (`routes` a dict per mode), and `mode_iterations`, `mode_gap`, `mode_seconds` and
+`intrazonal_trips` (`"left_out"` or `"chosen"`: whether the trips inside one zone enter the choice of mode).
 
 Returns a `Result` with the tables of every mode (`links`, `link_classes`, `skims`, `routes`, `lines`), `modes`
 (per demand row and mode: its logsum, its ASC, its share and its trips per hour) and `iterations` (the rows of the mode
-loop, `model = "modes"`, with the car's relative gap of each, `car_gap`; then those of the last car
-assignment). Its record holds the car's relative gap (`found.gap`) and the mode gap (`found.mode_gap`).
+loop, `loop = "modes"`, with the car's relative gap of each, `car_gap`; then those of the last car
+assignment). Its record holds the car's relative gap (`found.car_gap`) and the mode gap (`found.mode_gap`).
 
 ## Routes and skims
 
@@ -488,23 +490,27 @@ pair's routes, and `time_min`, `length_m` and the class's other cost attributes 
 
 The times are the free-flow times, or `link_times` (a Series of minutes by `link_id`, such as a run's congested
 car times) where given. A pair's routes are those of the search of `route_set = "fixed"` at those times: its
-`max_routes` routes, which differ by `link_penalty` and `path_size_penalty`, at `nest_scale` and the class's
-`<mode>_ln_path_size` (walking: its shortest path alone). A zone to itself: each value is `intrazonal_share`
-times that of the zone nearest by cost. A pair without a route has an infinite cost and missing sums. Zones
-without a node are left out, and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per
-core. The settings are those of `omn.assign`, at its defaults.
+`route_set_size` routes, which differ by `link_penalty` and `path_size_penalty`, of which the `max_routes` of
+lowest cost (`loads.picked`, at `route_cost_tolerance`), at `nest_scale` and the class's `<mode>_ln_path_size`
+(walking: its shortest path alone). A zone to itself: each value is `intrazonal_factor` times that of the zone
+nearest by cost. A pair without a route has an infinite cost and missing sums. Zones without a node are left out,
+and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per core. The settings are those
+of `omn.assign` that these read (`ROAD_SETTINGS`; walking, `WALK_SETTINGS`: its one route sets no route set and
+no logit), at its defaults; any other setting of an assignment is warned of once and ignored
+(`settings_ignored`): the skims of every pair come from no assignment.
 
 Transit (`mode="transit"`, with its lines `transit`): `cost` and the parts of a journey along the pair's cheapest
-transit route, `logsum` over its `max_routes` cheapest transit routes, and the optimal strategy's expected cost
-and parts (`transit.transit_skims`); the settings are those of `omn.assign_transit`.
+transit route, `logsum` over the `max_routes` cheapest of its `route_set_size` cheapest transit routes, and the
+optimal strategy's expected cost and parts (`transit.transit_skims`); the settings are those of
+`omn.assign_transit` that these read (`TRANSIT_SETTINGS`), the others warned of and ignored.
 
 ### `omn.routes`
 
 ```python
-omn.routes(network, origin, destination, mode='car', k=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None)
+omn.routes(network, origin, destination, mode='car', route_set_size=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None)
 ```
 
-The route set of `k` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the cheapest
+The route set of `route_set_size` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the cheapest
 loopless route, then routes that differ by the penalties; see `route_set`), as a routes table: per route its
 `links`, `length_m`, `time_min`, `cost`, `path_size` and the `probability` the logit model gives it within this set
 (`nest_scale` the inverse of its scale). The costs are those of `class_id` in `classes` (default: the first class;
@@ -512,9 +518,10 @@ without classes, time-only). No row when there is no route, or from a zone to it
 
 The routes come cheapest first, routes of equal cost in the order of their links in the links table. Without
 a penalty, when several routes of equal cost compete for the last place, which of them is taken is fixed (the same on every
-run) but follows no rule a user can rely on; the routes for `k` are always among the routes for `k + 1`.
+run) but follows no rule a user can rely on; the routes for `route_set_size` are always among the routes for
+`route_set_size + 1`.
 `link_penalty` and `path_size_penalty` (default: those of an assignment, 0.2 and 0) make the routes after the
-first differ (see `route_set`); with both 0 the routes are the `k` cheapest.
+first differ (see `route_set`); with both 0 the routes are the `route_set_size` cheapest.
 
 ### `omn.shortest_route`
 
@@ -683,8 +690,9 @@ stand) and the flow file `flow` (best-known flows).
 Nodes are 1 to the file's number of nodes; a node below the first through node gets `through = false`. Without
 a node file the nodes are placed on a circle (in metres; for drawing only). Each link gets `car_time_min` (the
 file's free-flow time, in `time_unit`: min, h or s), `capacity_veh_h`, `bpr_alpha` (b), `bpr_beta` (power),
-`length_m` (the file's length in `length_unit`: mi, km, m or ft), and `toll` and `link_type` as read; with a
-flow file, `reference_flow` (vehicles per hour). Each TNTP zone is a zone whose node is the node of the same
+`length_m` (the file's length in `length_unit`: mi, km, m or ft), and `toll` and `link_type` as read (the toll
+in the file's own unit, kept as the column `toll`: no cost reads it unless a class gives a coefficient on it,
+`car.toll`); with a flow file, `reference_flow` (vehicles per hour). Each TNTP zone is a zone whose node is the node of the same
 number. The demand is class `everyone`, mode `car`, in trips per hour.
 
 ### `omn.convert.from_gmns`
@@ -699,7 +707,8 @@ Nodes: `node_id`, `x_coord` and `y_coord` (longitude and latitude; positions tha
 as plane coordinates as they stand). A node whose `zone_id` is not empty is that
 zone's node. Links: `link_id`, `from_node_id`, `to_node_id`, `length` (m), `lanes`, `capacity` (veh/h),
 `free_speed` (km/h), `vdf_alpha`, `vdf_beta`, `vdf_fftt` (min, the car's free-flow time), `vdf_toll` (as
-`toll`), `geometry` (a WKT LINESTRING; its inner points become `shape`) and `link_type`. Demand: `o_zone_id`,
+`toll`, which no cost reads unless a class gives a coefficient on it, `car.toll`), `geometry` (a WKT LINESTRING;
+its inner points become `shape`) and `link_type`. Demand: `o_zone_id`,
 `d_zone_id`, `volume` (trips per hour). Every other column is carried.
 
 ## Figures
@@ -771,7 +780,8 @@ one colour per route (openmobisim's colours of kinds, in order).
 omn.plot.convergence(result, ax=None, path=None)
 ```
 
-The gap of a run against its iterations, on a logarithmic axis, one line per model (a mode's in its colour).
+The gap of a run against its iterations, on a logarithmic axis, one line per loop of the `iterations` table
+(a mode's in its colour; `modes`, the mode loop of `omn.run`).
 
 ### `omn.plot.volume_capacity`
 
@@ -837,13 +847,13 @@ colour, each part labelled with its percentage and each bar with its trips per h
 ### `omn.plot.choice_tree`
 
 ```python
-omn.plot.choice_tree(result, origin, destination, class_id=None, max_routes=6, ax=None, path=None)
+omn.plot.choice_tree(result, origin, destination, class_id=None, shown_routes=6, ax=None, path=None)
 ```
 
 The choice of one pair of zones as a tree: its trips per hour, split by mode (each mode's share of the trips
 and its logsum, and its ASC when it is not 0 and the same for every class, "ASC differs by class" when the classes
 added have different ones, from the `modes` table), then, for the modes with routes in the
-`routes` table, by route (each route's probability within its mode and its time; the `max_routes` likeliest,
+`routes` table, by route (each route's probability within its mode and its time; the `shown_routes` likeliest,
 the others together). A mode without routes there shows its time from the `skims` (for transit by optimal
 strategies, the strategy's expected minutes ridden, waited and walked). The classes are added (the logsum and the
 time trip-weighted means) unless `class_id` names one. A branch is as thick as its trips.
@@ -903,7 +913,7 @@ omn.accessibility.logsum(skims, opportunities, decay, column='logsum')
 
 The expected benefit of a destination choice among the zones: A_i = (1 / beta) ln sum_j D_j exp(-beta c_ij),
 beta the `decay` per unit of `column` (by default each pair's logsum over its routes, in the class's cost units:
-divide by the class's time coefficient for minutes, by `money_eur` for euros). Larger is better. A zone that
+divide by the class's time coefficient for minutes, by its `cost_per_eur` for euros). Larger is better. A zone that
 reaches no opportunity has minus infinity.
 
 It is a nested logit whose nest parameter is beta times the route choice's `nest_scale` when `column` is the
@@ -984,9 +994,10 @@ travellers of each market (origin, destination, class, mode), by the rule of hal
 One row per market with trips in either run: `origin`, `destination`, `class_id`, `mode`, `trips_base_per_h`,
 `trips_scenario_per_h`, `cost_base`, `cost_scenario` (the market's price, in the class's cost units),
 `benefit` (cost units per hour; for a mode on logit routes summed over the market's routes, each priced in
-both runs) and `benefit_eur_h` (euros per hour: divided by the class's `money_eur`). The
-zones' kinds are read from `network` (by default the base's network): only pairs of two different inside zones
-count. A market without a price in one of the runs (no route) is left out, counted and warned.
+both runs) and `benefit_eur_h` (euros per hour: divided by the class's `cost_per_eur`, the cost units a euro is
+worth to it). The zones' kinds are read from `network` (by default the base's network): only pairs of two
+different inside zones count. A market without a price in one of the runs (no route) is left out, counted and
+warned.
 
 ### `omn.appraisal.net_present_value`
 
@@ -1052,7 +1063,8 @@ omn.optimize.Search(best, history, evaluated, seconds, warnings)
 What a search found. `best`: the best selections, one row each (the genetic algorithm: the fittest; NSGA-II:
 its final front); `history`: one row per generation; `evaluated`: every selection evaluated, one row each;
 `seconds`: the run time; `warnings`: the count of each warning. Each selection is shown as a string of 0 and 1
-(`selection`) and by the names of its projects (`projects`), with its `cost` and `within_budget`.
+(`selection`) and by the names of its projects (`projects`), with its cost in euros (`cost_eur`, the sum of its
+projects' costs) and whether it is within the budget (`within_budget`).
 
 ### `omn.optimize.genetic`
 
@@ -1062,9 +1074,9 @@ omn.optimize.genetic(fitness, costs, budget=None, penalty=None, population=50, g
 
 The selection of projects with the greatest fitness, by a genetic algorithm.
 
-`fitness(selection)` returns one number, the larger the better; `costs` gives each project's cost (a list, or
-a dict or Series whose keys name the projects). With a `budget`, a selection that costs more loses `penalty`
-times the money above it (no default: too small a penalty lets the budget be broken, too large one leaves the
+`fitness(selection)` returns one number, the larger the better; `costs` gives each project's cost in euros (a
+list, or a dict or Series whose keys name the projects). With a `budget` (euros), a selection that costs more
+loses `penalty` times the money above it (no default: too small a penalty lets the budget be broken, too large one leaves the
 search no way through selections above it). `population` selections at most (a selection drawn twice is kept
 once), `generations` populations evaluated (the random first one included), so at most population x generations
 evaluations; `mutation` is the probability that one place flips (by default 1 / number of projects: one flip per

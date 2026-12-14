@@ -477,7 +477,7 @@ def convergence_figure(found, points=False):
     axis of iterations: for a run whose gap swings from one iteration to the next."""
     import matplotlib.pyplot as plt
 
-    table = pd.concat([iterations.assign(model=method) for method, iterations in found["iterations"].items()])
+    table = pd.concat([iterations.assign(loop=method) for method, iterations in found["iterations"].items()])
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 

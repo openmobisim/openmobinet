@@ -99,7 +99,7 @@ S0 = 1.0 / (1.0 + math.exp(-0.2))
 
 def test_the_mode_gap_is_the_sum_of_the_differences_from_the_target_over_the_trips_that_have_a_choice():
     first = car_or_bike(mode_iterations=1).iterations
-    assert first[first["model"] == "modes"]["gap"].tolist() == pytest.approx([2.0 * abs(S0 - car_share_at(S0))], rel=1e-9)
+    assert first[first["loop"] == "modes"]["gap"].tolist() == pytest.approx([2.0 * abs(S0 - car_share_at(S0))], rel=1e-9)
 
 
 # A row without a choice of mode (fewer than two of its modes have a route) is not counted in the mode gap: the loop
@@ -117,7 +117,7 @@ def mode_gaps_with(added=()):
     links = [car("car", 10.0, 1000.0), bike("bike", 3000.0), bike("back", 3000.0, up="B", down="A")]
     network = omn.Network.from_tables(nodes, pd.DataFrame(links), pd.DataFrame({"zone_id": ["A", "B", "C"], "node_id": ["A", "B", "C"]}))
     loop = run(network, [("A", "B", "c", "car;bike", 2000.0), *added]).iterations
-    return loop[loop["model"] == "modes"]["gap"].tolist()
+    return loop[loop["loop"] == "modes"]["gap"].tolist()
 
 
 @pytest.mark.parametrize("added", WITHOUT_A_CHOICE.values(), ids=WITHOUT_A_CHOICE)
@@ -132,7 +132,7 @@ def test_the_first_step_moves_the_mode_demands_half_way_to_the_target():
 
 def test_the_steps_of_the_mode_loop_are_one_over_n_plus_one():
     loop = car_or_bike(mode_iterations=4, mode_gap=0.0).iterations
-    assert loop[loop["model"] == "modes"]["step"].tolist()[:3] == pytest.approx([1 / 2, 1 / 3, 1 / 4], rel=1e-15)
+    assert loop[loop["loop"] == "modes"]["step"].tolist()[:3] == pytest.approx([1 / 2, 1 / 3, 1 / 4], rel=1e-15)
 
 
 def hand_loop(iterations):
@@ -167,7 +167,7 @@ def test_the_record_holds_the_last_mode_gap():
 
 
 def test_a_mode_loop_stopped_above_its_gap_is_counted():
-    assert car_or_bike(mode_iterations=1, mode_gap=0.0).record["warnings"]["gap_not_reached"] == 1
+    assert car_or_bike(mode_iterations=1, mode_gap=0.0).record["warnings"]["mode_gap_not_reached"] == 1
 
 
 def test_bike_is_assigned_the_last_mode_demands():
@@ -197,12 +197,12 @@ def one_iteration_of_cars():
 
 
 def test_the_record_holds_the_cars_last_relative_gap():
-    assert one_iteration_of_cars().record["found"]["gap"] == pytest.approx(22.0 / 34.0, rel=1e-12)
+    assert one_iteration_of_cars().record["found"]["car_gap"] == pytest.approx(22.0 / 34.0, rel=1e-12)
 
 
 def test_the_mode_loops_row_holds_the_cars_last_relative_gap():
     loop = one_iteration_of_cars().iterations
-    assert loop[loop["model"] == "modes"]["car_gap"].tolist() == pytest.approx([22.0 / 34.0], rel=1e-12)
+    assert loop[loop["loop"] == "modes"]["car_gap"].tolist() == pytest.approx([22.0 / 34.0], rel=1e-12)
 
 
 # A car at DUE is costed by the routes its DUE used, at the final costs. Zones A, B, C. From A to B 3 000 cars by
@@ -309,7 +309,7 @@ def four_modes():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         transit = omn.Transit.from_tables(lines, calls, stops, network)
-    coefficients = {**TENTH, "walk_min": 0.165, "transit_in_vehicle_min": 0.1, "transit_first_wait_min": 0.1, "is_walk": 0.5, "is_transit": 0.25}
+    coefficients = {**TENTH, "walk_min": 0.165, "transit_in_vehicle_min": 0.1, "transit_first_wait_min": 0.1, "asc_walk": 0.5, "asc_transit": 0.25}
     return network, transit, coefficients
 
 
@@ -331,7 +331,7 @@ def test_the_modes_table_gives_each_modes_asc_apart():
 # exp(-1.5) / (exp(-1.5) + exp(-1.2)).
 def test_the_asc_enters_the_choice_of_mode_beside_the_logsum():
     network = network_of([car("car", 10.0), bike("bike", 3000.0)])
-    result = run(network, [("A", "B", "c", "car;bike", 100.0)], {**TENTH, "is_car": 0.5})
+    result = run(network, [("A", "B", "c", "car;bike", 100.0)], {**TENTH, "asc_car": 0.5})
     assert share_of(result, "car") == pytest.approx(math.exp(-1.5) / (math.exp(-1.5) + math.exp(-1.2)), rel=1e-12)
 
 
@@ -339,7 +339,7 @@ def test_the_asc_enters_the_choice_of_mode_beside_the_logsum():
 # -0.3 by car and 0.1 by bike: the car's shares are 1 / (1 + exp(1.5 - 1.2)) and 1 / (1 + exp(0.7 - 1.3)).
 def test_each_class_adds_its_own_ascs_in_the_choice_of_mode():
     network = network_of([car("car", 10.0), bike("bike", 3000.0)])
-    classes = omn.Classes({"one": {"coefficients": {**TENTH, "is_car": 0.5}}, "two": {"coefficients": {**TENTH, "is_car": -0.3, "is_bike": 0.1}}})
+    classes = omn.Classes({"one": {"coefficients": {**TENTH, "asc_car": 0.5}}, "two": {"coefficients": {**TENTH, "asc_car": -0.3, "asc_bike": 0.1}}})
     rows = [("A", "B", "one", "car;bike", 100.0), ("A", "B", "two", "car;bike", 100.0)]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
@@ -395,32 +395,32 @@ def three_zones():
 INSIDE_AND_BETWEEN = [("A", "A", "c", "car;bike", 100.0), ("A", "B", "c", "car;bike", 50.0)]
 
 
-# With `skim_pairs = "demand_and_inside"` a trip inside zone A is chosen at `intrazonal_share` (0.5) times each mode's
+# With `intrazonal_trips = "chosen"` a trip inside zone A is chosen at `intrazonal_factor` (0.5) times each mode's
 # cost to the zone nearest by that mode: the car's nearest is B (10 min, cost 1.0), the bike's C (8 min, 0.8). So the
 # car costs 0.5 and the bike 0.4: P_car = exp(-0.5) / (exp(-0.5) + exp(-0.4)).
 def test_a_trip_inside_one_zone_takes_the_logit_shares_at_each_modes_nearest_zone():
-    result = run(three_zones(), [("A", "A", "c", "car;bike", 100.0)], skim_pairs="demand_and_inside")
+    result = run(three_zones(), [("A", "A", "c", "car;bike", 100.0)], intrazonal_trips="chosen", skim_pairs="demand_and_inside")
     assert share_of(result, "car", "A", "A") == pytest.approx(math.exp(-0.5) / (math.exp(-0.5) + math.exp(-0.4)), rel=1e-12)
 
 
 @pytest.mark.parametrize("skim_pairs", ["demand_and_inside", "all"])
 def test_with_the_trips_inside_one_zone_chosen_every_trip_of_the_demand_is_in_the_shares(skim_pairs):
-    result = run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs=skim_pairs)
+    result = run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen", skim_pairs=skim_pairs)
     assert result.modes["trips_per_h"].sum() == pytest.approx(150.0, rel=1e-12)
 
 
 def test_with_the_trips_inside_one_zone_chosen_the_record_counts_them_among_the_trips_of_the_run():
-    assert run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="demand_and_inside").record["found"]["trips_per_h"] == pytest.approx(150.0, rel=1e-12)
+    assert run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen", skim_pairs="demand_and_inside").record["found"]["trips_per_h"] == pytest.approx(150.0, rel=1e-12)
 
 
 def test_with_the_trips_inside_one_zone_chosen_the_skims_hold_each_modes_zone_to_itself():
-    skims = run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="demand_and_inside").skims
+    skims = run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen", skim_pairs="demand_and_inside").skims
     assert sorted(skims.loc[skims["origin"] == skims["destination"], ["origin", "mode"]].itertuples(index=False, name=None)) == [("A", "bike"), ("A", "car")]
 
 
 def test_no_link_carries_a_trip_inside_one_zone():
     # Each trip from A to B takes one link (by car or by bike): the links carry the 50 of them and nothing more.
-    result = run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="demand_and_inside")
+    result = run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen", skim_pairs="demand_and_inside")
     assert result.links["flow"].sum() == pytest.approx(50.0, rel=1e-12)
 
 
@@ -432,13 +432,44 @@ def test_no_link_carries_a_trip_inside_one_zone():
 def test_under_congestion_a_trip_inside_one_zone_takes_the_cars_cost_at_the_final_times():
     network = network_of([car("car", 10.0, 1000.0), bike("bike", 3000.0)])
     rows = [("A", "B", "c", "car;bike", 2000.0), ("A", "A", "c", "car;bike", 100.0)]
-    modes = run(network, rows, skim_pairs="demand_and_inside", mode_iterations=200, mode_gap=0.0).modes
+    modes = run(network, rows, intrazonal_trips="chosen", skim_pairs="demand_and_inside", mode_iterations=200, mode_gap=0.0).modes
     inside = modes[(modes["origin"] == "A") & (modes["destination"] == "A") & (modes["mode"] == "car")]
     assert float(inside["logsum"].iloc[0]) == pytest.approx(0.5 * 0.1 * bpr(10.0, 2000.0 * fixed_point(), 1000.0), rel=1e-4)
 
 
 def test_by_default_the_shares_hold_only_the_trips_between_two_zones():
     assert run(three_zones(), INSIDE_AND_BETWEEN).modes["trips_per_h"].sum() == pytest.approx(50.0, rel=1e-12)
+
+
+# Whether the trips inside one zone enter the choice of mode is `intrazonal_trips` alone; `skim_pairs` says only which
+# pairs the skims hold. 100 trips inside A and 50 from A to B, as above.
+def test_left_out_the_trips_inside_one_zone_stay_out_of_the_shares_whatever_the_pairs_of_the_skims():
+    assert run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="all").modes["trips_per_h"].sum() == pytest.approx(50.0, rel=1e-12)
+
+
+def test_chosen_the_trips_inside_one_zone_enter_the_shares_whatever_the_pairs_of_the_skims():
+    assert run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen").modes["trips_per_h"].sum() == pytest.approx(150.0, rel=1e-12)
+
+
+def test_intrazonal_trips_is_left_out_or_chosen():
+    with pytest.raises(ValueError, match="intrazonal_trips"):
+        run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="assigned")
+
+
+def test_the_record_holds_intrazonal_trips():
+    assert run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen").record["settings"]["intrazonal_trips"] == "chosen"
+
+
+def test_with_the_trips_inside_one_zone_chosen_every_modes_record_holds_the_factor_they_are_priced_at():
+    # The skims of the pairs with demand alone hold no zone to itself, but the choice reads the factor, 1 here.
+    settings = run(three_zones(), INSIDE_AND_BETWEEN, intrazonal_trips="chosen", intrazonal_factor=1.0).record["settings"]
+    assert [settings[mode].get("intrazonal_factor") for mode in ("car", "bike", "walk", "transit")] == [1.0, 1.0, 1.0, 1.0]
+
+
+def test_skims_of_each_zone_to_itself_asked_with_its_trips_left_out_are_warned_of():
+    # With the trips inside one zone left out no mode has any: the skims hold the pairs with demand alone.
+    result = run(three_zones(), INSIDE_AND_BETWEEN, skim_pairs="demand_and_inside")
+    assert result.record["warnings"]["settings_ignored"] == 1
 
 
 @pytest.mark.filterwarnings("error::RuntimeWarning")
@@ -457,7 +488,68 @@ def test_a_modes_share_in_the_record_is_of_the_trips_assigned():
 
 
 def test_a_mode_loop_that_reaches_its_gap_is_not_counted_as_stopped_above_it():
-    assert "gap_not_reached" not in car_or_bike().record["warnings"]
+    assert "mode_gap_not_reached" not in car_or_bike().record["warnings"]
+
+
+def test_a_car_equilibrium_stopped_above_its_gap_is_counted_apart_from_the_mode_loop():
+    # One iteration of the cars (their relative gap 22 / 34); the cars alone, so the mode gap is 0 and reached.
+    warned = one_iteration_of_cars().record["warnings"]
+    assert (warned.get("gap_not_reached"), "mode_gap_not_reached" in warned) == (1, False)
+
+
+def test_a_rows_mode_without_a_route_is_counted_under_modes_without_route():
+    # From B to A neither car nor bike has a route: one row, two of its modes.
+    network = network_of([car("car", 10.0), bike("bike", 3000.0)])
+    result = run(network, [("B", "A", "c", "car;bike", 40.0), ("A", "B", "c", "car;bike", 60.0)])
+    assert result.record["warnings"]["modes_without_route"] == 2
+
+
+def test_the_record_of_a_run_names_the_cars_gap_car_gap_beside_the_mode_gap():
+    found = car_or_bike(routes={"car": "shortest"}, mode_iterations=1).record["found"]
+    assert ("car_gap" in found, "gap" in found) == (True, False)
+
+
+# `mode_seconds` limits the mode loop; `max_seconds` each car equilibrium. At 0 s a loop stops after its first
+# iteration, unless its gap is reached first.
+def test_mode_seconds_stops_the_mode_loop_and_not_the_cars():
+    # Car against bike: the first mode gap is far above 0.005; the car's one route has the gap 0 at once.
+    found = car_or_bike(mode_seconds=0.0).record["found"]
+    assert (found["iterations"], found["stopped_by"], found["modes"]["car"]["stopped_by"]) == (1, "mode_seconds", "gap")
+
+
+def test_max_seconds_stops_each_car_equilibrium_and_not_the_mode_loop():
+    # Two car links of 10 and 12 min, 500 and 1 000 veh/h, by DUE: the first loading puts all the cars (about 1 100)
+    # on the link of 10 min, which then takes far more than 12 min, so the first relative gap is far above 0.0001; the
+    # mode loop runs its two iterations.
+    network = network_of([car("ten", 10.0, 500.0), car("twelve", 12.0, 1000.0), bike("bike", 3000.0)])
+    found = run(network, [("A", "B", "c", "car;bike", 2000.0)], routes={"car": "shortest"}, max_seconds=0.0, mode_iterations=2, mode_gap=0.0).record["found"]
+    assert (found["stopped_by"], found["modes"]["car"]["stopped_by"]) == ("mode_iterations", "max_seconds")
+
+
+def test_the_record_holds_mode_seconds_apart_from_the_cars_max_seconds():
+    settings = car_or_bike(mode_seconds=60.0, max_seconds=30.0).record["settings"]
+    assert (settings["mode_seconds"], settings["car"]["max_seconds"], "max_seconds" in settings) == (60.0, 30.0, False)
+
+
+@pytest.mark.parametrize("seconds", [-1.0, float("nan"), "60", None])
+def test_mode_seconds_is_a_number_zero_or_more(seconds):
+    with pytest.raises(ValueError, match="mode_seconds"):
+        car_or_bike(mode_seconds=seconds)
+
+
+def test_a_class_driving_on_tolled_links_without_car_toll_eur_is_counted_once_in_a_run():
+    # Three mode iterations assign the cars three times; the class is counted once.
+    network = network_of([car("car", 10.0, 1000.0) | {"toll_eur": 2.0}, bike("bike", 3000.0)])
+    result = run(network, [("A", "B", "c", "car;bike", 2000.0)], {**TENTH, "cost_per_eur": 0.6}, mode_iterations=3, mode_gap=0.0)
+    assert result.record["warnings"]["tolls_not_priced"] == 1
+
+
+# The choice of mode prices `max_routes` of a bike's set of `route_set_size` routes: links of 3 and 3.5 km, 12 and
+# 14 min, 1.2 and 1.4 at 0.1 per minute; a set of both, one of them priced: the bike's logsum is 1.2.
+def test_the_choice_of_mode_prices_max_routes_of_a_bikes_set_of_route_set_size():
+    network = network_of([car("car", 10.0), bike("direct", 3000.0), bike("am", 1000.0, down="M"), bike("mb", 2500.0, up="M")], points={"A": 0.0, "M": 1000.0, "B": 3000.0})
+    result = run(network, [("A", "B", "c", "car;bike", 100.0)], route_set_size=2, max_routes=1)
+    assert logsum_of(result, "bike") == pytest.approx(1.2, rel=1e-12)
 
 
 def test_a_mode_no_line_serves_is_left_out_of_the_choice_and_counted():
@@ -470,7 +562,7 @@ def test_a_mode_no_line_serves_is_left_out_of_the_choice_and_counted():
 def test_the_record_holds_the_cars_relative_gap_and_the_mode_gap():
     # One car route: the equilibrium is exact at once (a relative gap of 0); one mode iteration: the gap above.
     found = car_or_bike(routes={"car": "shortest"}, mode_iterations=1).record["found"]
-    assert (found["gap"], found["mode_gap"]) == (0.0, pytest.approx(2.0 * abs(S0 - car_share_at(S0)), rel=1e-9))
+    assert (found["car_gap"], found["mode_gap"]) == (0.0, pytest.approx(2.0 * abs(S0 - car_share_at(S0)), rel=1e-9))
 
 
 def test_each_mode_iteration_carries_the_cars_last_gap():
@@ -478,7 +570,7 @@ def test_each_mode_iteration_carries_the_cars_last_gap():
     # evenly to the precision of its line search, so every car equilibrium ends with a gap below 1e-9.
     network = network_of([car("one", 10.0, 1000.0), car("two", 10.0, 1000.0), bike("bike", 3000.0)])
     loop = run(network, [("A", "B", "c", "car;bike", 2000.0)], routes={"car": "shortest"}, mode_iterations=3, mode_gap=0.0).iterations
-    assert (loop[loop["model"] == "modes"]["car_gap"] < 1e-9).all()
+    assert (loop[loop["loop"] == "modes"]["car_gap"] < 1e-9).all()
 
 
 def test_the_summary_shows_the_cars_gap_and_the_mode_gap():
