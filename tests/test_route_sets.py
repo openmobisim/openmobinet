@@ -357,6 +357,14 @@ def test_a_setting_of_the_recipe_that_cannot_be_used_is_refused(name, value):
         omn.routes(case.network, "O", "D", mode="bike", **{name: value})
 
 
+def test_a_negative_link_cost_is_refused_by_the_name_of_its_link_under_a_recipe_too():
+    # A class paid 10 per unit of stress: its cost of O -> M is 4 - 50, the first link below zero.
+    network = ways(stress=[5.0, 5.0, 1.0, 1.0, 20.0]).network
+    classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 1.0, "bike.stress": -10.0}}})
+    with pytest.raises(ValueError, match="link 'om' is negative"):
+        omn.routes(network, "O", "D", mode="bike", classes=classes, route_generators=["draws"])
+
+
 def test_routes_refuses_a_setting_it_does_not_know():
     with pytest.raises(ValueError, match="max_overlaps"):
         omn.routes(ways().network, "O", "D", mode="bike", max_overlaps=0.5)

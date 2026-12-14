@@ -115,6 +115,9 @@ def generated(network, graph, arc_cost, origins, destinations, k, threads=0, sto
     `logit.searched_routes` keeps its routes: with the network, or in `store`."""
     recipe = checked({**DEFAULTS, **(recipe or {})})
     arc_cost = np.where(np.isnan(arc_cost), np.inf, np.asarray(arc_cost, dtype=float))
+    if (arc_cost < 0).any():
+        link = graph.link_ids[np.flatnonzero(arc_cost < 0)[0]]
+        raise ValueError(f"costs: the {graph.mode} cost of link '{link}' is negative; a cost is zero or more")
     held = network.__dict__.setdefault("_route_sets", {}) if store is None else store
     key = ("recipe", graph.mode, int(k), *(float(value) for value in penalty), repr(sorted(recipe.items())), arc_cost.tobytes())
     kept = held.setdefault(key, {})
