@@ -19,8 +19,10 @@ SUMMARY_OF_MODE = {
     "mean_trip_time_min": ("mean time of a trip", "min", None),
     "boardings_per_h": ("boardings", "boardings/h", None),
 }
-#: What `Result.summary` shows of the whole run.
+#: What `Result.summary` shows of the whole run: the gap of cars is `car_gap` in the record of `omn.run`, beside the
+#: mode loop's, and `gap` in that of `omn.assign`, whose one loop it ends.
 SUMMARY = {
+    "car_gap": ("gap of cars", ""),
     "gap": ("gap of cars", ""),
     "mode_gap": ("mode gap", ""),
     "iterations": ("iterations", ""),

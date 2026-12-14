@@ -9,8 +9,8 @@ one iteration fewer: the iteration that stops takes no step. Link-based SUE: the
 new routes at the final times; a pair that still has one route had its cheapest route in its set already, so its
 one route is a shortest route at the final times.
 
-Every class of these cases prices a car link by a number above zero times its minutes (no toll priced, no other
-link column, no barred link), so its cheapest route is its quickest, and minutes are compared.
+Every class of these cases prices a car link by a number above zero times its minutes (no other link column, a toll
+among them, no barred link), so its cheapest route is its quickest, and minutes are compared.
 """
 
 import warnings
@@ -30,9 +30,8 @@ CASES = ["sioux_falls", "dotnet", "delft"]
 def priced_by_minutes_alone(case):
     """True when every class prices a car link by a number above zero times its minutes alone."""
     table = case.classes.table()
-    tolls = "toll_eur" in case.network.links.columns and (table["money_eur"] != 0).any()
-    others = any(column.startswith("car.") for column in table.columns)
-    return (table["car_drive_min"] > 0).all() and not tolls and not others and table["barred"].isna().all()
+    others = any(column.startswith("car.") for column in table.columns)  # a toll among them, `car.toll_eur`
+    return (table["car_drive_min"] > 0).all() and not others and table["barred"].isna().all()
 
 
 @pytest.fixture(scope="module", params=CASES)

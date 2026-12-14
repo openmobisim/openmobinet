@@ -94,7 +94,7 @@ def test_the_sue_of_two_links_is_the_root_whether_the_set_is_fixed_or_grown(rout
     case = parallel(TWO_LINKS, 2000.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        result = omn.assign(case.network, case.demand, mode="car", routes="logit", route_set=route_set, max_routes=2, nest_scale=1.0, gap=1e-11, max_iterations=2000)
+        result = omn.assign(case.network, case.demand, mode="car", routes="logit", route_set=route_set, route_set_size=2, nest_scale=1.0, gap=1e-11, max_iterations=2000)
     assert by_links(result.routes, "flow") == pytest.approx(logit_root(TWO_LINKS, 2000.0, 1.0), rel=1e-9)
 
 
@@ -319,7 +319,7 @@ def test_the_map_draws_a_pairs_cheapest_routes_and_counts_those_the_assignment_u
 
 
 def test_without_congestion_a_cars_logit_is_on_the_fixed_set_by_default():
-    # Seven links side by side, 10 to 16 min, no congestion: the set made at once holds max_routes, 6, of them.
+    # Seven links side by side, 10 to 16 min, no congestion: the set made at once holds route_set_size, 6, of them.
     links = [(f"l{minutes}", float(minutes), np.nan) for minutes in range(10, 17)]
     case = parallel(links, 100.0)
     with warnings.catch_warnings():

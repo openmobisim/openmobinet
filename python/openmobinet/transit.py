@@ -27,7 +27,7 @@ from openmobinet.result import Result
 from openmobinet.skim import skim_pairs, skims_of
 
 #: The settings of a transit assignment and their defaults.
-DEFAULTS = {"routes": "strategies", "wait_factor": 0.5, "tie_tolerance": 0.01, "max_routes": 6, "nest_scale": 0.5, "skim_pairs": "demand", "intrazonal_share": 0.5, "threads": 0}
+DEFAULTS = {"routes": "strategies", "wait_factor": 0.5, "tie_tolerance": 0.01, "route_set_size": 6, "max_routes": 6, "nest_scale": 0.5, "skim_pairs": "demand", "intrazonal_factor": 0.5, "threads": 0}
 #: The ways to assign transit.
 ROUTES = ("strategies", "logit")
 #: A stop farther than this from every node of a walk link is not joined to the network, metres.
@@ -382,8 +382,8 @@ class Layers:
             WALK_EGRESS: c["transit_egress_min"],
             TO_EGRESS: c["transit_egress_min"],
             RIDE: c["transit_in_vehicle_min"],
-            BOARD_FIRST: c["money_eur"],  # paid on the fare
-            BOARD_AGAIN: c["money_eur"],
+            BOARD_FIRST: c["transit_fare_eur"],  # paid on the fare
+            BOARD_AGAIN: c["transit_fare_eur"],
             ALIGHT: 0.0,
             STAY: 0.0,
             ON_BOARD: 0.0,
@@ -410,12 +410,14 @@ def layers_of(network, transit):
 
 def settings_of(given):
     """The settings of a transit assignment: `routes` (`"strategies"`: optimal strategies; `"logit"`: the logit among
-    each pair's `max_routes` cheapest routes, with `nest_scale` the inverse of their scale), `wait_factor` (the wait for
+    each pair's `route_set_size` cheapest routes, its route set, with `nest_scale` the inverse of their scale),
+    `max_routes` (how many of a pair's route set, the cheapest, the choice of mode of `run` prices, the skims' logsum
+    takes and the map draws, whichever way transit is assigned), `wait_factor` (the wait for
     vehicles that come every h minutes is this times h: 0.5 for regular intervals), `tie_tolerance` (under optimal
     strategies a line is boarded too when its cost from the stop is less than this share above the stop's least
     expected cost; 0: the strategies of least expected cost alone), `skim_pairs` (`"demand"`: the skims of the
     pairs with demand; `"demand_and_inside"`: also of each zone to itself with trips; `"all"`: of every pair of
-    zones), `intrazonal_share` (a zone to itself in the skims takes this share of its nearest zone's values) and
+    zones), `intrazonal_factor` (a zone to itself in the skims takes this factor times its nearest zone's values) and
     `threads` (0: one per core). The record keeps the settings the run read."""
     unknown = set(given) - set(DEFAULTS)
     if unknown:
@@ -423,7 +425,7 @@ def settings_of(given):
     run = {**DEFAULTS, **given}
     if run["routes"] not in ROUTES:
         raise ValueError(f"settings: routes is {run['routes']!r}; for transit it is one of {', '.join(ROUTES)}")
-    for name in ("wait_factor", "tie_tolerance", "nest_scale", "max_routes"):
+    for name in ("wait_factor", "tie_tolerance", "nest_scale", "route_set_size", "max_routes"):
         number = isinstance(run[name], (int, float, np.integer, np.floating)) and not isinstance(run[name], (bool, np.bool_))
         if not number or not np.isfinite(run[name]):
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a number")
@@ -434,23 +436,25 @@ def settings_of(given):
             raise ValueError(f"settings: {name} is {run[name]}; it is zero or more")
     if not run["nest_scale"] > 0:
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is above zero")
-    if run["max_routes"] != int(run["max_routes"]) or run["max_routes"] < 1:
-        raise ValueError(f"settings: max_routes is {run['max_routes']!r}; it is a whole number of 1 or more")
-    run["max_routes"] = int(run["max_routes"])
+    for name in ("route_set_size", "max_routes"):
+        if run[name] != int(run[name]) or run[name] < 1:
+            raise ValueError(f"settings: {name} is {run[name]!r}; it is a whole number of 1 or more")
+        run[name] = int(run[name])
     if run["skim_pairs"] not in ("demand", "demand_and_inside", "all"):
         raise ValueError(f"settings: skim_pairs is {run['skim_pairs']!r}; it is one of demand, demand_and_inside, all")
-    share = run["intrazonal_share"]
-    if isinstance(share, (bool, str)) or not (float(share) >= 0 and np.isfinite(float(share))):
-        raise ValueError(f"settings: intrazonal_share is {share!r}; it is a number, zero or more")
-    run["intrazonal_share"] = float(share)
+    factor = run["intrazonal_factor"]
+    if isinstance(factor, (bool, str)) or not (float(factor) >= 0 and np.isfinite(float(factor))):
+        raise ValueError(f"settings: intrazonal_factor is {factor!r}; it is a number, zero or more")
+    run["intrazonal_factor"] = float(factor)
     run["threads"] = thread_count(run["threads"])
     return run
 
 
 def settings_used(run):
     """The settings the run read: the skims read `tie_tolerance` (the strategy's expected cost and parts),
-    `max_routes` and `nest_scale` (their logsum), and `intrazonal_share` when they hold a zone to itself."""
-    names = ["routes", "wait_factor", "tie_tolerance", "max_routes", "nest_scale", "skim_pairs"] + (["intrazonal_share"] if run["skim_pairs"] != "demand" else [])
+    `route_set_size`, `max_routes` and `nest_scale` (their logsum), and `intrazonal_factor` when they hold a zone to
+    itself."""
+    names = ["routes", "wait_factor", "tie_tolerance", "route_set_size", "max_routes", "nest_scale", "skim_pairs"] + (["intrazonal_factor"] if run["skim_pairs"] != "demand" else [])
     return {name: run[name] for name in [*names, "threads"]}
 
 
@@ -510,8 +514,8 @@ def transit_skims(network, transit, classes, pairs_by_class, run, known=None, lo
     """The skims of transit for the pairs of each class (`pairs_by_class`), by `skim.skims_of` from its route source
     (`loads.RouteSource`, with the `logsums` known already): `cost` and the parts of a journey
     (`transit_routes.ROUTE_PARTS`) along each pair's cheapest transit route, its `time_min`, `logsum` over its
-    `max_routes` cheapest routes, and the optimal strategy's expected cost, parts and minutes (`strategy_columns`,
-    `known` those found already)."""
+    `max_routes` cheapest of its `route_set_size` cheapest routes, and the optimal strategy's expected cost, parts and
+    minutes (`strategy_columns`, `known` those found already)."""
     source = RouteSource(network, classes, "transit", run, transit=transit, logsums=logsums)
     return skims_of(source, pairs_by_class, strategy_columns(network, transit, classes, run, known), STRATEGY_COLUMNS)
 
@@ -525,13 +529,14 @@ def assign_transit(network, transit, demand, classes=None, **settings):
     trips with `skim_pairs = "demand_and_inside"`, or every pair with `skim_pairs = "all"`, made when first read,
     whichever way transit is assigned: the `cost` of the pair's cheapest transit route, the parts of a journey along
     it (`transit_routes.ROUTE_PARTS`) and its `time_min`, the minutes walked, waited and ridden; the `logsum` over its
-    `max_routes` cheapest transit routes; and the optimal strategy's expected cost `strategy_cost`, its expected parts
-    split as its cost is (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
+    `max_routes` cheapest of its `route_set_size` cheapest transit routes; and the optimal strategy's expected cost
+    `strategy_cost`, its expected parts split as its cost is (`strategy_access_walk_min`, `strategy_first_wait_min`, `strategy_in_vehicle_min`,
     `strategy_transfer_walk_min`, `strategy_transfer_wait_min`, `strategy_transfers`, `strategy_egress_walk_min`,
     `strategy_fare_eur`) and its minutes ridden, waited and walked, `strategy_time_min`; all without the ASC),
-    `routes` (under the logit: each route's rides, minutes ridden and in all, cost, path size, probability and flow),
+    `routes` (under the logit: each route of each pair's route set, its rides, minutes ridden and in all, cost, path
+    size, probability and flow),
     `iterations` (one row) and the record. A pair that no journey with at least one ride joins has an infinite cost
-    and no parts, is not assigned, and is counted (`trips_without_route`).
+    and no parts, is not assigned, and is counted (`rows_without_route`).
     """
     started = time.perf_counter()
     classes = Classes() if classes is None else classes
@@ -551,17 +556,17 @@ def assign_transit(network, transit, demand, classes=None, **settings):
     routed = np.isfinite(expected)
     without_route = [f"{o} to {d}" for o, d in zip(rows["origin"][~routed], rows["destination"][~routed])]
     without_route += [f"{o} to {d}" for o, d in zip(lost["origin"], lost["destination"])]
-    tables.warn(counts, "trips_without_route", without_route, "transit demand row(s) without a journey, not assigned")
+    tables.warn(counts, "rows_without_route", without_route, "transit demand row(s) without a journey, not assigned")
 
     lines = transit._line_stops[["line_id", "sequence", "stop_id"]].reset_index(drop=True)
     lines["boardings"], lines["alightings"], lines["flow"] = per_call
     # Under optimal strategies the strategies' expected costs and parts of the rows are known already.
     known = {} if run["routes"] == "logit" else dict(zip(zip(rows["origin"], rows["destination"], rows["class_id"]), np.column_stack([expected, parts]).tolist()))
     seconds = time.perf_counter() - started
-    iterations = pd.DataFrame([{"model": "transit", "iteration": 0, "gap": np.nan, "step": 1.0, "objective": np.nan, "seconds": seconds}])
+    iterations = pd.DataFrame([{"loop": "transit", "iteration": 0, "gap": np.nan, "step": 1.0, "objective": np.nan, "seconds": seconds}])
     warnings = dict(network.warnings)
     for name, count in demand.warnings.items():
-        if name != "intrazonal_trips":
+        if name != "rows_inside_one_zone":
             warnings[name] = warnings.get(name, 0) + count
     for name, count in counts.items():
         warnings[name] = warnings.get(name, 0) + count

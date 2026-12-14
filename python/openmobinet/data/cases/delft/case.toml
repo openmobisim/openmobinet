@@ -17,12 +17,13 @@ transit_first_wait_min = 0.145
 transit_transfer_wait_min = 0.145
 transit_transfer_walk_min = 0.165
 transit_transfers = 0.5
-money_eur = 0.6
+transit_fare_eur = 0.6
+cost_per_eur = 0.6
 car_ln_path_size = -1.0
-is_car = 0.0
-is_bike = 0.0
-is_walk = 0.5
-is_transit = 0.25
+asc_car = 0.0
+asc_bike = 0.0
+asc_walk = 0.5
+asc_transit = 0.25
 
 [classes.car-bike-transit.coefficients]
 car_drive_min = 0.1
@@ -35,12 +36,13 @@ transit_first_wait_min = 0.145
 transit_transfer_wait_min = 0.145
 transit_transfer_walk_min = 0.165
 transit_transfers = 0.5
-money_eur = 0.6
+transit_fare_eur = 0.6
+cost_per_eur = 0.6
 car_ln_path_size = -1.0
-is_car = 0.0
-is_bike = 0.0
-is_walk = 0.5
-is_transit = 0.25
+asc_car = 0.0
+asc_bike = 0.0
+asc_walk = 0.5
+asc_transit = 0.25
 
 [classes.car-transit.coefficients]
 car_drive_min = 0.1
@@ -53,12 +55,13 @@ transit_first_wait_min = 0.145
 transit_transfer_wait_min = 0.145
 transit_transfer_walk_min = 0.165
 transit_transfers = 0.5
-money_eur = 0.6
+transit_fare_eur = 0.6
+cost_per_eur = 0.6
 car_ln_path_size = -1.0
-is_car = 0.0
-is_bike = 0.0
-is_walk = 0.5
-is_transit = 0.25
+asc_car = 0.0
+asc_bike = 0.0
+asc_walk = 0.5
+asc_transit = 0.25
 
 [classes.outside-car.coefficients]
 car_drive_min = 0.1
@@ -71,12 +74,13 @@ transit_first_wait_min = 0.145
 transit_transfer_wait_min = 0.145
 transit_transfer_walk_min = 0.165
 transit_transfers = 0.5
-money_eur = 0.6
+transit_fare_eur = 0.6
+cost_per_eur = 0.6
 car_ln_path_size = -1.0
-is_car = 0.0
-is_bike = 0.0
-is_walk = 0.5
-is_transit = 0.25
+asc_car = 0.0
+asc_bike = 0.0
+asc_walk = 0.5
+asc_transit = 0.25
 
 [classes.outside-transit.coefficients]
 car_drive_min = 0.1
@@ -89,12 +93,13 @@ transit_first_wait_min = 0.145
 transit_transfer_wait_min = 0.145
 transit_transfer_walk_min = 0.165
 transit_transfers = 0.5
-money_eur = 0.6
+transit_fare_eur = 0.6
+cost_per_eur = 0.6
 car_ln_path_size = -1.0
-is_car = 0.0
-is_bike = 0.0
-is_walk = 0.5
-is_transit = 0.25
+asc_car = 0.0
+asc_bike = 0.0
+asc_walk = 0.5
+asc_transit = 0.25
 
 [classes.goods-car.coefficients]
 car_drive_min = 0.1
@@ -107,12 +112,13 @@ transit_first_wait_min = 0.145
 transit_transfer_wait_min = 0.145
 transit_transfer_walk_min = 0.165
 transit_transfers = 0.5
-money_eur = 0.6
+transit_fare_eur = 0.6
+cost_per_eur = 0.6
 car_ln_path_size = -1.0
-is_car = 0.0
-is_bike = 0.0
-is_walk = 0.5
-is_transit = 0.25
+asc_car = 0.0
+asc_bike = 0.0
+asc_walk = 0.5
+asc_transit = 0.25
 
 [classes.transit.coefficients]
 car_drive_min = 0.1
@@ -125,12 +131,13 @@ transit_first_wait_min = 0.145
 transit_transfer_wait_min = 0.145
 transit_transfer_walk_min = 0.165
 transit_transfers = 0.5
-money_eur = 0.6
+transit_fare_eur = 0.6
+cost_per_eur = 0.6
 car_ln_path_size = -1.0
-is_car = 0.0
-is_bike = 0.0
-is_walk = 0.5
-is_transit = 0.25
+asc_car = 0.0
+asc_bike = 0.0
+asc_walk = 0.5
+asc_transit = 0.25
 
 [source]
 record = "openmobisim example cases, version 2 (Zenodo, doi:10.5281/zenodo.24585967), case \"delft\"; the licences are in LICENCE.md."
@@ -139,5 +146,5 @@ links = "The network: OpenStreetMap, as read by openmobisim 0.1. ODbL 1.0, © Op
 zones = "The trip-end points of the published trips are grouped into at most 50 zones: a point where only travellers from outside the area start or end (at least 100 of them) is a zone of its own; the others are grouped by k-means on a local plane, each point weighted by its trip ends, and each such zone's outline is its centre's Voronoi cell cut to the points' bounding box widened by 500 m. A zone of one point sits on the nearest node serving its modes, without a centroid or connector. A zone of several points has a centroid, an artificial node off the network, at its centre, or, where no street node (an end of a car link other than a motorway, a trunk road or their ramps, of a bike link and of a walk link) lies within 250 m of the centre, 100 m from the nearest street node on the straight line to the centre; it is joined to the network by the connectors of Network.connect (per mode the nearest node, then at most 2 more, each at least 100 m from those taken and at most 250 m from the centroid)."
 zone_points = "The trip-end points of the published trips, each with its zone and its trip ends."
 demand = "The trips: made for this record, CC BY 4.0, from the Global Human Settlement Layer (European Commission's Joint Research Centre; CC BY 4.0, © European Union, 1995–2026) and Rijkswaterstaat's motorway counts (INWEVA 2025; CC0 1.0). The published trips, all departing within one hour, counted per origin zone, destination zone, class and set of modes."
-classes = "The settings: made for this record. CC BY 4.0. The coefficients and speeds of the published run.toml."
+classes = "The settings: made for this record. CC BY 4.0. The coefficients and speeds of the published run.toml, the classes renamed by their modes, money_eur split into transit_fare_eur and cost_per_eur of the same value, and each is_<mode> named asc_<mode>."
 transit = "The timetable: the Dutch national GTFS feed, published by OVapi from the NDOV data of the Dutch transit agencies, which do not endorse this use. CC0 1.0. One line per route and sequence of stops of the published timetable, its headway the 120 minutes of the run's window divided by its departures from its first stop in them; a sequence without one is left out."

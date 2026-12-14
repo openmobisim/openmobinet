@@ -62,8 +62,8 @@ def test_a_zones_logsum_to_itself_is_its_cost_to_itself():
     assert skims.loc[("O", "O"), "logsum"] == pytest.approx(5.0, rel=1e-12)
 
 
-def test_a_zone_to_itself_takes_intrazonal_share_of_its_nearest_zones_cost():
-    skims = omn.skim(TWO, mode="car", intrazonal_share=0.3).set_index(["origin", "destination"])
+def test_a_zone_to_itself_takes_intrazonal_factor_times_its_nearest_zones_cost():
+    skims = omn.skim(TWO, mode="car", intrazonal_factor=0.3).set_index(["origin", "destination"])
     assert skims.loc[("O", "O"), "cost"] == pytest.approx(3.0, rel=1e-12)
 
 
@@ -104,14 +104,14 @@ def test_a_pair_without_demand_is_searched_at_the_last_costs():
 
 
 # Under the route-based SUE every pair's set is made at free-flow cost, a pair without demand's too. The same network
-# with one route a pair (`max_routes` 1): O to D keeps link a (10 min at free flow), all 2 000 cars on it: 10 x (1 +
+# with one route a pair (`route_set_size` 1): O to D keeps link a (10 min at free flow), all 2 000 cars on it: 10 x (1 +
 # 0.15 x 2^4) = 34 min. Q's route made at free flow is by O and a (11 min); at the final times it costs 1 + 34 = 35
 # min, its logsum (one route), though c costs 11.5 then.
 def test_under_the_route_based_sue_a_pair_without_demand_keeps_the_route_made_at_free_flow():
     demand = demand_of(CONGESTED, [("O", "D", "everyone", "car", 2000.0)])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        result = omn.assign(CONGESTED, demand, mode="car", routes="logit", route_set="fixed", gap=1e-9, max_routes=1, skim_pairs="all")
+        result = omn.assign(CONGESTED, demand, mode="car", routes="logit", route_set="fixed", gap=1e-9, route_set_size=1, skim_pairs="all")
     assert result.skims.set_index(["origin", "destination"]).loc[("Q", "D"), "logsum"] == pytest.approx(35.0, rel=1e-9)
 
 
@@ -121,7 +121,7 @@ def test_under_the_route_based_sue_every_class_without_demand_keeps_the_route_ma
     classes = omn.Classes({"everyone": {}, "others": {}})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
-        result = omn.assign(CONGESTED, demand, classes, mode="car", routes="logit", route_set="fixed", gap=1e-9, max_routes=1, skim_pairs="all")
+        result = omn.assign(CONGESTED, demand, classes, mode="car", routes="logit", route_set="fixed", gap=1e-9, route_set_size=1, skim_pairs="all")
     skims = result.skims.set_index(["origin", "destination", "class_id"])
     assert skims.loc[("Q", "D", "others"), "logsum"] == pytest.approx(35.0, rel=1e-9)
 
@@ -161,9 +161,9 @@ def test_skim_pairs_is_demand_or_all():
         omn.skim(TWO, mode="car", skim_pairs="some")
 
 
-def test_intrazonal_share_is_zero_or_more():
-    with pytest.raises(ValueError, match="intrazonal_share"):
-        omn.skim(TWO, mode="car", intrazonal_share=-0.5)
+def test_intrazonal_factor_is_zero_or_more():
+    with pytest.raises(ValueError, match="intrazonal_factor"):
+        omn.skim(TWO, mode="car", intrazonal_factor=-0.5)
 
 
 def run_of_two_equal_links(**settings):
@@ -207,7 +207,7 @@ def test_a_zone_to_itself_takes_the_minutes_of_its_nearest_zone_by_cost_not_by_t
 
 def test_a_zone_to_itself_leaves_out_the_modes_asc():
     # O to D 10 min; the car's ASC of 5 is part of no cost: O to itself 5.
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "asc_car": 5.0}}})
     skims = omn.skim(TWO, classes, mode="car").set_index(["origin", "destination"])
     assert skims.loc[("O", "O"), "cost"] == pytest.approx(5.0, rel=1e-12)
 
@@ -407,7 +407,7 @@ def test_a_pair_with_demand_but_no_route_is_not_searched_again(monkeypatch):
 def one_line(**settings):
     network = walk_network_of({"n1": 0, "n2": 9000, "n3": 18000}, [("n1", "n2", True), ("n2", "n3", True)], {"O": "n1", "D": "n2", "E": "n3"})
     transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
-    coefficients = {"transit_first_wait_min": 1.0, "transit_in_vehicle_min": 1.0, "is_transit": 5.0}
+    coefficients = {"transit_first_wait_min": 1.0, "transit_in_vehicle_min": 1.0, "asc_transit": 5.0}
     classes = omn.Classes({"everyone": {"coefficients": coefficients}, "other": {"coefficients": coefficients}})
     demand = demand_of(network, [("O", "D", "everyone", "transit", 100.0)])
     with warnings.catch_warnings():
@@ -434,7 +434,7 @@ def test_a_zone_to_itself_by_transit_takes_half_of_its_nearest_zones_cost():
     assert skims.loc[("O", "O", "everyone"), "cost"] == pytest.approx(7.5, rel=1e-12)
 
 
-# Each column of a zone to itself is `intrazonal_share` (0.5) times that of its nearest zone by cost, the optimal
+# Each column of a zone to itself is `intrazonal_factor` (0.5) times that of its nearest zone by cost, the optimal
 # strategy's columns too. By the strategy O reaches D and E alike: a wait of 0.5 x 10 = 5 min for the first line and
 # a ride of 10 min, a cost of 15 (the walk on from D to E is not priced). Whichever of the two is the nearest, O to
 # itself has a strategy cost of 0.5 x 15 = 7.5, a first wait of 2.5 min and 5 min in vehicles. (The minutes walked
@@ -569,3 +569,69 @@ def test_the_route_based_sue_keeps_each_pairs_routes_whatever_the_demand():
     once = routes(case.demand)
     assert len(once) > 0
     assert routes(case.demand.scale(2.0)) == once
+
+
+# `route_cost_tolerance`: routes whose costs differ by less than this share of the pair's cheapest count as equal
+# when the skims, the choice of mode and the map pick a pair's routes; `gap` has no part in it. Three bike routes from
+# O to D, of 0.1 per minute at 15 km/h: two share O to A (2 km) and then take one of two links of 4 km (24 min, 2.4);
+# a direct link of 6.1 km (24.4 min, 2.44) is 1.7 % dearer. Under the path-size logit (b = -1) the direct route,
+# sharing no link (path size 1 against 5/6), carries more trips than either other: exp(-0.08) = 0.923 against 0.833
+# of exp(-4.8). With one route taken (`max_routes` 1) the logsum is the picked route's cost: the cheapest, 2.4, when
+# the routes differ by more than the tolerance; the one of more trips, 2.44, when 1.7 % counts as equal.
+def nearly_equal_bike_routes(**settings):
+    nodes = pd.DataFrame({"node_id": ["O", "A", "D"], "x_m": [0.0, 2000.0, 6000.0], "y_m": 0.0})
+    links = pd.DataFrame({
+        "link_id": ["oa", "ad1", "ad2", "od"], "upstream": ["O", "A", "A", "O"], "downstream": ["A", "D", "D", "D"], "modes": "bike",
+        "length_m": [2000.0, 4000.0, 4000.0, 6100.0],
+    })  # fmt: skip
+    network = omn.Network.from_tables(nodes, links, pd.DataFrame({"zone_id": ["O", "D"], "node_id": ["O", "D"]}))
+    classes = omn.Classes({"c": {"coefficients": {"bike_ride_min": 0.1, "bike_ln_path_size": -1.0}}})
+    demand = demand_of(network, [("O", "D", "c", "bike", 100.0)])
+    return omn.assign(network, demand, classes, mode="bike", max_routes=1, **settings)
+
+
+def test_the_route_of_more_trips_carries_more_here():
+    flows = nearly_equal_bike_routes().routes.set_index("links")["flow"]
+    assert flows["od"] > flows["oa;ad1"] == pytest.approx(flows["oa;ad2"], rel=1e-12)
+
+
+def test_a_route_dearer_than_route_cost_tolerance_allows_is_not_picked_whatever_the_gap():
+    assert nearly_equal_bike_routes(gap=0.05).skims["logsum"].tolist() == pytest.approx([2.4], rel=1e-12)
+
+
+def test_routes_within_route_cost_tolerance_count_as_equal_and_the_one_of_more_trips_is_picked():
+    assert nearly_equal_bike_routes(route_cost_tolerance=0.05).skims["logsum"].tolist() == pytest.approx([2.44], rel=1e-12)
+
+
+@pytest.mark.parametrize("tolerance", [-0.1, float("inf"), "0.1", True])
+def test_route_cost_tolerance_is_a_number_zero_or_more(tolerance):
+    with pytest.raises(ValueError, match="route_cost_tolerance"):
+        omn.skim(TWO, mode="car", route_cost_tolerance=tolerance)
+
+
+# `omn.skim` gives the skims of every pair from no assignment: the settings of an assignment it does not read are
+# warned of once, by name, and change nothing.
+def test_a_setting_that_skim_does_not_read_is_warned_of_by_name():
+    with pytest.warns(omn.TableWarning, match="^settings_ignored: 2 .*for example gap$"):
+        omn.skim(TWO, mode="car", gap=0.5, method="msa")
+
+
+def test_a_setting_that_skim_does_not_read_changes_no_skim():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", omn.TableWarning)
+        ignored = omn.skim(TWO, mode="car", gap=0.5, method="msa", routes="shortest", skim_pairs="demand", congestion=False)
+    pd.testing.assert_frame_equal(ignored, omn.skim(TWO, mode="car"), check_exact=True)
+
+
+def test_the_settings_skim_reads_are_not_warned_of():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        omn.skim(TWO, mode="car", route_set_size=2, max_routes=1, route_cost_tolerance=0.0, nest_scale=1.0, link_penalty=0.0, path_size_penalty=0.0, intrazonal_factor=0.3)
+    assert [str(one.message) for one in caught if "settings_ignored" in str(one.message)] == []
+
+
+def test_a_setting_that_the_skims_of_transit_do_not_read_is_warned_of():
+    network = walk_network_of({"n1": 0, "n2": 9000}, [("n1", "n2", True)], {"O": "n1", "D": "n2"})
+    transit = transit_of(network, {"S1": 0, "S2": 9000}, {"A": (10.0, 0.0, ["S1", "S2"], [10.0])})
+    with pytest.warns(omn.TableWarning, match="^settings_ignored: 1 .*for example routes$"):
+        omn.skim(network, mode="transit", transit=transit, routes="logit")

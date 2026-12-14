@@ -16,11 +16,13 @@ result in memory only, as its network is: a result opened from a folder has none
 keeps its route sets (`SetRoutes`), made at once or grown.
 
 Every route an assignment used stays, with its flow. Of a pair's routes (per class) the choice of mode prices, the
-skims take and the map draws its `max_routes` routes of lowest cost at the final times (`picked`).
+skims take and the map draws its `max_routes` routes of lowest cost at the final times (`picked`), costs within the
+relative `route_cost_tolerance` of the pair's cheapest counting as equal.
 
-Transit has no routes under optimal strategies. Its route set is each pair's `max_routes` cheapest transit routes
-(`transit_routes.route_sets`), whichever way it is assigned; `TransitChoice` finds those of a run's choice of mode
-again, each with its logit probability and its flow.
+Transit has no routes under optimal strategies. Its route set is each pair's `route_set_size` cheapest transit routes
+(`transit_routes.route_sets`), whichever way it is assigned: the logit (`routes = "logit"`) loads them, and the choice
+of mode prices, the skims take and the map draws the `max_routes` cheapest of them; `TransitChoice` finds those of a
+run's choice of mode again, each with its logit probability and its flow.
 """
 
 from types import SimpleNamespace
@@ -86,8 +88,8 @@ class Assigned:
 
     def picked(self, found):
         """Of the routes `found` (as `found` gives them), those the choice of mode prices, the skims take and the map
-        draws: `picked` at the assignment's `max_routes` and `gap`."""
-        return picked(found, self.run["max_routes"], self.run["gap"])
+        draws: `picked` at the assignment's `max_routes` and `route_cost_tolerance`."""
+        return picked(found, self.run["max_routes"], self.run["route_cost_tolerance"])
 
 
 class Loads(Assigned):
@@ -245,16 +247,16 @@ class SetRoutes(Assigned):
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
 
 
-def picked(found, max_routes, gap=0.0):
+def picked(found, max_routes, tolerance=0.0):
     """The routes of each pair and class, of those its assignment used (`found`: `origin`, `destination`,
     `class_id`, `cost` at the final times, `flow`, `number` the order found), that the choice of mode prices and
     the map draws: its `max_routes` routes of lowest cost, or all of them when the assignment used fewer. Costs
-    within the relative `gap` of the pair's cheapest count as equal (a DUE's used routes cost the same to its
-    gap); of equal cost the route of more flow comes first, then the one found first. The assignment itself keeps
-    every route, with its flow. Returns those rows of `found`, cheapest first."""
+    within the relative `tolerance` (`route_cost_tolerance`) of the pair's cheapest count as equal (a DUE's used
+    routes cost the same to its gap); of equal cost the route of more flow comes first, then the one found first.
+    The assignment itself keeps every route, with its flow. Returns those rows of `found`, cheapest first."""
     pair = ["origin", "destination", "class_id"]
     least = found.groupby(pair)["cost"].transform("min")
-    ranked = found.assign(ranked=found["cost"].where(found["cost"] - least > gap * least, least))
+    ranked = found.assign(ranked=found["cost"].where(found["cost"] - least > tolerance * least, least))
     order = ranked.sort_values([*pair, "ranked", "flow", "number"], ascending=[True, True, True, True, False, True], kind="stable")
     return order[order.groupby(pair, sort=False).cumcount().to_numpy() < max_routes].drop(columns="ranked")
 
@@ -266,25 +268,27 @@ class RouteSource:
     A road mode's source is made from its assignment's loads (`of_loads`: each class's link costs at the final
     times, `Assigned.final_costs`, and the assignment's settings), or without an assignment from the link times
     `time_min` (minutes, in the links table's order; `omn.skim`). Transit's from its
-    lines `transit`. The settings `run` give `max_routes`, `nest_scale` and `threads`; a road mode's also `gap`,
-    `link_penalty` and `path_size_penalty`, transit's `wait_factor`.
+    lines `transit`. The settings `run` give `route_set_size`, `max_routes`, `nest_scale` and `threads`; a road mode's
+    also `route_cost_tolerance`, `link_penalty` and `path_size_penalty`, transit's `wait_factor`.
 
     A pair's route set (`sets`), per class: of a road mode, the routes its assignment used (`Assigned.picked`: its
     `max_routes` of lowest cost at the final times, in the order found); for a pair without them, when a search is
     asked, the routes of the search of a fixed route set at the class's costs at those times, or under the route-based
-    SUE at free-flow costs as its sets were made (`_search_costs`; `logit.searched_routes`: `max_routes` routes that
-    differ by `link_penalty` and `path_size_penalty`), costed at the final times. A walker's
-    `max_routes` is 1 (`assign.settings_of`): its shortest path. Of transit, the pair's `max_routes` cheapest
-    transit routes (`transit_routes.route_sets`). A zone to itself has none.
+    SUE at free-flow costs as its sets were made (`_search_costs`; `logit.searched_routes`: `route_set_size` routes that
+    differ by `link_penalty` and `path_size_penalty`), costed at the final times, of which `picked` takes the
+    `max_routes` of lowest cost. A walker's `route_set_size` and `max_routes` are 1 (`assign.settings_of`): its
+    shortest path. Of transit, the pair's `route_set_size` cheapest transit routes (`transit_routes.route_sets`), of
+    which the `max_routes` cheapest, unless `loaded` (the whole set, as the logit loads it). A zone to itself has
+    none.
 
     `logsums` holds the logsum of the pairs whose logsum is known already, per class id a dict from (origin,
     destination) to it: within a run, the logsum L_m the choice of mode found for each pair with trips of the mode
     (`run.logsums_with_trips`), which the mode's skims read instead of computing it again.
     """
 
-    def __init__(self, network, classes, mode, run, loads=None, time_min=None, transit=None, logsums=None):
+    def __init__(self, network, classes, mode, run, loads=None, time_min=None, transit=None, logsums=None, loaded=False):
         self.network, self.classes, self.mode, self.run, self.loads, self.transit = network, classes, mode, run, loads, transit
-        self.logsums = {} if logsums is None else logsums
+        self.logsums, self.loaded = ({} if logsums is None else logsums), loaded
         if mode == "transit":
             return
         self.graph = mode_graph(network, mode)
@@ -405,10 +409,19 @@ class RouteSource:
                 penalty = (self.run["link_penalty"], self.run["path_size_penalty"])
                 nodes = ([zone_node[o] for o, _ in missing], [zone_node[d] for _, d in missing])
                 at, kept = self._search_costs(class_id)
-                searched = logit.searched_routes(self.network, self.graph, at, *nodes, self.run["max_routes"], self.run["threads"], store=kept, penalty=penalty)
+                searched = logit.searched_routes(self.network, self.graph, at, *nodes, self.run["route_set_size"], self.run["threads"], store=kept, penalty=penalty)
                 of_pair.update(zip(missing, searched))
             routes = logit.RouteSet(len(self.graph.link_rows), [of_pair.get(pair, []) for pair in ends], self._lengths)
-            out[class_id] = (None, routes, routes.sum(np.where(np.isfinite(cost), cost, 0.0)))
+            route_cost = routes.sum(np.where(np.isfinite(cost), cost, 0.0))
+            if (np.bincount(routes.pair, minlength=routes.n_pairs) > self.run["max_routes"]).any():
+                # A searched pair has more routes than the choice of mode prices: `picked` takes its `max_routes` of
+                # lowest cost (a used pair's routes were picked already, so they are all kept).
+                ranked = pd.DataFrame({"origin": routes.pair, "destination": 0, "class_id": 0, "cost": route_cost, "flow": 0.0, "number": routes.number})
+                keep = np.zeros(routes.n_routes, dtype=bool)
+                keep[picked(ranked, self.run["max_routes"], self.run["route_cost_tolerance"]).index.to_numpy()] = True
+                routes, taken = routes.of_routes(keep)
+                route_cost = route_cost[taken]
+            out[class_id] = (None, routes, route_cost)
         return out
 
     def _search_costs(self, class_id):
@@ -430,17 +443,23 @@ class RouteSource:
         zone_node, out = mode_graph(self.network, "walk").zone_node, {}
         for class_id, pairs in pairs_by_class.items():
             origin, destination = pairs["origin"].to_numpy(dtype=object), pairs["destination"].to_numpy(dtype=object)
-            out[class_id] = transit_routes.route_sets(
+            graph, routes, cost = transit_routes.route_sets(
                 self.network, self.transit, self.classes, class_id, [zone_node[z] for z in origin], [zone_node[z] for z in destination], self.run, joined=origin != destination
             )  # fmt: skip
+            if not self.loaded and (routes.number >= self.run["max_routes"]).any():
+                # The routes are found cheapest first: the `max_routes` cheapest are each pair's first.
+                routes, taken = routes.of_routes(routes.number < self.run["max_routes"])
+                cost = cost[taken]
+            out[class_id] = (graph, routes, cost)
         return out
 
 
 class TransitChoice:
-    """The transit routes the choice of mode costs transit by, found again (kept with a run's result in memory
-    only): each pair's `max_routes` cheapest transit routes (`transit_routes`) at the run's settings `run`, each
-    with its logit probability and its share of the trips `rows` the run gave transit. Under `routes = "logit"`
-    they are the routes transit was assigned to; under optimal strategies the lines' flows are the strategies'."""
+    """The transit routes of a run's choice of mode, found again (kept with a run's result in memory only), at the
+    run's settings `run`, each with its logit probability and its share of the trips `rows` the run gave transit:
+    under `routes = "logit"` each pair's `route_set_size` cheapest transit routes (`transit_routes`), those transit
+    was assigned to; under optimal strategies the `max_routes` cheapest, those the choice of mode costs transit by
+    (the lines' flows are the strategies')."""
 
     def __init__(self, network, transit, classes, run, rows):
         self.network, self.transit, self.classes, self.run = network, transit, classes, run
@@ -449,20 +468,21 @@ class TransitChoice:
 
     def found(self, origins, destinations):
         """Each route of the pairs (origins[i], destinations[i]) and their classes with transit trips: `origin`,
-        `destination`, `class_id`, `rides` (a tuple of (line, sequence boarded, sequence left) per ride),
-        `time_min` (walks, waits of `wait_factor` times the headway, and rides), `cost`, `probability`, `flow`."""
+        `destination`, `class_id`, `number` (its place in the pair's set, cheapest first), `rides` (a tuple of (line,
+        sequence boarded, sequence left) per ride), `time_min` (walks, waits of `wait_factor` times the headway, and
+        rides), `cost`, `probability`, `flow`."""
         rows = wanted(self.rows, origins, destinations)
-        _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, self.run)
+        _, _, found = transit_routes.load(self.network, self.transit, rows, self.classes, self.run, loaded=self.kind == "logit")
         parts = []
         for class_id, one in found.items():
             graph, routes, pairs = one["graph"], one["set"], one["pairs"]  # its walks avoid the class's barred links
             minutes = graph.minutes_of(self.run["wait_factor"])
             parts.append(pd.DataFrame({
                 "origin": pairs["origin"].to_numpy()[routes.pair], "destination": pairs["destination"].to_numpy()[routes.pair],
-                "class_id": class_id, "rides": self._rides(graph, routes), "time_min": routes.sum(minutes),
+                "class_id": class_id, "number": routes.number, "rides": self._rides(graph, routes), "time_min": routes.sum(minutes),
                 "cost": one["cost"], "probability": one["probability"], "flow": one["flow"],
             }))  # fmt: skip
-        columns = ["origin", "destination", "class_id", "rides", "time_min", "cost", "probability", "flow"]
+        columns = ["origin", "destination", "class_id", "number", "rides", "time_min", "cost", "probability", "flow"]
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
 
     @staticmethod

@@ -62,13 +62,13 @@ def logsum(costs, nest_scale=0.5):
 
 @pytest.mark.parametrize(("link_penalty", "routes"), [(0.0, ["om;md", "os;sm;md"]), (0.1, ["om;md", "os;sm;md"]), (0.3, ["om;md", "od"])])
 def test_a_link_penalty_picks_the_second_route_at_the_raised_costs(link_penalty, routes):
-    found = omn.routes(side_step().network, "O", "D", mode="bike", k=2, link_penalty=link_penalty)
+    found = omn.routes(side_step().network, "O", "D", mode="bike", route_set_size=2, link_penalty=link_penalty)
     assert found["links"].tolist() == routes
 
 
 def test_the_set_is_listed_cheapest_first_at_its_own_costs():
     # Three routes at a link penalty of 0.3: A, C, then B (11.7 at raised costs); at their own costs B comes second.
-    found = omn.routes(side_step().network, "O", "D", mode="bike", k=3, link_penalty=0.3)
+    found = omn.routes(side_step().network, "O", "D", mode="bike", route_set_size=3, link_penalty=0.3)
     assert found["links"].tolist() == ["om;md", "os;sm;md", "od"]
     assert found["time_min"].tolist() == pytest.approx([10.0, 10.2, 11.0])
 
@@ -76,13 +76,13 @@ def test_the_set_is_listed_cheapest_first_at_its_own_costs():
 @pytest.mark.parametrize(("path_size_penalty", "routes"), [(2.0, ["om;md", "os;sm;md"]), (4.0, ["om;md", "od"])])
 def test_a_path_size_penalty_raises_a_shared_link_by_its_share_of_the_first_route(path_size_penalty, routes):
     # M -> D is half of A's length, taken once: B costs 10.2 + q * 0.5 * 1/2 = 10.2 + q / 4: 10.7 at q = 2, 11.2 at 4.
-    found = omn.routes(side_step().network, "O", "D", mode="bike", k=2, link_penalty=0.0, path_size_penalty=path_size_penalty)
+    found = omn.routes(side_step().network, "O", "D", mode="bike", route_set_size=2, link_penalty=0.0, path_size_penalty=path_size_penalty)
     assert found["links"].tolist() == routes
 
 
 def test_the_logit_loading_of_bikes_spreads_over_the_set_that_differs():
     # Set A and C at a link penalty of 0.3: P_A = 1 / (1 + exp(-(11 - 10) / 0.5)).
-    result = quietly(omn.assign, side_step().network, side_step().demand, mode="bike", max_routes=2, link_penalty=0.3)
+    result = quietly(omn.assign, side_step().network, side_step().demand, mode="bike", route_set_size=2, link_penalty=0.3)
     flow = result.routes.set_index("links")["flow"]
     share = 1 / (1 + math.exp(-2.0))
     assert flow["om;md"] == pytest.approx(60.0 * share)
@@ -94,14 +94,14 @@ def test_the_route_set_of_cars_takes_the_penalty_too():
     case = side_step()
     table = case.demand.table.assign(modes="car")
     demand = omn.Demand.from_table(table, case.network)
-    result = quietly(omn.assign, case.network, demand, mode="car", routes="logit", route_set="fixed", congestion=False, max_routes=2, link_penalty=0.3)
+    result = quietly(omn.assign, case.network, demand, mode="car", routes="logit", route_set="fixed", congestion=False, route_set_size=2, link_penalty=0.3)
     assert sorted(result.routes["links"]) == ["od", "om;md"]
 
 
 @pytest.mark.parametrize(("link_penalty", "costs"), [(0.0, [10.0, 10.2]), (0.3, [10.0, 11.0])])
 def test_the_mode_loop_costs_a_mode_by_the_logsum_of_the_set_that_differs(link_penalty, costs):
     case = side_step()
-    result = quietly(omn.run, case.network, case.demand, max_routes=2, link_penalty=link_penalty)
+    result = quietly(omn.run, case.network, case.demand, route_set_size=2, link_penalty=link_penalty)
     assert result.modes["logsum"].iloc[0] == pytest.approx(logsum(costs))
 
 
@@ -153,14 +153,14 @@ def brute_force(network, k, link_penalty, path_size_penalty):
 @pytest.mark.parametrize(("link_penalty", "path_size_penalty"), [(0.0, 0.0), (0.2, 0.0), (1.0, 0.0), (0.0, 1.0), (0.2, 2.0)])
 def test_the_set_on_a_grid_is_the_one_a_brute_force_picks(link_penalty, path_size_penalty):
     network = grid().network
-    found = omn.routes(network, "O", "D", mode="bike", k=6, link_penalty=link_penalty, path_size_penalty=path_size_penalty)
+    found = omn.routes(network, "O", "D", mode="bike", route_set_size=6, link_penalty=link_penalty, path_size_penalty=path_size_penalty)
     assert found["links"].tolist() == brute_force(network, 6, link_penalty, path_size_penalty)
 
 
 def test_the_default_link_penalty_is_0_2_and_the_path_size_penalty_0():
     # The user's values (PARAMETERS.md): routes() takes an assignment's defaults.
     network = grid().network
-    by_default = omn.routes(network, "O", "D", mode="bike", k=6)
+    by_default = omn.routes(network, "O", "D", mode="bike", route_set_size=6)
     assert by_default["links"].tolist() == brute_force(network, 6, 0.2, 0.0)
 
 
@@ -183,9 +183,9 @@ def test_an_all_or_nothing_assignment_records_no_penalty():
 def test_one_network_keeps_the_sets_of_each_penalty_apart():
     # The routes found are kept with the network: asked again at another penalty, the set is that penalty's.
     network = side_step().network
-    assert omn.routes(network, "O", "D", mode="bike", k=2, link_penalty=0.0)["links"].tolist() == ["om;md", "os;sm;md"]
-    assert omn.routes(network, "O", "D", mode="bike", k=2, link_penalty=0.3)["links"].tolist() == ["om;md", "od"]
-    assert omn.routes(network, "O", "D", mode="bike", k=2, link_penalty=0.0)["links"].tolist() == ["om;md", "os;sm;md"]
+    assert omn.routes(network, "O", "D", mode="bike", route_set_size=2, link_penalty=0.0)["links"].tolist() == ["om;md", "os;sm;md"]
+    assert omn.routes(network, "O", "D", mode="bike", route_set_size=2, link_penalty=0.3)["links"].tolist() == ["om;md", "od"]
+    assert omn.routes(network, "O", "D", mode="bike", route_set_size=2, link_penalty=0.0)["links"].tolist() == ["om;md", "os;sm;md"]
 
 
 @pytest.mark.parametrize("link_penalty", [0.0, 0.3])

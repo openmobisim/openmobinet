@@ -57,7 +57,7 @@ def journeys(network, transit, price):
     lines = transit.lines.set_index("line_id")
     for line, calls in transit.line_stops.sort_values(["line_id", "sequence"]).groupby("line_id", sort=False):
         at, ride = calls["stop_id"].tolist(), calls["time_to_next_min"].tolist()
-        wait, fare = WAIT_FACTOR * lines.at[line, "headway_min"], price["money_eur"] * lines.at[line, "fare_eur"]
+        wait, fare = WAIT_FACTOR * lines.at[line, "headway_min"], price["transit_fare_eur"] * lines.at[line, "fare_eur"]
         for call, stop in enumerate(at):
             if call < len(at) - 1:
                 arcs.append((("first platform", stop), ("leaves", line, call), price["transit_first_wait_min"] * wait + fare))
@@ -104,7 +104,7 @@ def test_no_transit_journey_costs_less_than_a_cheapest_route_that_walks_as_long_
     for origin, destination, class_id in zip(rows["origin"], rows["destination"], rows["class_id"]):
         assert case.classes[class_id]["barred"] is None
         coefficients = case.classes[class_id]["coefficients"]
-        price = {name: value for name, value in coefficients.items() if name.startswith("transit_") or name == "money_eur"}
+        price = {name: value for name, value in coefficients.items() if name.startswith("transit_")}  # the fare's among them
         key = tuple(sorted(price.items()))  # classes with the same prices share a graph and its least costs
         if key not in graphs:
             graphs[key] = journeys(case.network, case.transit, price)

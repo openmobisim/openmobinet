@@ -61,7 +61,7 @@ def gravity(skims, opportunities, decay, column="time_min"):
 def logsum(skims, opportunities, decay, column="logsum"):
     """The expected benefit of a destination choice among the zones: A_i = (1 / beta) ln sum_j D_j exp(-beta c_ij),
     beta the `decay` per unit of `column` (by default each pair's logsum over its routes, in the class's cost units:
-    divide by the class's time coefficient for minutes, by `money_eur` for euros). Larger is better. A zone that
+    divide by the class's time coefficient for minutes, by its `cost_per_eur` for euros). Larger is better. A zone that
     reaches no opportunity has minus infinity.
 
     It is a nested logit whose nest parameter is beta times the route choice's `nest_scale` when `column` is the

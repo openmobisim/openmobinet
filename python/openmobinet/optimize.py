@@ -45,7 +45,8 @@ class Search:
     """What a search found. `best`: the best selections, one row each (the genetic algorithm: the fittest; NSGA-II:
     its final front); `history`: one row per generation; `evaluated`: every selection evaluated, one row each;
     `seconds`: the run time; `warnings`: the count of each warning. Each selection is shown as a string of 0 and 1
-    (`selection`) and by the names of its projects (`projects`), with its `cost` and `within_budget`."""
+    (`selection`) and by the names of its projects (`projects`), with its cost in euros (`cost_eur`, the sum of its
+    projects' costs) and whether it is within the budget (`within_budget`)."""
 
     best: pd.DataFrame
     history: pd.DataFrame
@@ -58,9 +59,9 @@ def genetic(fitness, costs, budget=None, penalty=None, population=50, generation
             tournament=2, seed=0):  # fmt: skip
     """The selection of projects with the greatest fitness, by a genetic algorithm.
 
-    `fitness(selection)` returns one number, the larger the better; `costs` gives each project's cost (a list, or
-    a dict or Series whose keys name the projects). With a `budget`, a selection that costs more loses `penalty`
-    times the money above it (no default: too small a penalty lets the budget be broken, too large one leaves the
+    `fitness(selection)` returns one number, the larger the better; `costs` gives each project's cost in euros (a
+    list, or a dict or Series whose keys name the projects). With a `budget` (euros), a selection that costs more
+    loses `penalty` times the money above it (no default: too small a penalty lets the budget be broken, too large one leaves the
     search no way through selections above it). `population` selections at most (a selection drawn twice is kept
     once), `generations` populations evaluated (the random first one included), so at most population x generations
     evaluations; `mutation` is the probability that one place flips (by default 1 / number of projects: one flip per
@@ -195,7 +196,7 @@ class _Memory:
         for selection, value in self.values.items():
             row = {"selection": _text(selection), "projects": ", ".join(n for n, u in zip(names, selection) if u)}
             row |= {"value": value, "penalised": self.score(selection)} if self.search == "genetic" else value
-            row |= {"cost": self.spent[selection], "within_budget": self.over[selection] == 0,
+            row |= {"cost_eur": self.spent[selection], "within_budget": self.over[selection] == 0,
                     "generation": self.first[selection]}  # fmt: skip
             rows.append(row)
         return pd.DataFrame(rows)
@@ -285,7 +286,7 @@ def _nsga2_row(generation, memory, pool, rank):
     """One generation of NSGA-II: the size of its first front and how many of its population are within the budget."""
     return {"generation": generation, "evaluations": len(memory.values),
             "front_size": sum(rank[selection] == 0 for selection in pool),
-            "within_budget": sum(memory.over[selection] == 0 for selection in pool)}  # fmt: skip
+            "n_within_budget": sum(memory.over[selection] == 0 for selection in pool)}  # fmt: skip
 
 
 def _beats(memory, a, b):

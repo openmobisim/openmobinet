@@ -562,3 +562,11 @@ def test_a_result_page_shows_the_credit_of_the_network_it_was_run_on(tmp_path):
     net = with_credit(network())
     meta, _ = read(car_run(net).map(tmp_path / "run.html"))
     assert meta["source"] == "© the makers of the ring"
+
+
+def test_the_map_draws_the_max_routes_cheapest_of_a_pairs_transit_routes_under_the_logit(tmp_path):
+    # The logit loads A to D's three cheapest transit routes (`route_set_size` 3); the map draws the cheapest alone
+    # (`max_routes` 1): L from sa to sd, 11 min (each other route walks at least 1 km more).
+    _, _, result = transit_run(routes={"transit": "logit"}, route_set_size=3, max_routes=1)
+    _, arrays = read(result.map(tmp_path / "run.html"))
+    assert [j[2] for j in journeys(arrays, "A", "D") if j[0] == 3] == [pytest.approx(11.0, rel=1e-12)]

@@ -21,7 +21,7 @@ PRICED = {
     "transit_transfer_walk_min": 4.0,
     "transit_in_vehicle_min": 1.0,
     "transit_transfers": 7.0,
-    "money_eur": 0.6,
+    "transit_fare_eur": 0.6,
 }
 
 
@@ -98,6 +98,11 @@ def test_a_fare_is_paid_at_each_boarding():
     assert cost(run(*one_transfer(fares=(2.0, 1.5)), JOURNEY, PRICED)) == pytest.approx([86.6], rel=1e-12)
 
 
+def test_a_fare_is_priced_by_transit_fare_eur_alone():
+    # The same fares, the class's euro worth in cost units (`cost_per_eur`) now 5: still 84.5 + 0.6 x (2 + 1.5).
+    assert cost(run(*one_transfer(fares=(2.0, 1.5)), JOURNEY, {**PRICED, "cost_per_eur": 5.0})) == pytest.approx([86.6], rel=1e-12)
+
+
 def test_the_wait_follows_the_wait_factor():
     # With a wait factor of 1 the two waits are 10 and 20 min: 15 + 10 + 12 + 50 + 7 + 8 + 15 = 117.
     assert cost(run(*one_transfer(), JOURNEY, PRICED, wait_factor=1.0)) == pytest.approx([117.0], rel=1e-12)
@@ -105,7 +110,7 @@ def test_the_wait_follows_the_wait_factor():
 
 def test_the_modes_asc_is_part_of_no_cost():
     # 84.5 without it; the ASC of 0.25 is part of no cost.
-    assert cost(run(*one_transfer(), JOURNEY, {**PRICED, "is_transit": 0.25})) == pytest.approx([84.5], rel=1e-12)
+    assert cost(run(*one_transfer(), JOURNEY, {**PRICED, "asc_transit": 0.25})) == pytest.approx([84.5], rel=1e-12)
 
 
 def test_the_lines_table_counts_the_boardings_alightings_and_riders_of_each_call():
@@ -174,7 +179,7 @@ def test_a_pair_joined_on_foot_only_has_no_transit_journey():
     network = network_of({"n1": 0, "n2": 240, "n3": 9000}, [("n1", "n2", True), ("n2", "n3", False)], {"O": "n1", "D": "n2"})
     transit = transit_of(network, {"S2": 240, "S3": 9000}, {"A": (10.0, 0.0, ["S2", "S3"], [8.0])})
     result = run(network, transit, JOURNEY)
-    assert np.isinf(cost(result)[0]) and result.record["warnings"]["trips_without_route"] == 1
+    assert np.isinf(cost(result)[0]) and result.record["warnings"]["rows_without_route"] == 1
 
 
 def test_a_row_that_does_not_name_transit_is_not_assigned():
@@ -681,10 +686,10 @@ def test_a_fare_without_end_is_refused_by_its_line():
     refused("fare_eur of line 'A'", fare=np.inf)
 
 
-def test_money_priced_below_zero_is_refused_when_a_line_has_a_fare():
+def test_a_fare_priced_below_zero_is_refused_when_a_line_has_a_fare():
     network, transit = one_transfer(fares=(1.0, 0.0))
-    with pytest.raises(ValueError, match="class 'everyone' has the coefficient 'money_eur' of -0.5"):
-        run(network, transit, JOURNEY, {**PRICED, "money_eur": -0.5})
+    with pytest.raises(ValueError, match="class 'everyone' has the coefficient 'transit_fare_eur' of -0.5"):
+        run(network, transit, JOURNEY, {**PRICED, "transit_fare_eur": -0.5})
 
 
 def test_a_headway_without_end_is_refused_by_its_line():

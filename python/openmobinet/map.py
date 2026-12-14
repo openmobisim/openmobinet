@@ -47,6 +47,7 @@ import pandas as pd
 from openmobinet import _core, tables
 from openmobinet.assign import DEFAULTS
 from openmobinet.loads import picked
+from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS
 from openmobinet.network import DEGREES, EARTH_RADIUS_M
 from openmobinet.skim import shown_minutes, transit_method
 
@@ -413,15 +414,15 @@ def _load_journeys(kept, held):
     return _road_journeys(found, kept.picked(found), kept.mode)
 
 
-def _table_journeys(routes, network, held, max_routes, gap):
+def _table_journeys(routes, network, held, max_routes, tolerance):
     """`_road_journeys` of the pairs `held`, from the `routes` table (a result opened from a folder, which keeps no
-    loads: `loads.picked` at the settings of its record)."""
+    loads: `loads.picked` at the settings of its record, `max_routes` and `route_cost_tolerance`)."""
     routes = routes[pd.MultiIndex.from_frame(routes[["origin", "destination"]]).isin(held) & routes["links"].notna()]
     link_row = pd.Series(np.arange(len(network._links)), index=network._links["link_id"].to_numpy())
     rows = [link_row.reindex([link for link in links.split(";") if link]).dropna().to_numpy(dtype=np.int64) for links in routes["links"]]
     mode = routes["mode"].iloc[0] if len(routes) else None
     found = routes.assign(rows=rows, number=routes["route"])
-    return _road_journeys(found, picked(found, max_routes, gap), mode)
+    return _road_journeys(found, picked(found, max_routes, tolerance), mode)
 
 
 def _line_calls(transit):
@@ -493,7 +494,7 @@ NOTES = {
     "all-or-nothing": "{Mode}: the pair's shortest route, carrying all its trips.",
     "logit": "{Mode}: the routes of the pair's route set, each with its logit share of the pair's trips; of them the {routes} cheapest at the final times.",
     "strategies": "Transit: the pair's {routes} cheapest transit routes, whose logsum is transit's in the choice of mode, each with its logit share; the lines' flows are those of the optimal strategies. Rides along their lines; walks dotted.",
-    "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips. Rides along their lines; walks dotted.",
+    "transit logit": "Transit: the routes of the logit, each with its share of the pair's trips; of them the {routes} cheapest. Rides along their lines; walks dotted.",
     "not kept": "{Mode}: its routes are not kept (a result opened from a folder keeps none): not drawn.",
     "no routes": "Transit (optimal strategies): a strategy is a rule at each stop, not one route, so none is drawn; the lines' flows are the strategies'.",
     "no lines": "Transit: its routes are not drawn without the transit lines.",
@@ -517,22 +518,25 @@ def _journeys(result, transit, network, held, modes):
         elif mode != "transit" and "links" in tabled.columns and tabled["links"].notna().any():
             settings = {**DEFAULTS, **_settings_of(result, mode)}
             max_routes = settings["max_routes"]
-            drawn, counted = _table_journeys(tabled, network, held, max_routes, settings["gap"])
+            drawn, counted = _table_journeys(tabled, network, held, max_routes, settings["route_cost_tolerance"])
             out.update(drawn), used.update(counted)
             notes[mode] = NOTES["logit"].format(Mode=word, routes=max_routes)
         elif mode == "transit" and transit is None and (mode in kept or len(tabled)):
             notes[mode] = NOTES["no lines"]
         elif mode == "transit" and mode in kept:
             choice = kept[mode]
-            out.update(_transit_journeys(choice.found([o for o, _ in held], [d for _, d in held]), _line_calls(transit)))
-            notes[mode] = NOTES["strategies"].format(routes=choice.run["max_routes"]) if choice.kind == "strategies" else NOTES["transit logit"]
+            found = choice.found([o for o, _ in held], [d for _, d in held])
+            # The `max_routes` cheapest of each pair's routes, found cheapest first (under the strategies all of them).
+            out.update(_transit_journeys(found[found["number"] < choice.run["max_routes"]], _line_calls(transit)))
+            notes[mode] = (NOTES["strategies"] if choice.kind == "strategies" else NOTES["transit logit"]).format(routes=choice.run["max_routes"])
         elif mode == "transit" and "legs" in tabled.columns and tabled["legs"].notna().any():
             calls = _line_calls(transit)
-            tabled = tabled[pd.MultiIndex.from_frame(tabled[["origin", "destination"]]).isin(held)]
+            max_routes = {**TRANSIT_DEFAULTS, **_settings_of(result, mode)}["max_routes"]
+            tabled = tabled[pd.MultiIndex.from_frame(tabled[["origin", "destination"]]).isin(held) & (tabled["route"] < max_routes).to_numpy()]
             found = tabled.assign(rides=[_rides_of_legs(legs, calls) for legs in tabled["legs"]])
             found["time_min"] = found["time_min"] if "time_min" in found.columns else np.nan  # missing in older results
             out.update(_transit_journeys(found, calls))
-            notes[mode] = NOTES["transit logit"]
+            notes[mode] = NOTES["transit logit"].format(routes=max_routes)
         elif mode == "transit" and getattr(result, "network", None) is not None:  # an assignment by optimal strategies
             notes[mode] = NOTES["no routes"]
         else:
@@ -613,8 +617,9 @@ def _provenance(network, result):
         parts.append(", ".join(f"{mode} {name[0]}" for mode, name in how.items()))
     if "mode_gap" in found:
         parts.append(f"mode gap {found['mode_gap']:.2g} after {found.get('iterations', '?')} iterations")
-    if isinstance(found.get("gap"), (int, float)) and np.isfinite(found.get("gap")):
-        parts.append(f"gap of cars {found['gap']:.2g}" + ("" if "mode_gap" in found else f" after {found.get('iterations', '?')} iterations"))
+    car_gap = found.get("car_gap", found.get("gap"))  # `omn.run`'s record names it apart from the mode loop's
+    if isinstance(car_gap, (int, float)) and np.isfinite(car_gap):
+        parts.append(f"gap of cars {car_gap:.2g}" + ("" if "mode_gap" in found else f" after {found.get('iterations', '?')} iterations"))
     if "seconds" in record:
         parts.append(f"run time {record['seconds']:.1f} s")
     return " · ".join(parts)

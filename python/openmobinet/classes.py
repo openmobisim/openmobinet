@@ -1,7 +1,11 @@
 """Classes of travellers: per class the cost coefficients, the car equivalent and the links the class may not use.
 
 The cost of a route for a class is the sum over its links of coefficient times attribute (positive is worse;
-utility is minus cost). The coefficients are named as openmobisim names them, times in minutes, money in euros.
+utility is minus cost). The coefficients are named as openmobisim names them (times in minutes, money in euros), with
+two differences: openmobisim's one coefficient on euros is two here, each with one job (`transit_fare_eur` prices a
+transit fare; `cost_per_eur`, the cost units a euro is worth, turns cost units into euros in the appraisal), and its
+constants are named `asc_<mode>`. A toll is a link column like any other, priced by the class's coefficient on it
+(`car.toll_eur`).
 """
 
 import copy
@@ -10,7 +14,8 @@ import tomllib
 
 import pandas as pd
 
-#: openmobisim's sixteen coefficients, in its order, then the path-size coefficients of bike and walk.
+#: The coefficients, in openmobisim's order (its one coefficient on euros as two, its constants named
+#: `asc_<mode>`), then the path-size coefficients of bike, walk and transit.
 COEFFICIENTS = (
     "car_drive_min",
     "bike_ride_min",
@@ -22,12 +27,13 @@ COEFFICIENTS = (
     "transit_transfer_wait_min",
     "transit_transfer_walk_min",
     "transit_transfers",
-    "money_eur",
+    "transit_fare_eur",
+    "cost_per_eur",
     "car_ln_path_size",
-    "is_car",
-    "is_bike",
-    "is_walk",
-    "is_transit",
+    "asc_car",
+    "asc_bike",
+    "asc_walk",
+    "asc_transit",
     "bike_ln_path_size",
     "walk_ln_path_size",
     "transit_ln_path_size",

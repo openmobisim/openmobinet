@@ -85,10 +85,10 @@ def test_an_attribute_of_another_mode_does_not_enter_the_cost():
     assert costs.class_cost(net, classes, "c", "bike", costs.free_flow_min(net, "bike"))[0] == pytest.approx(0.4, rel=1e-12)
 
 
-def test_money_is_paid_on_the_toll_column():
+def test_the_toll_column_is_paid_at_the_classs_coefficient_car_toll_eur():
     # 0.1 per minute * 10 min + 0.6 per euro * 2.5 euros = 1.0 + 1.5 = 2.5.
     net = network([{"modes": "car", "car_time_min": 10.0, "toll_eur": 2.5}])
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 0.1, "money_eur": 0.6}}})
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 0.1, "car.toll_eur": 0.6}}})
     assert costs.class_cost(net, classes, "c", "car", costs.free_flow_min(net, "car"))[0] == pytest.approx(2.5, rel=1e-12)
 
 

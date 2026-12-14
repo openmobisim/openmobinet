@@ -250,7 +250,7 @@ def test_a_pair_without_trips_has_no_choice_tree():
 def test_the_convergence_of_a_run_draws_the_mode_loop_beside_the_cars_equilibrium():
     iterations = pd.DataFrame(
         {
-            "model": ["modes", "modes", "car", "car", "car"], "iteration": [1, 2, 1, 2, 3], "gap": [0.1, 0.002, 0.5, 0.01, 0.0001],
+            "loop": ["modes", "modes", "car", "car", "car"], "iteration": [1, 2, 1, 2, 3], "gap": [0.1, 0.002, 0.5, 0.01, 0.0001],
             "step": [0.5, np.nan, 1.0, 0.5, 0.3], "objective": np.nan, "seconds": [1.0, 2.0, 0.1, 0.2, 0.3], "car_gap": [0.0002, 0.0001, np.nan, np.nan, np.nan],
         }
     )  # fmt: skip
@@ -261,7 +261,7 @@ def test_the_convergence_of_a_run_draws_the_mode_loop_beside_the_cars_equilibriu
 # An SUE is the logit under congestion; the logit without it is the stochastic assignment, one loading (the
 # manual's table of assignments).
 def test_the_convergence_of_a_run_without_congestion_names_the_cars_logit_a_stochastic_assignment():
-    iterations = pd.DataFrame({"model": ["modes"], "iteration": [1], "gap": [0.001], "step": [np.nan], "objective": np.nan, "seconds": [1.0], "car_gap": [np.nan]})  # fmt: skip
+    iterations = pd.DataFrame({"loop": ["modes"], "iteration": [1], "gap": [0.001], "step": [np.nan], "objective": np.nan, "seconds": [1.0], "car_gap": [np.nan]})  # fmt: skip
     settings = {"mode_gap": 0.005, "car": {"routes": "logit", "congestion": False}}
     _, right = omn.plot.run_convergence(omn.Result({"settings": settings}, iterations=iterations))
     assert right.get_title(loc="left") == "the cars: stochastic assignment (logit)"
@@ -272,7 +272,7 @@ def figure_calls():
     zoned, trips = plot_case()  # zones with an outline and a value, and their demand
     assigned = omn.assign(zoned, trips, mode="car", routes="shortest", congestion=False)
     _, transit = transit_case()
-    iterations = pd.DataFrame({"model": ["modes", "car"], "iteration": [1, 1], "gap": [0.1, 0.5], "step": [np.nan, 1.0], "objective": np.nan, "seconds": [1.0, 0.1], "car_gap": [0.0002, np.nan]})  # fmt: skip
+    iterations = pd.DataFrame({"loop": ["modes", "car"], "iteration": [1, 1], "gap": [0.1, 0.5], "step": [np.nan, 1.0], "objective": np.nan, "seconds": [1.0, 0.1], "car_gap": [0.0002, np.nan]})  # fmt: skip
     return {
         "network": lambda path: omn.plot.network(zoned, path=path),
         "zones": lambda path: omn.plot.zones(zoned, "jobs", path=path),

@@ -64,7 +64,7 @@ def route_sets(result):
 
 
 # 1. Two classes that value a toll differently; the toll enters their costs through the link attribute
-# `car.toll_eur`, a `<mode>.<column>` coefficient (not through `money_eur`).
+# `car.toll_eur`, a `<mode>.<column>` coefficient.
 #
 # Two parallel links from A to B, both 10 min free-flow, capacity 1 000 veh/h, alpha 0.15, beta 4; link two has
 # `toll_eur` 2. Class a pays 1 per minute and 1 per euro of that column, so the toll is 2 of its minutes; class b
@@ -372,10 +372,10 @@ def test_each_class_takes_its_own_path_size_coefficient():
     assert shares == pytest.approx(expected, rel=1e-12)
 
 
-# A class's ASC of the mode, `is_car`, is part of no cost: the skims' and the routes' costs
+# A class's ASC of the mode, `asc_car`, is part of no cost: the skims' and the routes' costs
 # leave it out, and it changes no choice between routes. Two links of 10 and 13 min, no congestion; the class pays
 # 1 per minute and has an ASC of 5.
-WITH_ASC = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "is_car": 5.0}}})
+WITH_ASC = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "asc_car": 5.0}}})
 ONE_CLASS = [("A", "B", "c", "car", 100.0)]
 
 
@@ -433,12 +433,12 @@ def test_a_negative_cost_at_equilibrium_is_refused_by_the_name_of_its_link():
 # as 2 (`equal = True`: all count as 1).
 def three_classes(equal=False):
     return {
-        "car": {"coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}},
+        "car": {"coefficients": {"car_drive_min": 1.0, "car.toll_eur": 1.0}},
         "van": {"car_equivalent": 1.0 if equal else 1.5, "coefficients": {"car_drive_min": 2.0, "car.toll_eur": 1.0}},
         "truck": {
             "car_equivalent": 1.0 if equal else 2.0,
             "barred": "no_trucks",
-            "coefficients": {"car_drive_min": 1.0, "money_eur": 0.5},
+            "coefficients": {"car_drive_min": 1.0, "car.toll_eur": 0.5},
         },
     }
 

@@ -117,8 +117,8 @@ def test_the_gap_adds_each_classs_cost_in_its_own_minutes():
     # sum x * m = 4 000 * 394 = 1 576 000; sum y * m = 1 000 * 15 + 3 000 * 13 = 54 000; gap = 1 522 / 1 576.
     classes = omn.Classes(
         {
-            "a": {"coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}},
-            "b": {"coefficients": {"car_drive_min": 3.0, "money_eur": 1.0}},
+            "a": {"coefficients": {"car_drive_min": 1.0, "car.toll_eur": 1.0}},
+            "b": {"coefficients": {"car_drive_min": 3.0, "car.toll_eur": 1.0}},
         }
     )
     network = two_links(10.0, 12.0).network.with_column("toll_eur", [0.0, 3.0])
@@ -132,7 +132,7 @@ def test_a_toll_shifts_the_equilibrium_until_it_is_worth_the_time_saved():
     # Two links of 10 min and capacity 1 000, 2 000 veh/h, a toll of 2 euros on link two; the class pays 1 per
     # minute and 1 per euro, so at equilibrium link one takes 2 min more than link two. The root is found here.
     root = bisect(lambda x: bpr(10.0, x, 1000.0) - bpr(10.0, 2000.0 - x, 1000.0) - 2.0, 0.0, 2000.0)
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}}})
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.toll_eur": 1.0}}})
     links = [("one", "A", "B", 10.0, 1000.0, 0.15, 4.0), ("two", "A", "B", 10.0, 1000.0, 0.15, 4.0)]
     case = case_of(links, [("A", "B", "c", 2000.0)], classes)
     network = case.network.with_column("toll_eur", [0.0, 2.0])
@@ -146,7 +146,7 @@ def test_the_objective_holds_the_other_costs_by_hand():
     # The objective is the two integrals 10 * q * (1 + 0.03 * (q / 1 000) ** 4) plus 2 min for each vehicle on link two.
     root = bisect(lambda x: bpr(10.0, x, 1000.0) - bpr(10.0, 2000.0 - x, 1000.0) - 2.0, 0.0, 2000.0)
     expected = sum(10.0 * q * (1 + 0.03 * (q / 1000.0) ** 4) for q in (root, 2000.0 - root)) + 2.0 * (2000.0 - root)
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}}})
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 1.0, "car.toll_eur": 1.0}}})
     links = [("one", "A", "B", 10.0, 1000.0, 0.15, 4.0), ("two", "A", "B", 10.0, 1000.0, 0.15, 4.0)]
     case = case_of(links, [("A", "B", "c", 2000.0)], classes)
     network = case.network.with_column("toll_eur", [0.0, 2.0])
@@ -234,8 +234,8 @@ def test_a_run_stops_at_the_first_iteration_whose_gap_is_small_enough():
 def cars_and_trucks():
     classes = omn.Classes(
         {
-            "car": {"coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}},
-            "truck": {"car_equivalent": 3.0, "coefficients": {"car_drive_min": 1.0, "money_eur": 0.25}},
+            "car": {"coefficients": {"car_drive_min": 1.0, "car.toll_eur": 1.0}},
+            "truck": {"car_equivalent": 3.0, "coefficients": {"car_drive_min": 1.0, "car.toll_eur": 0.25}},
         }
     )
     links = [("one", "A", "B", 10.0, 1000.0, 0.15, 4.0), ("two", "A", "B", 9.0, 1000.0, 0.15, 4.0)]
@@ -289,8 +289,8 @@ def test_classes_that_all_count_as_two_cars_split_by_frank_and_wolfe_where_the_t
     # carries 2 x car equivalents and link two 2 * (1 800 - x); the cars split where link one takes 2 min more.
     classes = omn.Classes(
         {
-            "car": {"car_equivalent": 2.0, "coefficients": {"car_drive_min": 1.0, "money_eur": 1.0}},
-            "truck": {"car_equivalent": 2.0, "coefficients": {"car_drive_min": 1.0, "money_eur": 0.25}},
+            "car": {"car_equivalent": 2.0, "coefficients": {"car_drive_min": 1.0, "car.toll_eur": 1.0}},
+            "truck": {"car_equivalent": 2.0, "coefficients": {"car_drive_min": 1.0, "car.toll_eur": 0.25}},
         }
     )
     base = cars_and_trucks()
@@ -322,8 +322,8 @@ def test_the_gap_counts_vehicles_not_car_equivalents():
 def heavy_trucks(car_equivalent=10.0):
     classes = omn.Classes(
         {
-            "car": {"coefficients": {"car_drive_min": 2.5, "money_eur": 1.0}},
-            "truck": {"car_equivalent": car_equivalent, "coefficients": {"car_drive_min": 0.25, "money_eur": 1.0}},
+            "car": {"coefficients": {"car_drive_min": 2.5, "car.toll_eur": 1.0}},
+            "truck": {"car_equivalent": car_equivalent, "coefficients": {"car_drive_min": 0.25, "car.toll_eur": 1.0}},
         }
     )
     links = [
@@ -697,7 +697,7 @@ def test_an_equilibrium_is_identical_over_two_runs(sixty_zones):
 # Refusals.
 
 def test_a_class_that_does_not_pay_for_time_is_refused_under_congestion():
-    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 0.0, "money_eur": 1.0}}})
+    classes = omn.Classes({"c": {"coefficients": {"car_drive_min": 0.0, "cost_per_eur": 1.0}}})
     with pytest.raises(ValueError, match="car time"):
         run(two_links(classes=classes, class_id="c"))
 

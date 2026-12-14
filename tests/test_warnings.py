@@ -85,18 +85,18 @@ def test_rows_of_unknown_zone():
     assert len(made.table) == 1
 
 
-def test_invalid_trips():
+def test_rows_with_invalid_trips():
     # Rows of +100 and -40 trips per hour: 1 case, left out; the row of 100 kept.
     table = demand([("A", "B", "everyone", "car", 100.0), ("A", "B", "everyone", "car", -40.0)])
     made, record = read(lambda: omn.Demand.from_table(table, network()))
-    assert made.warnings["invalid_trips"] == 1
-    assert len(shown("invalid_trips", record)) == 1
+    assert made.warnings["rows_with_invalid_trips"] == 1
+    assert len(shown("rows_with_invalid_trips", record)) == 1
 
 
-def test_invalid_trips_names_the_rows_origin_destination_and_value():
+def test_rows_with_invalid_trips_names_the_rows_origin_destination_and_value():
     table = demand([("A", "B", "everyone", "car", 100.0), ("B", "A", "everyone", "car", -40.0)])
     _, record = read(lambda: omn.Demand.from_table(table, network()))
-    assert "B to A (-40 trips/h)" in shown("invalid_trips", record)[0]
+    assert "B to A (-40 trips/h)" in shown("rows_with_invalid_trips", record)[0]
 
 
 def test_rows_of_unknown_class():
@@ -111,7 +111,7 @@ def test_rows_of_unknown_class():
     assert len(shown("rows_of_unknown_class", record)) == 1
 
 
-def test_intrazonal_trips():
+def test_rows_inside_one_zone():
     # Rows from A to A (3 trips per hour) and from B to B (2): 2 cases, kept; a row A to A of 0 trips is no trip.
     table = demand(
         [
@@ -122,8 +122,8 @@ def test_intrazonal_trips():
         ]
     )
     made, record = read(lambda: omn.Demand.from_table(table, network()))
-    assert made.warnings["intrazonal_trips"] == 2
-    assert len(shown("intrazonal_trips", record)) == 1
+    assert made.warnings["rows_inside_one_zone"] == 2
+    assert len(shown("rows_inside_one_zone", record)) == 1
     assert len(made.table) == 4
 
 
@@ -133,7 +133,7 @@ def test_a_scaled_demand_shows_no_warning_again_and_keeps_the_count():
     table = demand([("A", "A", "everyone", "car", 3.0), ("A", "B", "everyone", "car", 1.0)])
     original, _ = read(lambda: omn.Demand.from_table(table, network()))
     made, record = read(lambda: original.scale(2.0))
-    assert [str(one.message) for one in record] == [] and made.warnings == {"intrazonal_trips": 1}
+    assert [str(one.message) for one in record] == [] and made.warnings == {"rows_inside_one_zone": 1}
 
 
 def test_zones_without_node():

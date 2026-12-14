@@ -27,9 +27,9 @@ class Demand:
         """The demand of `table` (a DataFrame or the path of a Parquet or CSV file) on the zones of `network`.
 
         A row from or to a zone the network does not have is left out (warning `rows_of_unknown_zone`); so is a
-        row whose trips per hour are negative, missing or not finite (warning `invalid_trips`), while a row of
-        zero trips is kept; a row from a zone to itself is kept, never assigned, and counted (warning
-        `intrazonal_trips`).
+        row whose trips per hour are negative, missing or not finite (warning `rows_with_invalid_trips`), while a row
+        of zero trips is kept; a row from a zone to itself is kept, never assigned, and counted (warning
+        `rows_inside_one_zone`; `run` chooses its mode only with `intrazonal_trips = "chosen"`).
         """
         return cls(table, network)
 
@@ -70,7 +70,7 @@ class Demand:
         """A new demand with every row's trips per hour multiplied by `factor`. Its rows are the original's, already
         read: with a factor of zero or more it keeps the counts of the original's warnings and does not show them
         again. Any other factor gives rows that are not trips per hour, so the table is read again, as `from_table`
-        reads one (warning `invalid_trips`)."""
+        reads one (warning `rows_with_invalid_trips`)."""
         factor = float(factor)
         if not (np.isfinite(factor) and factor >= 0):
             table = self._table.copy()
@@ -113,11 +113,11 @@ def _read_demand(source, network, counts):
     valid = np.isfinite(trips) & (trips >= 0)
     invalid = [f"{o} to {d} ({value:g} trips/h)" for o, d, value in zip(frame["origin"][~valid], frame["destination"][~valid], trips[~valid])]
     about = "demand row(s) whose trips per hour are negative, missing or not finite, left out"
-    tables.warn(counts, "invalid_trips", invalid, about)
+    tables.warn(counts, "rows_with_invalid_trips", invalid, about)
     frame = frame[valid].reset_index(drop=True)
     inside = frame[(frame["origin"] == frame["destination"]) & (frame["trips_per_h"] > 0)]
     about = "demand row(s) with trips from a zone to itself, kept but never assigned"
-    tables.warn(counts, "intrazonal_trips", [f"zone '{zone}'" for zone in inside["origin"]], about)
+    tables.warn(counts, "rows_inside_one_zone", [f"zone '{zone}'" for zone in inside["origin"]], about)
     return frame
 
 
