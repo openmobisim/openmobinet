@@ -71,8 +71,8 @@ from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, se
 #: The modes, in the order of every table.
 MODES = ("car", "bike", "walk", "transit")
 #: The settings of the mode loop itself and their defaults.
-#: The default gap stops the loop where its fall slows (on the two built-in cases after 1 to 5 iterations, the shares
-#: then within 0.2 percentage points of those after 100); a smaller `mode_gap` and more `mode_iterations` go further.
+#: The default gap stops the loop after 1 to 4 iterations on the two built-in cases (at the default step), the shares
+#: then within 0.03 percentage points of those after 100; a smaller `mode_gap` and more `mode_iterations` go further.
 #: `mode_seconds` limits the loop from the run's start (each car equilibrium has its own limit, `max_seconds`);
 #: `mode_step` is its step, a constant in (0, 1] or successive averages (`"msa"`); `intrazonal_trips` says whether
 #: the trips inside one zone enter the choice of mode.
@@ -327,9 +327,7 @@ def run(network, demand, classes=None, transit=None, **settings):
         target = trips[:, None] * shares(asc + cost)
         mode_gap = float(np.abs(flows - target).sum() / choosing) if choosing > 0 else 0.0
         stop = mode_stop(mode_gap, n, time.perf_counter() - started, loop)
-        # The step: successive averages 1 / (n + 1), or the constant `mode_step`. The iteration that stops takes no
-        # step: its gap is the result's.
-        step = np.nan if stop else (1.0 / (n + 1) if loop["mode_step"] == "msa" else loop["mode_step"])
+        step = np.nan if stop else (1.0 / (n + 1) if loop["mode_step"] == "msa" else loop["mode_step"])  # successive averages, or the constant step; the iteration that stops takes none: its gap is the result's
         if not stop:
             flows = flows + step * (target - flows)
         car_gap = car_result.record["found"].get("gap", np.nan) if car_result is not None else np.nan

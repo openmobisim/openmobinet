@@ -775,7 +775,7 @@ def choice_tree(result, origin, destination, class_id=None, shown_routes=6, ax=N
     ax.set_ylim(y - 0.8, sum(leaves.values()) - 0.2)
     ax.axis("off")
     ax.figure.set_facecolor(SURFACE)
-    _title(ax, f"choice of zone {origin} to zone {destination}" + (f", class {class_id}" if class_id is not None else ", all classes") + ": modes by share and logsum, routes by probability")
+    _title(ax, f"choice of zone {origin} to zone {destination}" + (f", class {class_id}" if class_id is not None else ", all classes") + ": modes by share and logsum or least cost, routes by probability")
     return _saved(ax, path)
 
 

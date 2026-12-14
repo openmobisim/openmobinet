@@ -131,7 +131,7 @@ print(opened)
 ```
 
 ```
-Result(links (408 rows), link_classes (1632 rows), iterations (31 rows), routes (24357 rows), skims (18680 rows), modes (18680 rows), lines (102 rows))
+Result(links (408 rows), link_classes (1632 rows), iterations (30 rows), routes (24335 rows), skims (18680 rows), modes (18680 rows), lines (102 rows))
 ```
 
 A result keeps four things in memory only, so that a result opened from a folder has none of them: the `network`

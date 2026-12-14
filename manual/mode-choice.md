@@ -133,10 +133,13 @@ mode shares little:
 
 | Case | Mode iterations | Mode gap at the stop | Run time (s) | Largest difference of a mode's share from the run of 100 iterations (percentage points) |
 |---|---|---|---|---|
-| DOTNET, defaults | 5 | 0.0041 | 1.06 | 0.024 (transit) |
-| DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | 0.00018 | 13.08 | |
-| Delft, defaults | 1 | 0.0034 | 2.31 | 0.022 (car) |
-| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | 0.000033 | 21.85 | |
+| DOTNET, defaults | 4 | 0.0023 | 0.90 | 0.013 (bike) |
+| DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | below 0.0000000000001 (rounding) | 12.80 | |
+| Delft, defaults | 1 | 0.0034 | 1.45 | 0.022 (car) |
+| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | below 0.000000000000001 (rounding) | 21.40 | |
+
+With successive averages (`mode_step="msa"`) DOTNET's loop stops at the default `mode_gap` after 5 iterations, and
+its mode gap is 0.00018 after 100; Delft's stops after 1 iteration either way (its first step is not taken).
 
 (Run times on the laptop of [Getting started](getting-started): at the defaults the median of three runs after a
 first one; with 100 iterations one run.)
@@ -169,18 +172,18 @@ origin destination         class_id                 modes    mode   cost  logsum
   z037        z026     bike-transit     bike;walk;transit    bike  2.400   1.659 0.00  0.997       58.825
   z037        z026     bike-transit     bike;walk;transit    walk 12.375     NaN 0.50  0.000        0.001
   z037        z026     bike-transit     bike;walk;transit transit  7.662   7.230 0.25  0.003        0.174
-  z037        z026 car-bike-transit car;bike;walk;transit     car  1.094   0.760 0.00  0.705       42.298
-  z037        z026 car-bike-transit car;bike;walk;transit    bike  2.400   1.659 0.00  0.294       17.649
+  z037        z026 car-bike-transit car;bike;walk;transit     car  1.104   0.769 0.00  0.705       42.301
+  z037        z026 car-bike-transit car;bike;walk;transit    bike  2.400   1.659 0.00  0.294       17.646
   z037        z026 car-bike-transit car;bike;walk;transit    walk 12.375     NaN 0.50  0.000        0.000
   z037        z026 car-bike-transit car;bike;walk;transit transit  7.662   7.230 0.25  0.001        0.052
-  z037        z026      car-transit      car;walk;transit     car  1.094   0.760 0.00  0.999       29.963
+  z037        z026      car-transit      car;walk;transit     car  1.104   0.769 0.00  0.999       29.963
   z037        z026      car-transit      car;walk;transit    walk 12.375     NaN 0.50  0.000        0.000
   z037        z026      car-transit      car;walk;transit transit  7.662   7.230 0.25  0.001        0.037
 ```
 
 The walk of 75 minutes costs 75 × 0.165 = 12.375, walking's value in the choice (it has no logsum), to which the
-choice of mode adds walking's ASC of 0.5; the car, at 0.1 per minute and with an ASC of 0, has a logsum of 0.760 over
-its routes, below the 1.094 of its cheapest route; the bike 1.659; transit 7.230, to which the choice adds its ASC of
+choice of mode adds walking's ASC of 0.5; the car, at 0.1 per minute and with an ASC of 0, has a logsum of 0.769 over
+its routes, below the 1.104 of its cheapest route; the bike 1.659; transit 7.230, to which the choice adds its ASC of
 0.25. The travellers of `car-bike-transit` take the car for 70.5 % of their
 trips and the bike for 29.4 %; those of `bike-transit` ride for 99.7 %.
 
@@ -190,7 +193,7 @@ Every mode's skim holds its `cost`, that of the pair's cheapest route at the fin
 routes also its `logsum`, which for a pair with demand is the logsum the choice of mode takes (see [Skims](skims));
 for a mode by shortest routes the choice takes the `cost`. The two differ wherever the assignment used several routes
 for a pair. In a run of DOTNET at the defaults (cars at the link-based SUE), 1 351 of the 3 196 car pairs and
-classes have several routes in their sets, and their logsum differs from their cost by up to 0.53 cost units (5.3
+classes have several routes in their sets, and their logsum differs from their cost by up to 0.52 cost units (5.2
 minutes of driving). With the cars at the DUE (`routes={"car": "shortest"}`) the car has no logsum, and the choice
 of mode takes its `cost`.
 

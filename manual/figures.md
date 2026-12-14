@@ -59,20 +59,20 @@ direction of a street a band as wide as its capacity and coloured by its volume 
 ```
 
 The transit lines, each as wide as its kind of service and coloured by its riders per hour (the most on a stretch
-between two stops 1 473):
+between two stops 1 475):
 
 ```{image} _static/figures/plot_transit_lines.png
 :alt: The transit lines of DOTNET after the run, by riders per hour.
 ```
 
-The choice of one pair, from zone `z037` to zone `z026`: of its 149 trips per hour, 48.3 % by car and 51.6 % by
+The choice of one pair, from zone `z037` to zone `z026`: of its 149 trips per hour, 48.2 % by car and 51.6 % by
 bike, each over six routes:
 
 ```{image} _static/figures/plot_choice_tree.png
-:alt: The choice tree of the pair z037 to z026: modes by share and logsum, then routes by probability.
+:alt: The choice tree of the pair z037 to z026: modes by share and logsum or least cost, then routes by probability.
 ```
 
-The convergence of the run: the mode gap fell under 0.005 at the seventh mode iteration. On the right, the
+The convergence of the run: the mode gap fell under 0.005 at the fourth mode iteration. On the right, the
 residual of the car route flows over the iterations of the last car assignment, the route-based SUE: it falls
 steadily and stops under 0.0001. (Under the link-based SUE, the default, it jumps up at the iterations where new
 routes join the sets, each time the residual has fallen under `search_gap`.)
