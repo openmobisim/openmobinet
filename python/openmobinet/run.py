@@ -51,7 +51,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from openmobinet import _core, costs, tables
+from openmobinet import _core, costs, route_sets, tables
 from openmobinet.assign import DEFAULTS as ROAD_DEFAULTS, assign, settings_of as road_settings, settings_used as road_settings_used
 from openmobinet.classes import Classes
 from openmobinet.demand import Demand
@@ -74,7 +74,7 @@ INTRAZONAL_TRIPS = ("left_out", "chosen")
 #: The settings a run takes: the mode loop's, those of the assignments (`routes` is a dict per mode), the transit's.
 DEFAULTS = {**LOOP_DEFAULTS, **ROAD_DEFAULTS, **{name: TRANSIT_DEFAULTS[name] for name in ("wait_factor", "tie_tolerance")}}
 #: The settings of the assignment of bikes and of walkers (no congestion).
-UNCONGESTED = ("routes", "nest_scale", "route_set_size", "max_routes", "route_cost_tolerance", "link_penalty", "path_size_penalty", "skim_pairs", "intrazonal_factor", "threads")
+UNCONGESTED = ("routes", "nest_scale", "route_set_size", "max_routes", "route_cost_tolerance", "link_penalty", "path_size_penalty", "skim_pairs", "intrazonal_factor", "threads", *route_sets.DEFAULTS)
 #: The settings of a road mode's logsum in the choice of mode: the logit's scale and the routes it takes.
 ROUTE_SET = ("nest_scale", "max_routes", "route_cost_tolerance")
 

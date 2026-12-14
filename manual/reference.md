@@ -435,7 +435,10 @@ Assign the demand of one mode: every demand row naming `mode` travels by it.
 Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
 `max_iterations`, `max_seconds`, `gap`, `nest_scale`, `route_set_size`, `max_routes`, `route_cost_tolerance`,
 `link_penalty`, `path_size_penalty`, `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`,
-`skim_pairs`, `intrazonal_factor`, `threads`. With shortest routes and
+`skim_pairs`, `intrazonal_factor`, `threads`, and those that make a route set by other generators and filters
+(`route_generators`, `route_candidates`, `route_labels`, `route_draws`, `draw_spread`, `draw_congestion`,
+`draw_congestion_column`, `route_seed`, `route_eliminations`, `max_detour_cost`, `max_detour_length`,
+`max_overlap`, `parallel_routes`, `route_selection`). With shortest routes and
 without congestion this is the all-or-nothing assignment
 at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
 With logit routes the trips of a pair spread over its route set: one loading without congestion, the
@@ -507,7 +510,7 @@ optimal strategy's expected cost and parts (`transit.transit_skims`); the settin
 ### `omn.routes`
 
 ```python
-omn.routes(network, origin, destination, mode='car', route_set_size=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None)
+omn.routes(network, origin, destination, mode='car', route_set_size=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None, **recipe)
 ```
 
 The route set of `route_set_size` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the cheapest
@@ -521,7 +524,38 @@ a penalty, when several routes of equal cost compete for the last place, which o
 run) but follows no rule a user can rely on; the routes for `route_set_size` are always among the routes for
 `route_set_size + 1`.
 `link_penalty` and `path_size_penalty` (default: those of an assignment, 0.2 and 0) make the routes after the
-first differ (see `route_set`); with both 0 the routes are the `route_set_size` cheapest.
+first differ (see `route_set`); with both 0 the routes are the `route_set_size` cheapest. `recipe` takes the
+settings that make the set by other generators and filters (`route_generators`, `max_overlap` and the others of
+the manual's page Route sets), as an assignment takes them.
+
+### `omn.route_stats`
+
+```python
+omn.route_stats(routes, network=None, overlap=0.8, tiny=0.01)
+```
+
+What a routes table holds, per mode and class: one row each, to judge a route set or to compare two.
+
+`routes` is the `routes` table of a result, or what `omn.routes` gives. A pair is an origin and a destination of
+one class and mode; its cheapest route is its route of least `cost` (the first of equal ones). The columns:
+
+- `pairs`, `routes`: how many pairs and routes; `routes_mean`, `routes_median`, `routes_max`: routes per pair.
+- `cost_detour_mean`, `cost_detour_max`: a route's cost over that of its pair's cheapest route, over all routes
+  (the cheapest counts as 1); `cost_over_110`, `cost_over_125`, `cost_over_150`: the share of the routes above
+  1.1, 1.25 and 1.5 times. `length_detour_mean`, `length_detour_max`, `length_over_110`, ...: the same for a
+  route's length over the length of the pair's cheapest route (below 1 for a shorter route). A pair whose
+  cheapest route costs nothing or has no length is left out of these.
+- `path_size_mean`: the mean path size of the routes (1: a route shares no link with another of its pair).
+- `routes_overlapping`: the routes with more than `overlap` (0.8) of their length on links that one other route
+  of the pair takes too, for example a route that leaves another for one block.
+- `routes_parallel`: the routes that pass the same nodes as another route of the pair (they differ only by
+  parallel links).
+- `trips_off_cheapest`: the share of the trips that are not on their pair's cheapest route.
+- `routes_tiny`: the routes with less than `tiny` (0.01) of their pair's trips.
+
+The trips are the routes' `flow`; in a table without flows (`omn.routes`) each pair counts as one trip, spread by
+`probability`. `routes_overlapping` and `routes_parallel` need the links' lengths and nodes: they are missing
+without `network`, and for routes whose `links` are not links of it (transit routes).
 
 ### `omn.shortest_route`
 

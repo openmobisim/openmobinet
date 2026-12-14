@@ -10,7 +10,7 @@ mode of a run prices the trips inside one zone by it when they are chosen (`insi
 import numpy as np
 import pandas as pd
 
-from openmobinet import costs, tables
+from openmobinet import costs, route_sets, tables
 from openmobinet.classes import Classes
 from openmobinet.graph import mode_graph
 from openmobinet.loads import RouteSource, demand_pairs
@@ -117,7 +117,7 @@ def skims_of(source, pairs_by_class, extra=None, extra_columns=()):
 
 
 #: The settings `skim` reads for a road mode, and for transit; it reads no other setting of an assignment.
-ROAD_SETTINGS = ("nest_scale", "route_set_size", "max_routes", "route_cost_tolerance", "link_penalty", "path_size_penalty", "intrazonal_factor")
+ROAD_SETTINGS = ("nest_scale", "route_set_size", "max_routes", "route_cost_tolerance", "link_penalty", "path_size_penalty", "intrazonal_factor", *route_sets.DEFAULTS)
 TRANSIT_SETTINGS = ("wait_factor", "tie_tolerance", "route_set_size", "max_routes", "nest_scale", "intrazonal_factor")
 #: Walkers take their shortest path alone: of the road mode's settings their skims read `intrazonal_factor` only, and
 #: `routes` (asked as the logit, it is warned of as `walking_by_logit` and replaced).
