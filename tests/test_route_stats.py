@@ -99,6 +99,37 @@ def test_a_route_is_tiny_when_it_has_less_than_the_given_share_of_the_trips_of_i
     assert stats(tiny=tiny)["routes_tiny"] == count
 
 
+def test_a_route_with_exactly_the_given_share_of_the_trips_of_its_pair_is_not_tiny():
+    # O to M with 99 and 1 trips: the second route has exactly 0.01 of them. O to D's route 3 (0.005) is the one counted.
+    table = routes()
+    table.loc[[4, 5], "flow"] = [99.0, 1.0]
+    assert omn.route_stats(table, network(), tiny=0.01).iloc[0]["routes_tiny"] == 1
+
+
+def test_the_detours_counted_are_those_given_and_a_route_exactly_at_one_is_not_above_it():
+    # At 1.2 times: of the cost ratios 1, 1.05, 1.125, 1.55 and 1.2, 1 only 1.55 is above (4.8 over 4.0 is 1.2 itself).
+    found = omn.route_stats(routes(), network(), detours=(1.2,)).iloc[0]
+    assert (found["cost_over_120"], "cost_over_110" in found.index) == (pytest.approx(1 / 6), False)
+
+
+def test_a_transit_route_without_links_is_counted_and_has_no_overlap():
+    # A table of a run holds transit routes, whose `links` and `length_m` are missing: their rows are counted, and
+    # the two counts that need the network's links are missing for them.
+    transit = pd.DataFrame({"origin": ["O", "O"], "destination": ["D", "D"], "route": [0, 1], "links": [np.nan, np.nan], "length_m": [np.nan, np.nan], "cost": [3.0, 3.6],
+                            "path_size": [1.0, 1.0], "probability": [0.7, 0.3], "flow": [7.0, 3.0], "time_min": [20.0, 24.0], "class_id": "x", "mode": "transit"})  # fmt: skip
+    found = omn.route_stats(pd.concat([routes(), transit], ignore_index=True), network()).set_index("mode")
+    assert (found.loc["transit", "routes"], found.loc["transit", "cost_detour_max"], np.isnan(found.loc["transit", "routes_overlapping"])) == (2, pytest.approx(1.2), True)
+    assert found.loc["bike", "routes_parallel"] == 2
+
+
+def test_a_pair_without_flows_beside_pairs_with_flows_counts_as_one_trip():
+    # O to D has its flows (40 of 100 trips off the cheapest route); O to M has none, as a row of `omn.routes`: one
+    # trip, 0.2 of it off the cheapest route. In all 40.2 of 101.
+    table = routes()
+    table.loc[[4, 5], "flow"] = np.nan
+    assert omn.route_stats(table, network()).iloc[0]["trips_off_cheapest"] == pytest.approx(40.2 / 101.0)
+
+
 def test_there_is_one_row_per_mode_and_class():
     both = pd.concat([routes("x"), routes("y").iloc[4:]], ignore_index=True)
     found = omn.route_stats(both, network())

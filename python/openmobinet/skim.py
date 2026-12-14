@@ -229,6 +229,7 @@ def skim(network, classes=None, mode="car", link_times=None, transit=None, threa
     run = settings_of(mode, {**settings, "threads": threads}, counts)
     read = WALK_SETTINGS if mode == "walk" else ROAD_SETTINGS
     tables.warn(counts, "settings_ignored", sorted(set(settings) - set(read)), IGNORED)
+    route_sets.check_columns(network, mode, run, counts)
     if mode == "car":
         tables.warn(counts, "tolls_not_priced", [f"class '{c}'" for c in costs.unpriced_tolls(network, classes, classes.ids)], costs.TOLLS_NOT_PRICED)
     source = RouteSource(network, classes, mode, run, time_min=mode_times(network, mode, link_times))

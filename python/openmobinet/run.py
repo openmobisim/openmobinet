@@ -273,6 +273,7 @@ def run(network, demand, classes=None, transit=None, **settings):
             # and walkers' routes do not depend on their trips: their last assignment uses these same routes at these
             # same times, the routes their skims take. Which routes an assignment uses is known by assigning, and
             # their trips come from this choice of mode: so they are assigned here once with a trip per row.
+            route_sets.check_columns(network, mode, by_mode[mode], counts, route_sets.searches(by_mode[mode]))
             first = assign_mode(network, transit, classes, rows[mine], np.ones(int(mine.sum())), mode, {**by_mode[mode], "congestion": False})
             cost[mine, m] = mode_costs(network, classes, mode, rows[mine], first)
     for m, mode in enumerate(MODES):

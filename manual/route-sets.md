@@ -29,7 +29,7 @@ mode and the map take.
 | `route_eliminations` | links | 5 | Under `elimination`: how many links of the pair's cheapest route are closed, one at a time. |
 | `max_detour_cost` | none | infinity | A filter: no route dearer than (1 + this) times the pair's cheapest route. |
 | `max_detour_length` | none | infinity | A filter: no route longer than (1 + this) times the pair's cheapest route. |
-| `max_overlap` | none | 1 | A filter: no route with more than this share of its length on one route already taken. |
+| `max_overlap` | none | 1 | A filter: no route that shares with one route already taken more than this part of that route's length. |
 | `parallel_routes` | none | `kept` | `dropped`: of the routes through the same nodes only the cheapest stays. |
 | `route_selection` | none | `cheapest` | The order the candidates are tried in: by cost, or `frequent`, by how often they were found. |
 
@@ -93,14 +93,31 @@ routes leave the cheapest route for a block and join it again, too large and the
 generating routes gives good sets on every network; what the comparisons advise
 ([Bekhor et al. 2006](#bekhor-2006), [Prato 2009](#prato-2009)) is to take the routes of several generators together
 and then to drop the ones that are not reasonable. The settings below do that. At their defaults they do nothing: a
-set is then the penalty search's, as above. They act wherever a set is searched: a fixed set, the `seed_routes` and
-the `search_routes` of a set that grows, the bikes' sets, the skims of a pair without demand, and `omn.routes`.
-Transit routes and a walker's one route do not read them.
+set is then the penalty search's, as above; and a setting of a generator that is not named changes nothing.
+
+**Where they are read.** They are read by every search of a set of more than one route:
+
+| Search | Read |
+|---|---|
+| A fixed set (`route_set="fixed"`: the route-based SUE, the bikes' logit loading, the stochastic assignment) | yes |
+| `omn.routes`, `omn.skim`, and the skims of pairs without demand (`skim_pairs` other than `demand`) | yes |
+| A set that grows: the routes it starts from (`seed_routes` above 1) | yes |
+| A set that grows: the routes it gains at a search (`search_routes` above 1) | yes, within that search |
+| A set that grows by each pair's cheapest route (`search_routes=1`, `seed_routes=0`: the cars' default, the link-based SUE) | no |
+| An assignment to shortest routes (all-or-nothing, the DUE), a walker's one route, transit routes | no |
+
+So the cars' default assignment reads none of them: to give cars a set made by these settings, ask for
+`route_set="fixed"`, or for a seed. A run's record names them only where they are read. In a set that grows, a
+search is made at the costs of one iteration, and the filters compare the candidates of that search with each
+other, not with the routes the set already holds: a route found at a later search can share more than `max_overlap`
+with a route found before. In such a search the generator `penalty` has no penalty (a search of a set that grows
+never has): it gives the cheapest routes, as `cheapest` does.
 
 A pair's set is made in three steps:
 
 1. **The candidates** are the pair's cheapest route and the routes of every generator named in `route_generators`,
-   all at the costs of the search (the class's free-flow costs for a fixed set).
+   all at the costs of the search (the class's free-flow costs for a fixed set). Among routes of equal cost the
+   pair's cheapest route is the first route of `penalty` or `cheapest` when one of them is named.
 2. **The routes are taken** from the candidates one by one, the cheapest route first, then in order of cost (or,
    with `route_selection="frequent"`, in order of how often the generators found them), each one unless a filter
    drops it, until `route_set_size` are taken.
@@ -143,7 +160,8 @@ any number of threads.
 (for a class that pays for more than time); any other numeric link column the route of the least sum of that column:
 the link times of an earlier run, a toll, a measure of stress. A label is searched on the links the class may use.
 A column that lacks a value on a link of the mode is left out for that mode, so a column written for car links
-alone leaves the bikes' sets as they are.
+alone leaves the bikes' sets as they are; this is warned of once and counted (`labels_left_out`). A column that
+the links do not have is refused.
 
 **Elimination** searches a tree for each pair and closed link (the pairs of one origin that close the same link
 share one), where the other generators search a tree per zone: it is the slowest generator.
@@ -152,9 +170,10 @@ share one), where the other generators search a tree per zone: it is the slowest
 
 - its cost is more than (1 + `max_detour_cost`) times the cost of the pair's cheapest route;
 - its length is more than (1 + `max_detour_length`) times the length of the pair's cheapest route;
-- more than `max_overlap` of its own length is on links of one route already taken
-  ([Chondrogiannis et al. 2020](#chondrogiannis-2020)): this is the route that leaves another for a block and joins
-  it again;
+- the length it has in common with one route already taken is more than `max_overlap` times the length of that
+  route ([Chondrogiannis et al. 2020](#chondrogiannis-2020)): this is the route that leaves another for a block and
+  joins it again. Taken cheapest first, no two routes of a set then share more than that part of the one taken
+  first;
 - with `parallel_routes="dropped"`, a cheaper candidate passes the same nodes (the two differ only by links that lie
   side by side).
 
@@ -183,16 +202,17 @@ car-bike-transit    575        6.000            1.369          0.166           0
      outside-car    377        5.987            1.878          0.198           0.359                1655               38
        goods-car    311        6.000            1.311          0.138           0.437                1043                6
         class_id  pairs  routes_mean  cost_detour_max  cost_over_110  path_size_mean  routes_overlapping  routes_parallel
-car-bike-transit    575        5.605            1.475          0.226           0.508                 371                0
-     car-transit    369        5.659            1.457          0.200           0.496                 283                0
-     outside-car    377        4.671            1.498          0.425           0.525                 164                0
-       goods-car    311        5.617            1.457          0.183           0.499                 239                0
+car-bike-transit    575        5.341            1.475          0.267           0.547                  30                0
+     car-transit    369        5.341            1.457          0.245           0.543                  20                0
+     outside-car    377        4.366            1.498          0.433           0.556                  15                0
+       goods-car    311        5.254            1.457          0.229           0.548                  17                0
 ```
 
-Of the 3 450 routes of the first class, 1 906 have more than 0.8 of their length on one other route of their pair
-before, and 371 after. Those that are left are cheaper routes that lie for the most part on a longer route taken
-after them: the filter judges a candidate by its own length against the routes taken before it. Routes that differ
-more cost more: the share of routes more than 1.1 times as dear as their pair's cheapest rises.
+Of the 3 450 routes of the first class, 1 906 have more than 0.8 of their own length on one other route of their
+pair before; of the 3 071 after, 30. Those that are left are routes shorter than a cheaper route they lie on: the
+filter measures what two routes share against the length of the one taken first, the statistic against a route's own
+length. Routes that differ more cost more: the share of routes more than 1.1 times as dear as their pair's cheapest
+rises.
 
 ## The statistics of a route set
 
@@ -204,7 +224,7 @@ returns one row per mode and class, to judge a set or to compare two:
 | `pairs`, `routes` | The number of pairs of zones and of routes. |
 | `routes_mean`, `routes_median`, `routes_max` | Routes per pair. |
 | `cost_detour_mean`, `cost_detour_max` | A route's cost over the cost of its pair's cheapest route, over all routes (the cheapest counts as 1). |
-| `cost_over_110`, `cost_over_125`, `cost_over_150` | The share of the routes whose cost is above 1.1, 1.25 and 1.5 times that of the pair's cheapest. |
+| `cost_over_110`, `cost_over_125`, `cost_over_150` | The share of the routes whose cost is above 1.1, 1.25 and 1.5 times that of the pair's cheapest; `detours=(1.1, 1.25, 1.5)` names the values, one column each. |
 | `length_detour_mean`, `length_detour_max`, `length_over_110`, `length_over_125`, `length_over_150` | The same for a route's length over the length of the pair's cheapest route (below 1 for a shorter route). |
 | `path_size_mean` | The mean path size: 1 when no route shares a link with another of its pair. |
 | `routes_overlapping` | The routes with more than `overlap` (0.8) of their length on links that one other route of the pair takes too. |
@@ -213,8 +233,9 @@ returns one row per mode and class, to judge a set or to compare two:
 | `routes_tiny` | The routes with less than `tiny` (0.01) of their pair's trips. |
 
 The costs are those of the table, so after an assignment under congestion they are at the final times. The trips
-are the routes' `flow`; for a table without flows (`omn.routes`) each pair counts as one trip, spread by
-`probability`. The two counts that need the links' lengths and nodes are missing without `network`.
+are the routes' `flow`; a pair none of whose routes has a flow (the rows of `omn.routes`) counts as one trip, spread
+by `probability`. The two counts that need the links' lengths and nodes are missing without `network`, and for
+transit routes, which have no `links`.
 
 ## A set that grows
 

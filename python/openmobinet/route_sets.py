@@ -7,6 +7,10 @@ A pair's route set is made in three steps, each chosen by settings (the recipe):
                  filter drops it, until `route_set_size` are taken
     the set    = the routes taken, cheapest first
 
+A search is one call for the pairs of one class at one set of link costs: a fixed set, the routes a set that grows
+starts from or gains at an iteration, the skims of pairs without demand, `omn.routes` (`searches`). The filters
+compare the candidates of one search with each other, not with routes a pair holds from an earlier search.
+
 The generators (each gives routes for every pair at once, at the link costs of the search):
 
     penalty      the search of `logit.searched_routes`: the cheapest route, then each next the cheapest at link costs
@@ -18,9 +22,9 @@ The generators (each gives routes for every pair at once, at the link costs of t
     elimination  the cheapest route when one link of the pair's cheapest route is closed (`elimination_routes`)
 
 The filters (`taken_routes`): a bound on the detour by cost and by length against the pair's cheapest route, a bound
-on the share of its length a route has in common with a route already taken, and routes that differ only by parallel
-links. With every setting at its default the recipe is the penalty search alone, and `logit.searched_routes` makes
-the sets without this module.
+on the length a route has in common with a route already taken, and routes that differ only by parallel links. With
+every setting that a search reads at its default the recipe is the penalty search alone, and
+`logit.searched_routes` makes the sets without this module.
 """
 
 from types import SimpleNamespace
@@ -28,7 +32,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from openmobinet import costs, logit
+from openmobinet import costs, logit, tables
+from openmobinet.graph import mode_graph
 
 #: The settings of the recipe and their defaults: the penalty search alone, no filter.
 DEFAULTS = {
@@ -91,22 +96,58 @@ def checked(run):
     return run
 
 
+def read_names(recipe):
+    """The names of the settings a search by `recipe` reads: the generators, the settings of each generator named,
+    and the filters. A setting of a generator that is not named is read by nothing."""
+    of_generators = [name for generator in READ_BY for name in READ_BY[generator] if generator in recipe["route_generators"]]
+    return ["route_generators", *dict.fromkeys(of_generators), *FILTERS]
+
+
 def recipe_of(run):
-    """The recipe in the settings `run` (those it lacks at their defaults), or None when every setting of the recipe
-    is at its default: the sets are then those of `logit.searched_routes` alone."""
+    """The recipe in the settings `run` (those it lacks at their defaults), or None when every setting a search
+    would read (`read_names`) is at its default: the sets are then those of `logit.searched_routes` alone."""
     recipe = {name: run.get(name, default) for name, default in DEFAULTS.items()}
-    return None if recipe == DEFAULTS else recipe
+    return None if all(recipe[name] == DEFAULTS[name] for name in read_names(recipe)) else recipe
+
+
+def searches(run):
+    """Whether an assignment with the settings `run` searches route sets of more than one route, which is where a
+    recipe is read: a fixed set (logit routes on sets made once); the routes a set that grows starts from
+    (`seed_routes` above 1) or gains at a search (`search_routes` above 1); the skims of pairs without demand
+    (`skim_pairs` other than "demand"). An assignment to shortest routes with the skims of its demand, a set that
+    grows by each pair's cheapest route (the link-based SUE at its defaults), and a walker's one route search none."""
+    by_logit = run["routes"] == "logit"
+    fixed = by_logit and run["route_set"] == "fixed" and run["route_set_size"] > 1
+    grown = by_logit and run["route_set"] == "grown" and (run["seed_routes"] > 1 or run["search_routes"] > 1)
+    return fixed or grown or (run["skim_pairs"] != "demand" and run["route_set_size"] > 1)
 
 
 def settings_read(run):
-    """The names of the recipe's settings a run's route sets read, for its record: none at the defaults; else the
-    generators, the settings of each generator named, and the filters."""
+    """The names of the recipe's settings that an assignment with the settings `run` reads, for its record: none
+    when it searches no route set (`searches`) or the recipe is the penalty search alone (`recipe_of`); else those of
+    `read_names`."""
     recipe = recipe_of(run)
-    if recipe is None:
+    if recipe is None or not searches(run):
         return []
-    of_generators = [name for generator in READ_BY for name in READ_BY[generator] if generator in recipe["route_generators"]]
-    read = ["route_generators", *dict.fromkeys(of_generators), *FILTERS]
-    return [name for name in read if recipe[name] is not None]
+    return [name for name in read_names(recipe) if recipe[name] is not None]
+
+
+def check_columns(network, mode, run, counts, searched=True):
+    """The link columns the recipe in `run` names, checked against the links of `network`: a column that
+    `route_labels` or `draw_congestion_column` names and that is no numeric column of the links is refused, whether
+    the setting is read or not (a name misspelt is found at once). When the labels are searched for `mode`
+    (`searched`, the generator `labels` named), each label whose column lacks a value on a link of the mode is
+    left out for that mode: warned of once and counted in `counts` as `labels_left_out`."""
+    links = network._links
+    named = [("route_labels", label) for label in run["route_labels"] if label != "time"]
+    named += [("draw_congestion_column", run["draw_congestion_column"])] if run["draw_congestion_column"] is not None else []
+    for setting, name in named:
+        if name not in links.columns or not pd.api.types.is_numeric_dtype(links[name]) or pd.api.types.is_bool_dtype(links[name]):
+            raise ValueError(f"settings: {setting} names '{name}', which is not a numeric column of the links")
+    if searched and "labels" in run["route_generators"] and run["route_set_size"] > 1:
+        rows = mode_graph(network, mode).link_rows
+        left_out = [f"'{label}' for {mode}" for label in run["route_labels"] if label != "time" and links[label].isna().to_numpy()[rows].any()]
+        tables.warn(counts, "labels_left_out", left_out, "label(s) of route_labels whose column lacks a value on a link of the mode, left out for that mode")
 
 
 def generated(network, graph, arc_cost, origins, destinations, k, threads=0, store=None, penalty=(0.0, 0.0), recipe=None):
@@ -119,15 +160,20 @@ def generated(network, graph, arc_cost, origins, destinations, k, threads=0, sto
         link = graph.link_ids[np.flatnonzero(arc_cost < 0)[0]]
         raise ValueError(f"costs: the {graph.mode} cost of link '{link}' is negative; a cost is zero or more")
     held = network.__dict__.setdefault("_route_sets", {}) if store is None else store
-    key = ("recipe", graph.mode, int(k), *(float(value) for value in penalty), repr(sorted(recipe.items())), arc_cost.tobytes())
+    key = ("recipe", graph.mode, int(k), *(float(value) for value in penalty), repr([(name, recipe[name]) for name in read_names(recipe)]), arc_cost.tobytes())
     kept = held.setdefault(key, {})
     pairs = list(zip((int(o) for o in origins), (int(d) for d in destinations)))
     missing = sorted({pair for pair in pairs if pair not in kept})
     if missing:
         search = search_of(network, graph, arc_cost, [o for o, _ in missing], [d for _, d in missing], k, threads, store, penalty, recipe)
-        candidates = cheapest_route(search)
+        found = {name: GENERATORS[name](search) for name in recipe["route_generators"]}
+        # Each pair's cheapest route, its first candidate: the first route of the penalty search or of the cheapest
+        # routes when one of them is named (the route a set of that search alone starts with, also among routes of
+        # equal cost), else the route of the tree.
+        first = next((found[name] for name in recipe["route_generators"] if name in ("penalty", "cheapest")), None)
+        candidates = cheapest_route(search) if first is None else [list(routes[:1]) for routes in first]
         for name in recipe["route_generators"]:
-            for of_pair, more in zip(candidates, GENERATORS[name](search)):
+            for of_pair, more in zip(candidates, found[name]):
                 of_pair.extend(more)
         for pair, of_pair in zip(missing, candidates):
             kept[pair] = taken_routes(of_pair, search)
@@ -155,7 +201,7 @@ def routes_of(lengths, arcs):
 
 def cheapest_route(search):
     """Each pair's cheapest route at the costs of the search (one tree per origin): the first candidate of every
-    pair, so that a set always holds it."""
+    pair when neither the penalty search nor the cheapest routes are named, so that a set always holds it."""
     return routes_of(*search.graph.paths_arcs(search.cost, search.origins, search.destinations, search.threads))
 
 
@@ -199,7 +245,8 @@ def label_routes(search):
     """Labelling (Ben-Akiva et al. 1984): for each label of `route_labels` each pair's cheapest route by that link
     column alone, on the links the class may use: `length_m` its shortest route, `time` its quickest at the mode's
     free-flow times, another column (the times of an earlier run, a toll, a measure of stress) the route of the least
-    sum of it. A label whose column lacks a value on a link of the mode is left out for that mode."""
+    sum of it. A label whose column lacks a value on a link of the mode is left out for that mode (`check_columns`
+    warns of it once, before the search)."""
     found = [[] for _ in search.origins]
     for label in search.recipe["route_labels"]:
         values = link_column(search, label, "route_labels")
@@ -270,11 +317,14 @@ def taken_routes(candidates, search):
     The pair's cheapest route is always taken. The others are tried in order of cost, or under `route_selection`
     "frequent" in order of how often the generators found them (of equal count the cheaper first), and one is dropped
     when: its cost is more than (1 + `max_detour_cost`) times the cheapest route's; its length is more than
-    (1 + `max_detour_length`) times the cheapest route's; or it has more than `max_overlap` of its own length in
-    common with one route already taken (the small detour: a route that leaves a taken route for a block). With
-    `parallel_routes` "dropped", of the candidates through the same nodes (they differ only by parallel links) only
-    the cheapest is a candidate, found as often as all of them. The taking stops at `route_set_size` routes; the set
-    is listed cheapest first, routes of equal cost in the order they were found."""
+    (1 + `max_detour_length`) times the cheapest route's; or the length it has in common with one route already
+    taken is more than `max_overlap` times that route's length (Chondrogiannis et al. 2020: the small detour, a route
+    that leaves a taken route for a block; taken cheapest first, no two routes of a set then share more than that
+    part of the one taken first). With `parallel_routes` "dropped", of the candidates through the same nodes (they
+    differ only by parallel links) only the cheapest is a candidate, found as often as all of them. The taking stops
+    at `route_set_size` routes; the set is listed cheapest first, routes of equal cost in the order they were found.
+    A route's cost is summed link by link, as the compiled search sums it, so that routes of equal cost stay in the
+    order that search lists them in."""
     recipe, cost, length = search.recipe, search.cost, search.length
     if not candidates:
         return []
@@ -283,36 +333,30 @@ def taken_routes(candidates, search):
         key = route.tobytes()
         found[key] = (route, found[key][1] + 1 if key in found else 1)
     routes, times = [route for route, _ in found.values()], np.array([count for _, count in found.values()])
-    route_cost = np.array([cost[route].sum() for route in routes])
+    route_cost = np.array([np.cumsum(cost[route])[-1] for route in routes])
     if recipe["parallel_routes"] == "dropped":
         same = pd.factorize(pd.Series([search.downstream[route].tobytes() for route in routes]))[0]
-        first = [int(np.flatnonzero(same == group)[np.argmin(route_cost[same == group])]) for group in range(same.max() + 1)]
-        times = np.bincount(same, weights=times)[same[first]]
-        routes, route_cost = [routes[r] for r in first], route_cost[first]
+        stays = [int(np.flatnonzero(same == group)[np.argmin(route_cost[same == group])]) for group in range(same.max() + 1)]
+        times = np.bincount(same, weights=times)[same[stays]]
+        routes, route_cost = [routes[r] for r in stays], route_cost[stays]
     route_length = np.array([length[route].sum() for route in routes])
-    cheapest = int(np.argmin(route_cost))
     order = np.lexsort((route_cost, -times)) if recipe["route_selection"] == "frequent" else np.argsort(route_cost, kind="stable")
     shared = shared_length(routes, length) if recipe["max_overlap"] < 1.0 else None
-    taken = [cheapest]
-    for r in (int(r) for r in order if r != cheapest):
+    taken = [0]  # the pair's cheapest route: the first candidate
+    for r in (int(r) for r in order if r != 0):
         if len(taken) >= search.k:
             break
-        if route_cost[r] > (1.0 + recipe["max_detour_cost"]) * route_cost[cheapest]:
+        if route_cost[r] > (1.0 + recipe["max_detour_cost"]) * route_cost[0]:
             continue
-        if route_length[r] > (1.0 + recipe["max_detour_length"]) * route_length[cheapest]:
+        if route_length[r] > (1.0 + recipe["max_detour_length"]) * route_length[0]:
             continue
-        if shared is not None and (shared[r, taken] > recipe["max_overlap"] * route_length[r]).any():
+        if shared is not None and (shared[r, taken] > recipe["max_overlap"] * route_length[taken]).any():
             continue
         taken.append(r)
     return [routes[r] for r in sorted(taken, key=lambda r: (route_cost[r], r))]
 
 
-#: The shares above the pair's cheapest route that `route_stats` counts the routes beyond, as columns
-#: `cost_over_110`, `length_over_125`, ...
-DETOURS = (1.1, 1.25, 1.5)
-
-
-def route_stats(routes, network=None, overlap=0.8, tiny=0.01):
+def route_stats(routes, network=None, overlap=0.8, tiny=0.01, detours=(1.1, 1.25, 1.5)):
     """What a routes table holds, per mode and class: one row each, to judge a route set or to compare two.
 
     `routes` is the `routes` table of a result, or what `omn.routes` gives. A pair is an origin and a destination of
@@ -321,9 +365,10 @@ def route_stats(routes, network=None, overlap=0.8, tiny=0.01):
     - `pairs`, `routes`: how many pairs and routes; `routes_mean`, `routes_median`, `routes_max`: routes per pair.
     - `cost_detour_mean`, `cost_detour_max`: a route's cost over that of its pair's cheapest route, over all routes
       (the cheapest counts as 1); `cost_over_110`, `cost_over_125`, `cost_over_150`: the share of the routes above
-      1.1, 1.25 and 1.5 times. `length_detour_mean`, `length_detour_max`, `length_over_110`, ...: the same for a
-      route's length over the length of the pair's cheapest route (below 1 for a shorter route). A pair whose
-      cheapest route costs nothing or has no length is left out of these.
+      1.1, 1.25 and 1.5 times (one column per value of `detours`, named by its hundredths). `length_detour_mean`,
+      `length_detour_max`, `length_over_110`, ...: the same for a route's length over the length of the pair's
+      cheapest route (below 1 for a shorter route). A pair whose cheapest route costs nothing or has no length is
+      left out of these.
     - `path_size_mean`: the mean path size of the routes (1: a route shares no link with another of its pair).
     - `routes_overlapping`: the routes with more than `overlap` (0.8) of their length on links that one other route
       of the pair takes too, for example a route that leaves another for one block.
@@ -332,11 +377,12 @@ def route_stats(routes, network=None, overlap=0.8, tiny=0.01):
     - `trips_off_cheapest`: the share of the trips that are not on their pair's cheapest route.
     - `routes_tiny`: the routes with less than `tiny` (0.01) of their pair's trips.
 
-    The trips are the routes' `flow`; in a table without flows (`omn.routes`) each pair counts as one trip, spread by
-    `probability`. `routes_overlapping` and `routes_parallel` need the links' lengths and nodes: they are missing
-    without `network`, and for routes whose `links` are not links of it (transit routes)."""
+    The trips are the routes' `flow`; a pair none of whose routes has a flow (the rows of `omn.routes`) counts as one
+    trip, spread by `probability`. `routes_overlapping` and `routes_parallel` need the links' lengths and nodes: they
+    are missing without `network`, and for a mode and class with a route whose `links` are missing or are not links
+    of the network (transit routes)."""
     columns = ["mode", "class_id", "pairs", "routes", "routes_mean", "routes_median", "routes_max", "cost_detour_mean", "cost_detour_max",
-               *(f"cost_over_{round(100 * d)}" for d in DETOURS), "length_detour_mean", "length_detour_max", *(f"length_over_{round(100 * d)}" for d in DETOURS),
+               *(f"cost_over_{round(100 * d)}" for d in detours), "length_detour_mean", "length_detour_max", *(f"length_over_{round(100 * d)}" for d in detours),
                "path_size_mean", "routes_overlapping", "routes_parallel", "trips_off_cheapest", "routes_tiny"]  # fmt: skip
     if routes is None or len(routes) == 0:
         return pd.DataFrame(columns=columns)
@@ -346,8 +392,8 @@ def route_stats(routes, network=None, overlap=0.8, tiny=0.01):
     cheapest = np.empty(pair.max() + 1, dtype=int)  # each pair's cheapest route: its row
     cheapest[pair[order][::-1]] = order[::-1]
     flow = table["flow"].to_numpy(dtype=float)
-    trips = flow if np.isfinite(flow).any() else table["probability"].to_numpy(dtype=float)
-    trips = np.nan_to_num(trips)
+    with_flows = np.bincount(pair, weights=np.isfinite(flow))[pair] > 0  # per route: whether its pair has flows
+    trips = np.nan_to_num(np.where(with_flows, flow, table["probability"].to_numpy(dtype=float)))
     share = trips / np.maximum(np.bincount(pair, weights=trips)[pair], np.finfo(float).tiny)
     measures = pd.DataFrame({"mode": table["mode"], "class_id": table["class_id"], "pair": pair, "trips": trips})
     for name in ("cost", "length"):
@@ -365,7 +411,7 @@ def route_stats(routes, network=None, overlap=0.8, tiny=0.01):
         for name in ("cost", "length"):
             detour = mine[name].dropna()
             row |= {f"{name}_detour_mean": detour.mean(), f"{name}_detour_max": detour.max()}
-            row |= {f"{name}_over_{round(100 * d)}": (detour > d).mean() for d in DETOURS}
+            row |= {f"{name}_over_{round(100 * d)}": (detour > d).mean() for d in detours}
         row |= {"path_size_mean": mine["path_size"].mean()}
         row |= {f"routes_{name}": (np.nan if mine[name].isna().any() else int(mine[name].sum())) for name in ("overlapping", "parallel")}
         row |= {"trips_off_cheapest": mine["off_cheapest"].sum() / mine["trips"].sum() if mine["trips"].sum() > 0 else np.nan, "routes_tiny": int(mine["tiny"].sum())}
@@ -376,14 +422,15 @@ def route_stats(routes, network=None, overlap=0.8, tiny=0.01):
 def overlaps(links, pair, network, overlap):
     """For `route_stats`, per route (its `links`, ids joined by `;`; `pair` its pair's number): whether it has more
     than `overlap` of its length in common with one other route of its pair, and whether another route of its pair
-    passes the same nodes; both missing without a network, and for a route with a link the network lacks."""
+    passes the same nodes; both missing without a network, and for a route whose links are missing or not all
+    links of the network."""
     overlapping, parallel = np.full(len(links), np.nan), np.full(len(links), np.nan)
     if network is None:
         return overlapping, parallel
     of_link = network._links.set_index("link_id")
     number = pd.Series(np.arange(len(of_link)), index=of_link.index)
     length, downstream = np.nan_to_num(of_link["length_m"].to_numpy(dtype=float)), pd.factorize(of_link["downstream"])[0]
-    split = [one.split(";") for one in links.tolist()]
+    split = [one.split(";") if isinstance(one, str) else [None] for one in links.tolist()]
     routes = np.split(number.reindex(np.concatenate(split)).to_numpy(), np.cumsum([len(one) for one in split])[:-1])
     known = np.array([not np.isnan(route).any() for route in routes])
     for rows in pd.Series(np.arange(len(links))).groupby(pair).apply(list):

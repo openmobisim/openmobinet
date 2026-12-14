@@ -318,7 +318,7 @@ def routes(network, origin, destination, mode="car", route_set_size=6, classes=N
     unknown = sorted(set(recipe) - set(route_sets.DEFAULTS))
     if unknown:
         raise ValueError(f"routes: {unknown} are not settings of a route set; they are {', '.join(route_sets.DEFAULTS)}")
-    recipe = route_sets.recipe_of(route_sets.checked({**route_sets.DEFAULTS, **recipe}))
+    recipe = route_sets.checked({**route_sets.DEFAULTS, **recipe})
 
     link_penalty = DEFAULTS["link_penalty"] if link_penalty is None else link_penalty
     path_size_penalty = DEFAULTS["path_size_penalty"] if path_size_penalty is None else path_size_penalty
@@ -337,6 +337,8 @@ def routes(network, origin, destination, mode="car", route_set_size=6, classes=N
     for zone in (origin, destination):
         if str(zone) not in graph.zone_node:
             raise ValueError(f"zones: '{zone}' is not a zone with a node")
+    route_sets.check_columns(network, mode, {**recipe, "route_set_size": route_set_size}, {})
+    recipe = route_sets.recipe_of(recipe)
     pairs = pd.DataFrame(
         {
             "origin": [str(origin)],

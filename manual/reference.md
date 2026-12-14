@@ -531,7 +531,7 @@ the manual's page Route sets), as an assignment takes them.
 ### `omn.route_stats`
 
 ```python
-omn.route_stats(routes, network=None, overlap=0.8, tiny=0.01)
+omn.route_stats(routes, network=None, overlap=0.8, tiny=0.01, detours=(1.1, 1.25, 1.5))
 ```
 
 What a routes table holds, per mode and class: one row each, to judge a route set or to compare two.
@@ -542,9 +542,10 @@ one class and mode; its cheapest route is its route of least `cost` (the first o
 - `pairs`, `routes`: how many pairs and routes; `routes_mean`, `routes_median`, `routes_max`: routes per pair.
 - `cost_detour_mean`, `cost_detour_max`: a route's cost over that of its pair's cheapest route, over all routes
   (the cheapest counts as 1); `cost_over_110`, `cost_over_125`, `cost_over_150`: the share of the routes above
-  1.1, 1.25 and 1.5 times. `length_detour_mean`, `length_detour_max`, `length_over_110`, ...: the same for a
-  route's length over the length of the pair's cheapest route (below 1 for a shorter route). A pair whose
-  cheapest route costs nothing or has no length is left out of these.
+  1.1, 1.25 and 1.5 times (one column per value of `detours`, named by its hundredths). `length_detour_mean`,
+  `length_detour_max`, `length_over_110`, ...: the same for a route's length over the length of the pair's
+  cheapest route (below 1 for a shorter route). A pair whose cheapest route costs nothing or has no length is
+  left out of these.
 - `path_size_mean`: the mean path size of the routes (1: a route shares no link with another of its pair).
 - `routes_overlapping`: the routes with more than `overlap` (0.8) of their length on links that one other route
   of the pair takes too, for example a route that leaves another for one block.
@@ -553,9 +554,10 @@ one class and mode; its cheapest route is its route of least `cost` (the first o
 - `trips_off_cheapest`: the share of the trips that are not on their pair's cheapest route.
 - `routes_tiny`: the routes with less than `tiny` (0.01) of their pair's trips.
 
-The trips are the routes' `flow`; in a table without flows (`omn.routes`) each pair counts as one trip, spread by
-`probability`. `routes_overlapping` and `routes_parallel` need the links' lengths and nodes: they are missing
-without `network`, and for routes whose `links` are not links of it (transit routes).
+The trips are the routes' `flow`; a pair none of whose routes has a flow (the rows of `omn.routes`) counts as one
+trip, spread by `probability`. `routes_overlapping` and `routes_parallel` need the links' lengths and nodes: they
+are missing without `network`, and for a mode and class with a route whose `links` are missing or are not links
+of the network (transit routes).
 
 ### `omn.shortest_route`
 

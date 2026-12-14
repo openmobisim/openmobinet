@@ -102,9 +102,11 @@ def settings_of(mode, given, counts=None):
     hold the pairs with demand (`skim_pairs = "demand"`), also each zone to itself with trips (`"demand_and_inside"`),
     or every pair of zones (`"all"`), a zone to itself costing `intrazonal_factor` (0.5) times the cost to its nearest
     zone. `threads` is 0 for one per core, and a run never
-    uses more threads than the machine has cores, whatever is asked. Wherever a route set is searched, the settings
-    of `route_sets.DEFAULTS` (`route_generators`, `max_overlap` and the others of the manual's page Route sets) add
-    other generators and filters to the penalty search; at their defaults the sets are the penalty search's."""
+    uses more threads than the machine has cores, whatever is asked. Where a route set of more than one route is
+    searched (`route_sets.searches`: not by a set that grows by each pair's cheapest route, the cars' default), the
+    settings of `route_sets.DEFAULTS` (`route_generators`, `max_overlap` and the others of the manual's page Route
+    sets) add other generators and filters to the penalty search; at their defaults the sets are the penalty
+    search's."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -157,6 +159,7 @@ def settings_used(run):
     those its skims' logsums depend on (`nest_scale`, `max_routes`, `route_cost_tolerance`): under congestion (the
     DUE, the system optimum: the logsum over the routes it used), and with the skims of pairs without demand,
     with congestion or without, those and the search's (`route_set_size`, `link_penalty`, `path_size_penalty`).
+    The settings of a route set's recipe are named only where a search reads them (`route_sets.settings_read`).
     Without congestion a pair with demand has one route, whose cost is its logsum."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
@@ -171,7 +174,7 @@ def settings_used(run):
             used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
         used += ["nest_scale", "max_routes", "route_cost_tolerance"] if run["congestion"] or searched else []
         used += ["route_set_size", "link_penalty", "path_size_penalty"] if searched else []
-    used += route_sets.settings_read(run) if "link_penalty" in used else []  # none at the recipe's defaults
+    used += route_sets.settings_read(run)  # none where no route set is searched, and none at the recipe's defaults
     used += ["skim_pairs", "intrazonal_factor"] if run["skim_pairs"] != "demand" else ["skim_pairs"]
     return {name: run[name] for name in [*used, "threads"]}
 
@@ -716,6 +719,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     run = settings_of(mode, settings, counts)
     graph = mode_graph(network, mode)
     rows, lost, inside = demand_rows(demand, classes, mode, graph, counts)
+    route_sets.check_columns(network, mode, run, counts, route_sets.searches(run))
     if mode == "car":
         unpriced = costs.unpriced_tolls(network, classes, [c for c in classes.ids if c in set(rows["class_id"])])
         tables.warn(counts, "tolls_not_priced", [f"class '{c}'" for c in unpriced], costs.TOLLS_NOT_PRICED)
