@@ -112,7 +112,7 @@ links one, two and three. Under `replace` link four, empty and so the cheapest, 
 set's costliest; link three, empty in its turn, would be the cheapest again but may not come back, and the set ends
 on links one, two and four, whose logsum is 10.557 minutes against 10.517. On the built-in cases, cars alone at a gap
 of 0.000001, measured by the sum over the pairs and classes of trips times the logsum of the final set (what the
-travellers perceive; lower is better), `replace` ends up to 2.8 % above `keep` (DOTNET, sets started from one route
+travellers perceive; lower is better), in the six settings measured `replace` ends up to 2.8 % above `keep` (DOTNET, sets started from one route
 and held to two: 34 589.9 against 33 646.6 cost units × trips per hour; Delft, started from two and held to three:
 2.6 % above) and at best 0.15 % below it (DOTNET, started from three and held to four). Use `keep` unless the
 replacement itself is what you study.
