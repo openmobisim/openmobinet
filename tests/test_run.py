@@ -130,8 +130,8 @@ def test_the_first_step_moves_the_mode_demands_half_way_to_the_target():
     assert share_of(car_or_bike(mode_iterations=2, mode_gap=0.0), "car") == pytest.approx(0.5 * (S0 + car_share_at(S0)), rel=1e-9)
 
 
-def test_the_steps_of_the_mode_loop_are_one_over_n_plus_one():
-    loop = car_or_bike(mode_iterations=4, mode_gap=0.0).iterations
+def test_the_steps_of_the_mode_loop_by_successive_averages_are_one_over_n_plus_one():
+    loop = car_or_bike(mode_step="msa", mode_iterations=4, mode_gap=0.0).iterations
     assert loop[loop["loop"] == "modes"]["step"].tolist()[:3] == pytest.approx([1 / 2, 1 / 3, 1 / 4], rel=1e-15)
 
 
@@ -216,9 +216,10 @@ def test_mode_step_is_msa_or_a_number_above_0_and_at_most_1(step):
 
 
 def test_the_loop_stops_at_the_first_mode_gap_at_or_below_mode_gap():
-    # The second gap by hand is about 0.034 and the third about 0.019: a mode_gap half-way stops at the third.
+    # By successive averages the second gap by hand is about 0.034 and the third about 0.019: a mode_gap half-way stops
+    # at the third.
     _, gaps = hand_loop(3)
-    found = car_or_bike(mode_gap=0.5 * (gaps[1] + gaps[2])).record["found"]
+    found = car_or_bike(mode_step="msa", mode_gap=0.5 * (gaps[1] + gaps[2])).record["found"]
     assert (found["iterations"], found["stopped_by"]) == (3, "mode_gap")
 
 
@@ -232,7 +233,7 @@ def test_a_mode_gap_of_exactly_mode_gap_stops_the_loop():
 
 def test_the_record_holds_the_last_mode_gap():
     _, gaps = hand_loop(3)
-    assert car_or_bike(mode_iterations=3, mode_gap=0.0).record["found"]["mode_gap"] == pytest.approx(gaps[-1], rel=1e-9)
+    assert car_or_bike(mode_step="msa", mode_iterations=3, mode_gap=0.0).record["found"]["mode_gap"] == pytest.approx(gaps[-1], rel=1e-9)
 
 
 def test_a_mode_loop_stopped_above_its_gap_is_counted():

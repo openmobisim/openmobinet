@@ -32,8 +32,8 @@ found would give:
         stop when the mode gap <= `mode_gap`, n = `mode_iterations`, or `mode_seconds` have passed
         D = D + step * (target - D)
 
-with the step `mode_step`: `"msa"`, successive averages, step = 1 / (n + 1) (the start keeps its share 1 / (n + 1) of
-D), or a constant step in (0, 1], the same at every iteration (1 takes the target whole).
+with the step `mode_step`: a constant step in (0, 1], the same at every iteration (0.5 by default; 1 takes the target
+whole), or `"msa"`, successive averages, step = 1 / (n + 1) (the start keeps its share 1 / (n + 1) of D).
 
 Trips inside one zone (a demand row from a zone to itself) are left out (`intrazonal_trips = "left_out"`, the default:
 kept in the demand, never chosen or assigned), unless `intrazonal_trips` is `"chosen"`: then their mode is chosen as
@@ -74,9 +74,9 @@ MODES = ("car", "bike", "walk", "transit")
 #: The default gap stops the loop where its fall slows (on the two built-in cases after 1 to 5 iterations, the shares
 #: then within 0.2 percentage points of those after 100); a smaller `mode_gap` and more `mode_iterations` go further.
 #: `mode_seconds` limits the loop from the run's start (each car equilibrium has its own limit, `max_seconds`);
-#: `mode_step` is its step, successive averages (`"msa"`) or a constant in (0, 1]; `intrazonal_trips` says whether
+#: `mode_step` is its step, a constant in (0, 1] or successive averages (`"msa"`); `intrazonal_trips` says whether
 #: the trips inside one zone enter the choice of mode.
-LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3, "mode_seconds": 3600.0, "mode_step": "msa", "intrazonal_trips": "left_out"}
+LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3, "mode_seconds": 3600.0, "mode_step": 0.5, "intrazonal_trips": "left_out"}
 #: The words `intrazonal_trips` may take.
 INTRAZONAL_TRIPS = ("left_out", "chosen")
 #: The settings a run takes: the mode loop's, those of the assignments (`routes` is a dict per mode), the transit's.
@@ -266,8 +266,8 @@ def run(network, demand, classes=None, transit=None, **settings):
     Each demand row's trips are shared among the modes it names by the nested logit of their costs; each mode is
     assigned its share by its own method (`routes` per mode: by default cars at the link-based SUE, bikes by the
     logit on a route set made once, walkers on their shortest path (all-or-nothing), transit by optimal
-    strategies); the loop on the shares steps by `mode_step` (successive averages, `"msa"`, or a constant step)
-    until the mode gap is `mode_gap` or `mode_iterations` have passed (or `mode_seconds`). Settings: those of
+    strategies); the loop on the shares steps by `mode_step` (a constant step, 0.5 by default, or successive
+    averages, `"msa"`) until the mode gap is `mode_gap` or `mode_iterations` have passed (or `mode_seconds`). Settings: those of
     `omn.assign` and of `omn.assign_transit` (`routes` a dict per mode), and `mode_iterations`, `mode_gap`,
     `mode_seconds`, `mode_step` and `intrazonal_trips` (`"left_out"` or `"chosen"`: whether the trips inside one
     zone enter the choice of mode).

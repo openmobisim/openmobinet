@@ -110,7 +110,7 @@ nothing).
 |---|---|---|---|
 | `routes` | a dict by mode | car `logit` (link-based SUE), bike `logit`, walk `shortest`, transit `strategies` | How each mode is assigned, for example `routes={"car": "shortest"}` for cars at the DUE; the modes not named keep their default. |
 | `mode_gap` | none | 0.005 | The mode gap at which the loop stops (about 0.25 % of the trips that have a choice of mode would change mode). |
-| `mode_step` | none | `msa` | The loop's step: `"msa"`, successive averages ($1/(n+1)$), or a number above 0 and at most 1, the same at every iteration. |
+| `mode_step` | none | 0.5 | The loop's step: a number above 0 and at most 1, the same at every iteration, or `"msa"`, successive averages ($1/(n+1)$). |
 | `mode_iterations` | iterations | 50 | The most iterations of the loop. |
 | `mode_seconds` | s | 3 600 | The most seconds of the loop, from the run's start (each car equilibrium has its own limit, `max_seconds`). |
 | `intrazonal_trips` | none | `left_out` | Whether the trips inside one zone enter the choice of mode: `left_out` or `chosen` (above). |
@@ -121,7 +121,8 @@ table below); a result that compares two runs, such as the benefit of a project 
 [Appraisal](appraisal)), is more exact at a lower `mode_gap`, since what is left of each run's convergence enters the
 difference between them. In practice, for large networks, a much looser convergence of the choice of mode is
 commonly accepted; tighter gaps are reachable at the price of more computation, each mode iteration being one more
-car equilibrium.
+car equilibrium. With a constant step (the default) a lower gap costs few mode iterations more; by successive
+averages (`mode_step="msa"`) it costs many.
 
 Every other setting of `omn.assign` and `omn.assign_transit` is passed to the assignments that read it (for
 example `route_set_size`, `max_routes`, `nest_scale` and `threads` to all; `gap`, `max_seconds` and `method` to the

@@ -465,8 +465,8 @@ The choice of mode and the assignment of every mode (see the module's descriptio
 Each demand row's trips are shared among the modes it names by the nested logit of their costs; each mode is
 assigned its share by its own method (`routes` per mode: by default cars at the link-based SUE, bikes by the
 logit on a route set made once, walkers on their shortest path (all-or-nothing), transit by optimal
-strategies); the loop on the shares steps by `mode_step` (successive averages, `"msa"`, or a constant step)
-until the mode gap is `mode_gap` or `mode_iterations` have passed (or `mode_seconds`). Settings: those of
+strategies); the loop on the shares steps by `mode_step` (a constant step, 0.5 by default, or successive
+averages, `"msa"`) until the mode gap is `mode_gap` or `mode_iterations` have passed (or `mode_seconds`). Settings: those of
 `omn.assign` and of `omn.assign_transit` (`routes` a dict per mode), and `mode_iterations`, `mode_gap`,
 `mode_seconds`, `mode_step` and `intrazonal_trips` (`"left_out"` or `"chosen"`: whether the trips inside one
 zone enter the choice of mode).
