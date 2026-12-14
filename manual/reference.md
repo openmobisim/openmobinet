@@ -435,7 +435,7 @@ Assign the demand of one mode: every demand row naming `mode` travels by it.
 Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
 `max_iterations`, `max_seconds`, `gap`, `nest_scale`, `route_set_size`, `max_routes`, `route_cost_tolerance`,
 `link_penalty`, `path_size_penalty`, `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`,
-`skim_pairs`, `intrazonal_factor`, `threads`. With shortest routes and
+`cap_routes`, `at_cap`, `join_rule`, `skim_pairs`, `intrazonal_factor`, `threads`. With shortest routes and
 without congestion this is the all-or-nothing assignment
 at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
 With logit routes the trips of a pair spread over its route set: one loading without congestion, the
