@@ -14,7 +14,7 @@ less; 0 the plain logit.
 Without congestion that is one loading. With congestion (cars) it is the stochastic user equilibrium (SUE), in
 which no traveller can lower the cost they perceive, found by the loop of `assign.equilibrium`: on these route sets,
 made once at free-flow cost (route-based), or on sets that grow by each pair's cheapest route at the costs of each
-iteration (link-based; `RouteSet.add`).
+iteration (link-based; `RouteSet.add`), up to a largest size when one is set.
 """
 
 import numpy as np
@@ -45,7 +45,8 @@ class RouteSet:
     """The routes of a list of pairs, on the links of one mode (numbered as the mode's graph numbers them).
 
     `pair` gives each route's pair and `number` its rank in the pair: in a set made at once (`route_set`) 0 is the
-    cheapest at free-flow cost; in a set that grows (`add`) the routes are numbered in the order they were found.
+    cheapest at free-flow cost; in a set that grows (`add`) the routes are numbered in the order they were found, and
+    a route that takes another's place takes its number.
     `length_m` and `path_size` are per route, by each link's length `arc_length`.
     """
 
@@ -57,6 +58,8 @@ class RouteSet:
         self.arcs = np.concatenate(flat).astype(int) if flat else np.empty(0, dtype=int)
         self.route = np.repeat(np.arange(len(flat)), [len(arcs) for arcs in flat])
         self._known, self._link_marks = None, None
+        #: With a largest size (`add`): the routes found for a full set that have not joined, and how many took another's place.
+        self.left_out, self.replaced = set(), 0
         self._measure()
 
     def _measure(self):
@@ -68,28 +71,78 @@ class RouteSet:
         self.length_m = self.sum(self.arc_length)
         self.path_size = self._path_sizes(self.arc_length)
 
-    def add(self, pair, lengths, arcs):
+    def add(self, pair, lengths, arcs, arc_cost=None, cap=0, replace=False, cheaper=False):
         """Add each route given that has a link and that its pair does not have yet: route i of pair `pair[i]`,
         its `lengths[i]` links laid end to end in `arcs` (as `graph.paths_arcs` gives them). The new routes come
         after the others, so a route keeps its place and a vector over the routes grows by zeros at its end; the
-        path sizes are taken again over each pair's whole set. Returns the number of routes added."""
+        path sizes are taken again over each pair's whole set.
+
+        Two rules may hold a route back. They read the links' costs now, `arc_cost`, and take each pair's routes
+        found cheapest first, in whatever order they are given. `cap` (above 0): a set never holds more routes than
+        that. A route found for a full set is left out (`left_out` keeps it while it has not joined, to be counted);
+        or, with `replace`, when it costs less than the set's costliest route (of equal cost the one that comes
+        first) it takes that route's place: its place in every vector over the routes, so the flow of the route that
+        leaves is from then on its own. A route that has left a set never joins it again: an unused route looks
+        cheap, so two routes could take each other's place for ever. `cheaper`: a route joins a set with room only
+        when it costs no more than the set's costliest route.
+
+        Returns the number of routes that joined (`replaced` counts those that took another's place)."""
+        pair, lengths = np.asarray(pair), np.asarray(lengths)
         if self._known is None:
             self._known = set(self._marks(self.pair, np.diff(self.first_entry), self.arcs))
-        new = []
-        for i, mark in enumerate(self._marks(pair, lengths, arcs)):
-            if lengths[i] > 0 and mark not in self._known:
-                self._known.add(mark)
+        marks, ends = self._marks(pair, lengths, arcs), np.cumsum(lengths)
+        ruled = cap > 0 or cheaper
+        order = range(len(marks))
+        if ruled:
+            found_cost = np.bincount(np.repeat(np.arange(len(lengths)), lengths), weights=np.asarray(arc_cost, dtype=float)[arcs], minlength=len(lengths))
+            order = np.lexsort((found_cost, pair)).tolist()
+            held_cost = self.sum(arc_cost)
+            places = np.split(np.argsort(self.pair, kind="stable"), np.cumsum(np.bincount(self.pair, minlength=self.n_pairs))[:-1])
+            sets = {}  # per pair met, the cost of each route of its set, by the route's place
+        new, swaps = [], {}  # the routes that join at the end, and by place those that take another's
+        for i in order:
+            if lengths[i] == 0 or marks[i] in self._known:
+                continue
+            place = None  # the place the route takes from another; None: a new place at the end
+            if ruled:
+                if pair[i] not in sets:
+                    sets[pair[i]] = {int(at): float(held_cost[at]) for at in places[pair[i]]}
+                mine = sets[pair[i]]
+                costliest = max(mine, key=mine.get, default=None)
+                if cap > 0 and len(mine) >= cap:
+                    if not (replace and found_cost[i] < mine[costliest]):
+                        self.left_out.add(marks[i])
+                        continue
+                    # The routes are taken cheapest first, so a route that joined at this search (a key below 0)
+                    # never costs more than this one: the costliest is a route the set held, and its key a place.
+                    place = costliest
+                    del mine[place]
+                elif cheaper and mine and found_cost[i] > mine[costliest]:
+                    continue
+                mine[-1 - i if place is None else place] = float(found_cost[i])
+            if place is None:
                 new.append(i)
-        if not new:
+            else:
+                swaps[place] = i
+            self._known.add(marks[i])
+            self.left_out.discard(marks[i])
+        if not new and not swaps:
             return 0
-        new = np.array(new)
+        if swaps:  # each route that leaves gives its place, and its links' entries, to the route that takes it
+            routes = np.split(self.arcs, self.first_entry[1:-1])
+            for place, i in swaps.items():
+                routes[place] = arcs[ends[i] - lengths[i] : ends[i]]
+            self.arcs = np.concatenate(routes)
+            self.route = np.repeat(np.arange(self.n_routes), [len(one) for one in routes])
+            self.replaced += len(swaps)
+        new = np.sort(np.array(new, dtype=int))
         taken = np.zeros(len(lengths), dtype=bool)
         taken[new] = True
         self.arcs = np.concatenate([self.arcs, arcs[taken[np.repeat(np.arange(len(lengths)), lengths)]]])
         self.route = np.concatenate([self.route, self.n_routes + np.repeat(np.arange(len(new)), lengths[new])])
-        self.pair = np.concatenate([self.pair, np.asarray(pair)[new]])
+        self.pair = np.concatenate([self.pair, pair[new]])
         self._measure()
-        return len(new)
+        return len(new) + len(swaps)
 
     def _marks(self, pairs, lengths, arcs):
         """Each route's mark: its pair and the sums over its links of the links' two random marks (`link_marks`,

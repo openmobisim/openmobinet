@@ -1,6 +1,6 @@
 # The methods and their tests
 
-openmobinet's test suite, in the folder `tests/` of the repository, holds 45 files of 1 301 test functions, run with
+openmobinet's test suite, in the folder `tests/` of the repository, holds 46 files of 1 335 test functions, run with
 `pytest`. Its rule is that no expected value is the package's own output: every value a test compares with comes
 from theory, from a derivation by hand, from a published result, from another tool (networkx, or a brute force
 written in the test), or from a property that must hold (conservation of flow, a bound, the same result at any
@@ -50,6 +50,7 @@ number of threads). There are two kinds:
 | Logit loading and path size | Path sizes, shares, logsums, the plain and the path-size logit | Closed forms: three routes of 6 km (path sizes 5/6, 5/6, 1; shares 5/16, 5/16, 6/16), the binary logit |
 | SUE, route-based | The fixed point of two links, the steps of successive averages, the residual, Fisk's objective | A bisection root; the slope of Fisk's objective against its derivative by finite differences; Fisk's objective never rises under Frank and Wolfe |
 | SUE, link-based (`search_gap`, `search_routes`, `seed_routes`) | The fixed point, the routes that join and when, every route found keeping its flow | A nested bisection root; hand values; on Sioux Falls, each pair's cheapest route at the final times is in its set (against networkx) |
+| SUE, link-based, sets of a largest size (`cap_routes`, `at_cap`, `join_rule`) | No set over the cap at any iteration; with `keep` the fixed point over the routes held, with `replace` over the cheapest routes found; a dearer route or one of equal cost takes no place; a route that left never joins again, one left out can join later; the links' times taken again after a replacement; a cap of one; the sets a run starts from; the routes the joining rule admits; the record's counts | Bisection roots; hand values; the route-set search written again with networkx; conservation of every pair's trips and of the links' flows, and every route still running from its origin to its destination, after replacements on Sioux Falls |
 | Optimal strategies | Expected costs and volumes, common lines, the wait factor, a class's barred links on its walks | A brute force written in the test (every subset of lines at every stop) on 30 random sets of lines; closed forms of common lines; hand values of one-transfer journeys with every part priced |
 | Logit transit routes | The cheapest routes, never at one stop twice; shares and logsums; a class's barred links on its walks | Closed forms on two lines; a brute force that lists every route on small random networks; hand sums |
 | The choice of mode (`omn.run`) | The fixed point of the mode loop, the mode gap and the steps, the nested logit, which routes price each mode; the trips inside one zone left out or chosen (`intrazonal_trips`) whatever the skims hold; `mode_seconds` apart from each car equilibrium's `max_seconds` | A bisection root; closed forms of the logit and the nested logit; a loop worked by hand |
