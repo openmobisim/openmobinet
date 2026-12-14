@@ -71,7 +71,7 @@ from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, se
 #: The modes, in the order of every table.
 MODES = ("car", "bike", "walk", "transit")
 #: The settings of the mode loop itself and their defaults.
-#: The default gap stops the loop after 1 to 4 iterations on the two built-in cases (at the default step), the shares
+#: The default gap stops the loop after 2 to 5 iterations on the two built-in cases (at the default step), the shares
 #: then within 0.03 percentage points of those after 100; a smaller `mode_gap` and more `mode_iterations` go further.
 #: `mode_seconds` limits the loop from the run's start (each car equilibrium has its own limit, `max_seconds`);
 #: `mode_step` is its step, a constant in (0, 1] or successive averages (`"msa"`); `intrazonal_trips` says whether

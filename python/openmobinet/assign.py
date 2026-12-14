@@ -94,16 +94,17 @@ def settings_of(mode, given, counts=None):
     their residual is `gap`: by the best step on Fisk's objective, or under `msa` by 1 / (n + 1) ** `step_exponent`
     (0.75 by default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1 the
     steps die out before the equilibrium is reached). `route_set` is `grown` (the default under congestion: the SUE is
-    link-based: each pair's set starts from its `search_routes` cheapest routes at free-flow cost, or from the
-    `seed_routes` routes the route-set search finds for it there, as for a fixed set of that size, and takes each pair's
-    `search_routes` cheapest routes at the costs of an iteration when they are new: whenever the residual on the present
-    sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow;
+    link-based: each pair's set starts from its `search_routes` cheapest routes at free-flow cost (`seed_routes` 0), or
+    from the `seed_routes` routes (3 by default) the route-set search finds for it there, as for a fixed set of that
+    size, and takes each pair's `search_routes` cheapest routes at the costs of an iteration when they are new:
+    whenever the residual on the present sets is at or under `search_gap` (0.001 by default; infinity: at every
+    iteration); every route found keeps its flow;
     `join_rule` `cheaper` lets a route join only when it costs no more than its set's costliest (default `new`: every
-    new route); `cap_routes` above 0 is a set's largest size (default 0: none), a new route found for a full set being
-    left out (`at_cap` `keep`, the default) or taking the costliest route's place when it costs less (`replace`))
+    new route); `cap_routes` above 0 is a set's largest size (default 6; 0: none), a new route found for a full set
+    being left out (`at_cap` `keep`, the default) or taking the costliest route's place when it costs less (`replace`))
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
     SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
-    keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). Whatever
+    keeps the routes its set starts with, loaded by the logit (at the defaults the 3 routes of `seed_routes`). Whatever
     the assignment, of the routes it used for a pair and class the skims and the choice of mode of `run` take, and the
     map draws, its `max_routes` of lowest cost at the final times (`loads.picked`), costs within the relative
     `route_cost_tolerance` (0.0001) of the pair's cheapest counting as equal (a walker's `max_routes` is 1). The skims
@@ -132,7 +133,7 @@ def settings_of(mode, given, counts=None):
     if run["route_set"] is None:  # a set grows only under congestion
         run["route_set"] = "grown" if run["congestion"] else "fixed"
     elif run["routes"] == "logit" and run["route_set"] == "grown" and not run["congestion"]:
-        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so each pair keeps the routes its set starts with (its cheapest route at free-flow times, or its `search_routes` cheapest, or the `seed_routes` routes of the route-set search), loaded by the logit; at the defaults that is one route, all-or-nothing"
+        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so each pair keeps the routes its set starts with (its cheapest route at free-flow times, or its `search_routes` cheapest, or the `seed_routes` routes of the route-set search), loaded by the logit; at the defaults those are the 3 routes of `seed_routes`"
         tables.warn(counts, "grown_without_congestion", [mode], about)
     for name, words in CHOICES.items():
         if run[name] not in words:

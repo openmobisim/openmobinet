@@ -17,8 +17,8 @@ mode and the map take.
 | `route_set` | none | `grown` under congestion (cars), `fixed` without it | `fixed`: each pair's `route_set_size` routes are made once, at free-flow cost (the route-based SUE). `grown`: the sets grow during the assignment (the link-based SUE). |
 | `search_gap` | none | 0.001 | Under `grown`: new routes are looked for when the residual of the route flows on the present sets is at or under this number (infinity: at every iteration). |
 | `search_routes` | routes | 1 | Under `grown`: the routes each pair gains at a search, its cheapest loopless routes at the costs of the iteration (1: its cheapest route). |
-| `seed_routes` | routes | 0 | Under `grown`: the sets start from each pair's cheapest route at free-flow cost (0), or from the `seed_routes` routes a fixed set of that size would hold. |
-| `cap_routes` | routes | 0 | Under `grown`: the most routes a pair's set may hold (0: no largest size). |
+| `seed_routes` | routes | 3 | Under `grown`: the sets start from each pair's cheapest route at free-flow cost (0), or from the `seed_routes` routes a fixed set of that size would hold. |
+| `cap_routes` | routes | 6 | Under `grown`: the most routes a pair's set may hold (0: no largest size). |
 | `at_cap` | none | `keep` | Under `grown` with `cap_routes`: a new route found for a full set is left out (`keep`), or takes the place and the flow of the set's costliest route when it costs less (`replace`, an experimental option: it can end on a worse set than `keep`, below). |
 | `join_rule` | none | `new` | Under `grown`: of the routes found at a search, every new one joins a set with room (`new`), or only those that cost no more than the set's costliest route (`cheaper`). |
 | `route_generators` | none | `penalty` | Which generators give the candidates of a set, a list: `penalty`, `cheapest`, `draws`, `labels`, `elimination` (see [Generators and filters](#generators-and-filters)). |
@@ -104,14 +104,14 @@ set is then the penalty search's, as above; and a setting of a generator that is
 |---|---|
 | A fixed set (`route_set="fixed"`: the route-based SUE, the bikes' logit loading, the stochastic assignment) | yes |
 | `omn.routes`, `omn.skim`, and the skims of pairs without demand (`skim_pairs` other than `demand`) | yes |
-| A set that grows: the routes it starts from (`seed_routes` above 1) | yes |
+| A set that grows: the routes it starts from (`seed_routes` above 1; the cars' default, the link-based SUE, starts from 3) | yes |
 | A set that grows: the routes it gains at a search (`search_routes` above 1) | yes, within that search |
-| A set that grows by each pair's cheapest route (`search_routes=1`, `seed_routes=0`: the cars' default, the link-based SUE) | no |
+| A set that grows by each pair's cheapest route (`search_routes=1`, `seed_routes=0`) | no |
 | An assignment to shortest routes (all-or-nothing, the DUE), a walker's one route, transit routes | no |
 
-So the cars' default assignment reads none of them: to give cars a set made by these settings, ask for
-`route_set="fixed"`, or for a seed. A run's record names them only where they are read. In a set that grows, a
-search is made at the costs of one iteration, and the filters compare the candidates of that search with each
+So the cars' default assignment reads them for the routes its sets start from, and not at its searches: to give
+cars a set made by these settings alone, ask for `route_set="fixed"`. A run's record names them only where they are
+read. In a set that grows, a search is made at the costs of one iteration, and the filters compare the candidates of that search with each
 other, not with the routes the set already holds: a route found at a later search can share more than `max_overlap`
 with a route found before. In such a search the generator `penalty` has no penalty (a search of a set that grows
 never has): it gives the cheapest routes, as `cheapest` does.
@@ -244,21 +244,23 @@ transit routes, which have no `links`.
 
 Under `route_set="grown"` (the link-based SUE, the cars' default under congestion; without congestion a set never
 grows, so asked then, it is warned of and each pair keeps the routes its set starts with, loaded by the logit: at the
-defaults its cheapest route alone), each pair's set starts from its `search_routes` cheapest routes at free-flow cost
-(its cheapest route at the default; or from `seed_routes` routes made as for a fixed set). Whenever the residual of the route flows
+defaults the 3 routes of `seed_routes`), each pair's set starts from `seed_routes` routes made as for a fixed set (3
+at the default), or with `seed_routes=0` from its `search_routes` cheapest routes at free-flow cost (its cheapest
+route at the default). Whenever the residual of the route flows
 on the present sets is at or under `search_gap`, each pair's `search_routes` cheapest loopless routes at the
 current link times join its set if they are new. A search finds no other route: one that is never among the
 pair's `search_routes` cheapest at a search never joins, even when it is quicker than routes already in the set. A new route starts without flow and takes its share from the next
 iterations; every route found keeps its flow to the end, even when it is no longer among the cheapest. A route is
 numbered in the order it was found. [Assignments](assignments) compares the two kinds of set on the built-in cases.
 
-**Starting from a few routes.** With `seed_routes` above 0 every set starts from that many routes, found as for a
-fixed set (the pair's cheapest route at free-flow cost, then routes that differ from it by the `link_penalty`), and
-then grows as above. No pair with a second route is then left on its cheapest route alone, and fewer routes join
-during the assignment, so the result depends less on which routes happened to be the cheapest along the way.
+**Starting from a few routes.** With `seed_routes` above 0 (3 by default) every set starts from that many routes,
+found as for a fixed set (the pair's cheapest route at free-flow cost, then routes that differ from it by the
+`link_penalty`), and then grows as above. No pair with a second route is then left on its cheapest route alone,
+and fewer routes join during the assignment, so the result depends less on which routes happened to be the cheapest
+along the way.
 
-**A largest size.** With `cap_routes` above 0 no set holds more routes than that. A set with room takes a new route
-as before. For a set that is full, `at_cap` says what happens to a new route found for it:
+**A largest size.** With `cap_routes` above 0 (6 by default) no set holds more routes than that. A set with room
+takes a new route as before. For a set that is full, `at_cap` says what happens to a new route found for it:
 
 - `keep` (the default): the route is left out. The set keeps the routes it holds, with their flows, and the
   equilibrium is that of those routes.
