@@ -19,8 +19,8 @@ mode and the map take.
 | `search_routes` | routes | 1 | Under `grown`: the routes each pair gains at a search, its cheapest loopless routes at the costs of the iteration (1: its cheapest route). |
 | `seed_routes` | routes | 0 | Under `grown`: the sets start from each pair's cheapest route at free-flow cost (0), or from the `seed_routes` routes a fixed set of that size would hold. |
 | `cap_routes` | routes | 0 | Under `grown`: the most routes a pair's set may hold (0: no largest size). |
-| `at_cap` | none | `keep` | Under `grown` with `cap_routes`: a new route found for a full set is left out (`keep`), or takes the place and the flow of the set's costliest route when it costs less (`replace`). |
-| `join_rule` | none | `new` | Under `grown`: of the routes found at a search, every new one joins (`new`), or only those that cost no more than the set's costliest route (`cheaper`). |
+| `at_cap` | none | `keep` | Under `grown` with `cap_routes`: a new route found for a full set is left out (`keep`), or takes the place and the flow of the set's costliest route when it costs less (`replace`, an experimental option: it can end on a worse set than `keep`, below). |
+| `join_rule` | none | `new` | Under `grown`: of the routes found at a search, every new one joins a set with room (`new`), or only those that cost no more than the set's costliest route (`cheaper`). |
 
 [Parameters](parameters) gives where each default comes from.
 
@@ -97,17 +97,35 @@ as before. For a set that is full, `at_cap` says what happens to a new route fou
 
 - `keep` (the default): the route is left out. The set keeps the routes it holds, with their flows, and the
   equilibrium is that of those routes.
-- `replace`: when the new route costs less, at the costs of the search, than the set's costliest route, it takes that
-  route's place. The flow of the route that leaves becomes the new route's, the links' times are taken again at the
-  flows so moved, and the loop goes on from there. The new route takes the number of the route it replaces. A route
-  that has left a set never joins it again: under congestion a route that carries nothing looks cheap, so the route
-  that left would come back at the next search and the two would take each other's place without end. For the same
-  reason the route that leaves is not always the worse of the two once the flows have settled again.
+- `replace` (an experimental option): when the new route costs less, at the costs of the search, than the set's
+  costliest route, it takes that route's place; otherwise it is left out. The flow of the route that leaves becomes
+  the new route's, the links' times are taken again at the flows so moved, and the loop goes on from there. The new
+  route takes the number of the route it replaces. A route that has left a set never joins it again: under
+  congestion a route that carries nothing looks cheap, so the route that left would come back at the next search and
+  the two would take each other's place without end.
+
+**`replace` can end on a worse set than `keep`.** A route found for a full set carries nothing yet, while the routes of
+the set carry their trips, so it looks cheaper than it will be once it has taken a route's flow; and the route that
+leaves cannot come back. Four parallel links of 10.0, 10.1, 10.2 and 10.3 minutes at free flow, 1 000 vehicles per
+hour each, 3 000 vehicles per hour, sets started from three routes and held to three (`nest_scale=1`): `keep` ends on
+links one, two and three. Under `replace` link four, empty and so the cheapest, takes the place of link three, the
+set's costliest; link three, empty in its turn, would be the cheapest again but may not come back, and the set ends
+on links one, two and four, whose logsum is 10.557 minutes against 10.517. On the built-in cases, cars alone at a gap
+of 0.000001, measured by the sum over the pairs and classes of trips times the logsum of the final set (what the
+travellers perceive; lower is better), `replace` ends up to 2.8 % above `keep` (DOTNET, sets started from one route
+and held to two: 34 589.9 against 33 646.6 cost units × trips per hour; Delft, started from two and held to three:
+2.6 % above) and at best 0.15 % below it (DOTNET, started from three and held to four). Use `keep` unless the
+replacement itself is what you study.
 
 With several new routes found for one pair at a search (`search_routes` above 1), they are taken cheapest first. A set
-asked to start from more routes than `cap_routes` starts from `cap_routes` routes, with a warning. The record of
-`omn.assign` counts, under `route_sets`, the sets that are full at the end (`sets_at_cap`), the new routes left out of
-a full set (`routes_left_out`) and the routes that took another's place (`routes_replaced`):
+asked to start from more routes than `cap_routes` starts from `cap_routes` routes, with a warning. With
+`cap_routes=1` every pair keeps the one route its set starts from, its cheapest at free-flow cost: an all-or-nothing
+loading, in which no route can take another's place (one route a pair always carries all the pair's trips, so there is
+no equilibrium between routes to find); `at_cap="replace"` is then warned of and taken as `keep`. The record of
+`omn.assign` gives, under `route_sets`, the routes the sets hold at the end (`routes_found`: every route found,
+unless a largest size or the joining rule kept some out) and counts the sets that are full at the end
+(`sets_at_cap`), the new routes found for a full set that did not join it, whatever the joining rule
+(`routes_left_out`), and the routes that took another's place (`routes_replaced`):
 
 ```python
 import openmobinet as omn
@@ -125,12 +143,13 @@ On DOTNET, cars alone, the sets started from 3 routes and held to 4 end with 9 7
 195 sets are full, and 30 new routes found for them were left out. With `at_cap="replace"` 32 routes take another's
 place instead, and the assignment needs 52 iterations where `keep` needs 35.
 
-**The joining rule.** Under `join_rule="cheaper"` a route found at a search joins only when it costs no more, at the
-costs of that search, than the costliest route of its pair's set; the routes a set starts from are not under the
-rule. A pair's cheapest route always passes it, so with `search_routes=1` the rule changes nothing. More generally a
-pair's $k$-th cheapest route costs no more than the $k$-th cheapest route of its set, so the rule can hold a route
-back only from a set that holds fewer routes than `search_routes`: for example a set started from one route
-(`seed_routes=1`) and searched for three (`search_routes=3`).
+**The joining rule.** Under `join_rule="cheaper"` a route found at a search joins a set with room only when it costs
+no more, at the costs of that search, than the costliest route of its pair's set; the routes a set starts from are
+not under the rule. A pair's cheapest route always passes it, so with `search_routes=1` the rule changes nothing.
+More generally, when a search returns the pair's cheapest routes at the current costs (as it does: its
+`search_routes` cheapest loopless routes), the pair's $k$-th cheapest route costs no more than the $k$-th cheapest
+route of its set, so the rule can hold a route back only from a set that holds fewer routes than `search_routes`:
+for example a set started from one route (`seed_routes=1`) and searched for three (`search_routes=3`).
 
 ## The routes an assignment keeps, and the routes the choice of mode and the map take
 

@@ -219,11 +219,13 @@ its cheapest route alone, all-or-nothing),
 each pair gains at a search: 1, its cheapest; more, its cheapest loopless routes at those costs), `seed_routes`
 (0: the sets start from the cheapest route; more: from that many routes found as for a fixed set), `cap_routes` (the
 most routes a set may hold; 0, the default: no largest size), `at_cap` (a new route found for a full set is left out,
-`keep`, or takes the place and the flow of the set's costliest route, `replace`), `join_rule` (of the routes found at a
+`keep`, or takes the place and the flow of the set's costliest route, `replace`, an experimental option that can end
+on a worse set), `join_rule` (of the routes found at a
 search every new one joins, `new`, or only those that cost no more than the set's costliest route, `cheaper`;
 [Route sets](route-sets) describes the three), and those of
-the stochastic assignment and of the loop. The record of the result says, under `route_sets`, how many routes were
-found and at which iteration the sets last grew (in the record of `omn.assign`; that of `omn.run` does not hold it).
+the stochastic assignment and of the loop. The record of the result says, under `route_sets`, how many routes the sets
+hold at the end (`routes_found`: every route found, unless a largest size or the joining rule kept some out) and at
+which iteration the sets last grew (in the record of `omn.assign`; that of `omn.run` does not hold it).
 
 **Advantages.** Its routes are the cheapest at some congested state, so few trips take a route much slower than
 their pair's fastest (cars alone: 14.7 % of the trips on DOTNET and 3.3 % on Delft take a route more than 10 %
@@ -381,7 +383,7 @@ assignments, the last column counts the pairs and classes whose route set differ
 | Delft | SUE route-based | 0.034 | 0.068 | 0.14 | 0 |
 | Delft | SUE link-based | 0.18 | 2.2 | 2.4 | 41 |
 | Delft | SUE link-based, `search_routes=2` | 0.024 | 0.075 | 0.66 | 33 |
-| Delft | SUE link-based, `seed_routes=3`, `cap_routes=6` | 0.052 | 0.094 | 0.32 | 15 |
+| Delft | SUE link-based, `seed_routes=3`, `cap_routes=6` | 0.052 | 0.095 | 0.32 | 15 |
 
 What the tables show:
 
