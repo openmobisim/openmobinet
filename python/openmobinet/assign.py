@@ -150,11 +150,12 @@ def settings_of(mode, given, counts=None):
 def settings_used(run):
     """The settings a run used, for its record: those of the congestion only under congestion, those of the logit
     only under logit routes; there `route_set` always (`fixed` or `grown`), the settings of a set that grows only
-    when it does, and `step_exponent` for successive averages, `method` for another method. On shortest routes, also
-    those its skims' logsums depend on (`nest_scale`, `max_routes`, `route_cost_tolerance`): under congestion (the
-    DUE, the system optimum: the logsum over the routes it used), and with the skims of pairs without demand,
-    with congestion or without, those and the search's (`route_set_size`, `link_penalty`, `path_size_penalty`).
-    Without congestion a pair with demand has one route, whose cost is its logsum."""
+    when it does, and `step_exponent` for successive averages, `method` for another method. On shortest routes (no
+    logsum: a pair's skim is its least cost), also those its skims' costs depend on (`max_routes`,
+    `route_cost_tolerance`): under congestion (the DUE, the system optimum: the cheapest of the routes it used, of
+    those `loads.picked` takes), and with the skims of pairs without demand, with congestion or without, those and
+    the search's (`route_set_size`, `link_penalty`, `path_size_penalty`). Without congestion a pair with demand has
+    one route, whose cost is its skim."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
         grown = ["search_routes", "seed_routes"] if run["route_set"] == "grown" else []
@@ -163,10 +164,10 @@ def settings_used(run):
             used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent" if run["method"] == "msa" else "method"]
             used += ["search_gap"] if grown else []
     else:
-        searched = run["skim_pairs"] != "demand"  # the skims of pairs without demand: a search, and a logsum over it
+        searched = run["skim_pairs"] != "demand"  # the skims of pairs without demand: a search, its cheapest route
         if run["congestion"]:
             used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
-        used += ["nest_scale", "max_routes", "route_cost_tolerance"] if run["congestion"] or searched else []
+        used += ["max_routes", "route_cost_tolerance"] if run["congestion"] or searched else []
         used += ["route_set_size", "link_penalty", "path_size_penalty"] if searched else []
     used += ["skim_pairs", "intrazonal_factor"] if run["skim_pairs"] != "demand" else ["skim_pairs"]
     return {name: run[name] for name in [*used, "threads"]}
@@ -693,9 +694,10 @@ def assign(network, demand, classes=None, mode="car", **settings):
     `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
     demand and class, also each zone to itself with trips with `skim_pairs = "demand_and_inside"`, or every pair with
     `skim_pairs = "all"`, made when first read: the cost, time and length of its
-    cheapest route at the final times, and its `logsum` over the routes the assignment used (its `max_routes` of
-    lowest cost), or for a pair without demand over those of the routes of the search of `route_set = "fixed"` at the
-    final costs, after a route-based SUE at free-flow cost), `routes` (under logit routes: every route with
+    cheapest route at the final times, and under logit routes its `logsum` over the routes the assignment used (its
+    `max_routes` of lowest cost), or for a pair without demand over those of the routes of the search of `route_set =
+    "fixed"` at the final costs, after a route-based SUE at free-flow cost; on shortest routes no logsum: a traveller
+    takes the cheapest route), `routes` (under logit routes: every route with
     its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
     of the route flows; the step; the objective), and the record.
 

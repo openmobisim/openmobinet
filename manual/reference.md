@@ -444,9 +444,10 @@ link-based SUE says, under `route_sets`, how its sets grew). Returns a `Result` 
 `links` (per link: flow and time), `link_classes` (per link and class: flow and cost), `skims` (per pair with
 demand and class, also each zone to itself with trips with `skim_pairs = "demand_and_inside"`, or every pair with
 `skim_pairs = "all"`, made when first read: the cost, time and length of its
-cheapest route at the final times, and its `logsum` over the routes the assignment used (its `max_routes` of
-lowest cost), or for a pair without demand over those of the routes of the search of `route_set = "fixed"` at the
-final costs, after a route-based SUE at free-flow cost), `routes` (under logit routes: every route with
+cheapest route at the final times, and under logit routes its `logsum` over the routes the assignment used (its
+`max_routes` of lowest cost), or for a pair without demand over those of the routes of the search of `route_set =
+"fixed"` at the final costs, after a route-based SUE at free-flow cost; on shortest routes no logsum: a traveller
+takes the cheapest route), `routes` (under logit routes: every route with
 its probability and flow), `iterations` (per iteration: the relative gap, or under logit routes the residual
 of the route flows; the step; the objective), and the record.
 
@@ -470,7 +471,8 @@ and of `omn.assign_transit` (`routes` a dict per mode), and `mode_iterations`, `
 `intrazonal_trips` (`"left_out"` or `"chosen"`: whether the trips inside one zone enter the choice of mode).
 
 Returns a `Result` with the tables of every mode (`links`, `link_classes`, `skims`, `routes`, `lines`), `modes`
-(per demand row and mode: its logsum, its ASC, its share and its trips per hour) and `iterations` (the rows of the mode
+(per demand row and mode: its least cost, its logsum where its routes are chosen by a logit, its ASC, its share
+and its trips per hour) and `iterations` (the rows of the mode
 loop, `loop = "modes"`, with the car's relative gap of each, `car_gap`; then those of the last car
 assignment). Its record holds the car's relative gap (`found.car_gap`) and the mode gap (`found.mode_gap`).
 
@@ -492,7 +494,7 @@ The times are the free-flow times, or `link_times` (a Series of minutes by `link
 car times) where given. A pair's routes are those of the search of `route_set = "fixed"` at those times: its
 `route_set_size` routes, which differ by `link_penalty` and `path_size_penalty`, of which the `max_routes` of
 lowest cost (`loads.picked`, at `route_cost_tolerance`), at `nest_scale` and the class's `<mode>_ln_path_size`
-(walking: its shortest path alone). A zone to itself: each value is `intrazonal_factor` times that of the zone
+(walking: its shortest path alone, and no logsum: a walker takes the cheapest route). A zone to itself: each value is `intrazonal_factor` times that of the zone
 nearest by cost. A pair without a route has an infinite cost and missing sums. Zones without a node are left out,
 and classes whose cost cannot be made (`costed_classes`). `threads`: 0 for one per core. The settings are those
 of `omn.assign` that these read (`ROAD_SETTINGS`; walking, `WALK_SETTINGS`: its one route sets no route set and
@@ -851,7 +853,8 @@ omn.plot.choice_tree(result, origin, destination, class_id=None, shown_routes=6,
 ```
 
 The choice of one pair of zones as a tree: its trips per hour, split by mode (each mode's share of the trips
-and its logsum, and its ASC when it is not 0 and the same for every class, "ASC differs by class" when the classes
+and its logsum, or its least cost for a mode by shortest routes, which has no logsum, and its ASC when it is not 0
+and the same for every class, "ASC differs by class" when the classes
 added have different ones, from the `modes` table), then, for the modes with routes in the
 `routes` table, by route (each route's probability within its mode and its time; the `shown_routes` likeliest,
 the others together). A mode without routes there shows its time from the `skims` (for transit by optimal

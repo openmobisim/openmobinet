@@ -215,7 +215,7 @@ route's `legs` are its rides, `line:stop boarded>stop left`, joined by `;`.
 
 In `omn.run`, transit is priced in the choice of mode by the logsum over the `max_routes` cheapest of each pair's
 `route_set_size` cheapest transit routes, to which the choice adds its ASC `asc_transit`, whichever way it is
-assigned: so every mode is priced by the logsum of at most
+assigned: so every mode with logit routes is priced by the logsum of at most
 `max_routes` routes. Under optimal strategies its flows on the lines are still those of the strategies. Its skims
 give both the strategy's expected cost (`strategy_cost`) and the logsum the choice of mode takes (`logsum`), which
 differ: in the default runs of the built-in cases, `strategy_cost` minus `logsum` is, over every pair and class with transit trips, from -0.35 to +0.69 cost units on DOTNET and from -0.96 to +0.80

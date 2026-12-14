@@ -17,7 +17,9 @@ keeps its route sets (`SetRoutes`), made at once or grown.
 
 Every route an assignment used stays, with its flow. Of a pair's routes (per class) the choice of mode prices, the
 skims take and the map draws its `max_routes` routes of lowest cost at the final times (`picked`), costs within the
-relative `route_cost_tolerance` of the pair's cheapest counting as equal.
+relative `route_cost_tolerance` of the pair's cheapest counting as equal. A logsum over them exists only for a mode
+whose routes are chosen by a logit (`by_logit`); a mode by shortest routes is priced by its least cost, the cost of
+the cheapest of them.
 
 Transit has no routes under optimal strategies. Its route set is each pair's `route_set_size` cheapest transit routes
 (`transit_routes.route_sets`), whichever way it is assigned: the logit (`routes = "logit"`) loads them, and the choice
@@ -247,6 +249,15 @@ class SetRoutes(Assigned):
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=columns)
 
 
+def by_logit(mode, run):
+    """Whether `mode`, at its settings `run`, chooses its routes by a logit, so that a pair has a logsum over them:
+    transit always (its `max_routes` cheapest transit routes, whichever way it is assigned), a road mode under
+    `routes = "logit"` (cars at the SUE or by the stochastic assignment). A mode by shortest routes (cars under the DUE
+    or all-or-nothing, walking, bikes by `shortest`) takes its cheapest route: it has no logsum, and the choice of
+    mode takes its least cost, the cost of its cheapest route."""
+    return mode == "transit" or run.get("routes") == "logit"
+
+
 def picked(found, max_routes, tolerance=0.0):
     """The routes of each pair and class, of those its assignment used (`found`: `origin`, `destination`,
     `class_id`, `cost` at the final times, `flow`, `number` the order found), that the choice of mode prices and
@@ -283,7 +294,8 @@ class RouteSource:
 
     `logsums` holds the logsum of the pairs whose logsum is known already, per class id a dict from (origin,
     destination) to it: within a run, the logsum L_m the choice of mode found for each pair with trips of the mode
-    (`run.logsums_with_trips`), which the mode's skims read instead of computing it again.
+    (`run.logsums_with_trips`), which the mode's skims read instead of computing it again. A mode by shortest routes
+    has no logsum (`by_logit`).
     """
 
     def __init__(self, network, classes, mode, run, loads=None, time_min=None, transit=None, logsums=None, loaded=False):
@@ -306,6 +318,11 @@ class RouteSource:
         """The source of the road mode an assignment's `loads` (`Loads`, `SetRoutes`) are of, with the `logsums`
         known already."""
         return cls(network, classes, loads.mode, loads.run, loads=loads, logsums=logsums)
+
+    @property
+    def by_logit(self):
+        """Whether the source's mode chooses its routes by a logit, and so has a logsum (`by_logit`)."""
+        return by_logit(self.mode, self.run)
 
     @property
     def value_names(self):
@@ -335,41 +352,50 @@ class RouteSource:
 
         Returns per class id with pairs, in the order given, a namespace: `pairs` (the table given), `routes` (a
         `RouteSet` over those pairs, in their order), `cost` (each route's cost at the source's times, without the
-        ASC), `probability` (each route's within its pair) and `logsum` (each pair's, infinite without a route), by
+        ASC), `cheapest` (each pair's cheapest route, `RouteSet.cheapest`: its place among the routes, -1 without a
+        route), `least` (each pair's least cost: the cost of that route, the skims' `cost`; infinite without a
+        route), `probability` (each route's within its pair) and `logsum` (each pair's, infinite without a route), by
         `RouteSet.probabilities`: P_r proportional to exp(-c_r / nest_scale - b ln PS_r), the logsum
         -nest_scale ln sum exp(-c_r / nest_scale - b ln PS_r), b the class's `<mode>_ln_path_size`; and `graph`
         (transit: the class's graph of stops, `transit_routes.stop_graph_of`; None for a road mode). A pair whose
         logsum is known already (`logsums`) takes that one, without computing it again: its routes have no
-        probability (missing)."""
+        probability (missing). A mode by shortest routes (`by_logit` false) has neither: both missing."""
         pairs_by_class = {class_id: pairs for class_id, pairs in pairs_by_class.items() if len(pairs) > 0}
         found = self._transit_sets(pairs_by_class) if self.mode == "transit" else self._road_sets(pairs_by_class, search)
         out = {}
         for class_id, (graph, routes, cost) in found.items():
-            b = self.classes[class_id]["coefficients"][f"{self.mode}_ln_path_size"]
-            pairs, known = pairs_by_class[class_id], self.logsums.get(class_id, {})
-            logsum = np.array([known.get(pair, np.nan) for pair in zip(pairs["origin"].astype(str), pairs["destination"].astype(str))]) if known else np.full(len(pairs), np.nan)
-            unknown = np.isnan(logsum)
-            if unknown.all():
-                probability, logsum = routes.probabilities(cost, self.run["nest_scale"], b)
+            pairs = pairs_by_class[class_id]
+            cheapest = routes.cheapest(cost)
+            least = np.full(len(cheapest), np.inf)
+            least[cheapest >= 0] = np.asarray(cost, dtype=float)[cheapest[cheapest >= 0]]
+            if self.by_logit:
+                probability, logsum = self._logit(class_id, pairs, routes, cost)
             else:
-                probability = np.full(routes.n_routes, np.nan)
-                if unknown.any():
-                    part, taken = routes.of_pairs(unknown)
-                    probability[taken], logsum[unknown] = part.probabilities(cost[taken], self.run["nest_scale"], b)
-            out[class_id] = SimpleNamespace(pairs=pairs, routes=routes, cost=cost, probability=probability, logsum=logsum, graph=graph)
+                probability, logsum = np.full(routes.n_routes, np.nan), np.full(len(pairs), np.nan)
+            out[class_id] = SimpleNamespace(pairs=pairs, routes=routes, cost=cost, cheapest=cheapest, least=least, probability=probability, logsum=logsum, graph=graph)
         return out
+
+    def _logit(self, class_id, pairs, routes, cost):
+        """The probability of each route of the class's `routes` (at their costs `cost`) and the logsum of each of its
+        `pairs` (`sets`), a logsum known already taken as it is."""
+        b = self.classes[class_id]["coefficients"][f"{self.mode}_ln_path_size"]
+        known = self.logsums.get(class_id, {})
+        logsum = np.array([known.get(pair, np.nan) for pair in zip(pairs["origin"].astype(str), pairs["destination"].astype(str))]) if known else np.full(len(pairs), np.nan)
+        unknown = np.isnan(logsum)
+        if unknown.all():
+            return routes.probabilities(cost, self.run["nest_scale"], b)
+        probability = np.full(routes.n_routes, np.nan)
+        if unknown.any():
+            part, taken = routes.of_pairs(unknown)
+            probability[taken], logsum[unknown] = part.probabilities(cost[taken], self.run["nest_scale"], b)
+        return probability, logsum
 
     def of_rows(self, rows, search=False):
         """The route sets of the pairs of the demand rows `rows` (`sets` of their `demand_pairs`; without a search by
         default: a pair with trips has the routes its assignment used) and each row's logsum over its pair's set,
-        without the ASC (infinite for a row without a route)."""
+        without the ASC (infinite for a row without a route; missing for a mode by shortest routes, which has none)."""
         found = self.sets(demand_pairs(rows, self.classes.ids), search)
-        logsum = np.full(len(rows), np.inf)
-        for class_id, one in found.items():
-            mine = (rows["class_id"] == class_id).to_numpy()
-            at = pd.MultiIndex.from_frame(one.pairs[["origin", "destination"]]).get_indexer(pd.MultiIndex.from_frame(rows.loc[mine, ["origin", "destination"]]))
-            logsum[mine] = one.logsum[at]
-        return found, logsum
+        return found, per_row(rows, found, "logsum")
 
     def values(self, class_id, one):
         """The values a skim sums along a pair's cheapest route, per route of `one` (the class's sets, `sets`), by
@@ -452,6 +478,17 @@ class RouteSource:
                 cost = cost[taken]
             out[class_id] = (graph, routes, cost)
         return out
+
+
+def per_row(rows, found, name):
+    """Each demand row's value `name` (`logsum`, `least`) of its pair's set in `found` (`RouteSource.sets` of the rows'
+    pairs), infinite for a row of a class without sets."""
+    out = np.full(len(rows), np.inf)
+    for class_id, one in found.items():
+        mine = (rows["class_id"] == class_id).to_numpy()
+        at = pd.MultiIndex.from_frame(one.pairs[["origin", "destination"]]).get_indexer(pd.MultiIndex.from_frame(rows.loc[mine, ["origin", "destination"]]))
+        out[mine] = getattr(one, name)[at]
+    return out
 
 
 class TransitChoice:

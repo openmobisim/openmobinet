@@ -173,7 +173,7 @@ def test_the_record_of_an_equilibrium_holds_the_settings_of_the_congestion():
     settings = run(two_links(), max_iterations=7, threads=1).record["settings"]
     assert settings == {
         "routes": "shortest", "congestion": True, "method": "biconjugate_frank_wolfe", "objective": "user", "bpr_alpha": 0.15,
-        "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "max_seconds": 3600.0, "nest_scale": 0.5, "max_routes": 6,
+        "bpr_beta": 4.0, "max_iterations": 7, "gap": 1e-4, "max_seconds": 3600.0, "max_routes": 6,
         "route_cost_tolerance": 0.0001, "skim_pairs": "demand", "threads": 1,
     }  # fmt: skip
 
@@ -183,11 +183,12 @@ SEARCH = ("route_set_size", "link_penalty", "path_size_penalty")
 
 @pytest.mark.parametrize("skim_pairs", ["demand", "all"])
 def test_the_record_of_an_equilibrium_names_what_its_skims_depend_on(skim_pairs):
-    # A pair with demand: the logsum over the routes the DUE used, at nest_scale, of its max_routes picked at
+    # A pair with demand: the cost of the cheapest of the routes the DUE used, of its max_routes picked at
     # route_cost_tolerance. Every pair (`all`): also the search of a pair without demand, route_set_size routes that
-    # differ by link_penalty and path_size_penalty. The defaults: 0.5, 6, 0.0001; 6, 0.2, 0.
+    # differ by link_penalty and path_size_penalty. The DUE has no logsum, so nest_scale is never read. The defaults:
+    # 6, 0.0001; 6, 0.2, 0.
     settings = run(two_links(), max_iterations=3, skim_pairs=skim_pairs).record["settings"]
-    expected = {"nest_scale": 0.5, "max_routes": 6, "route_cost_tolerance": 0.0001}
+    expected = {"nest_scale": None, "max_routes": 6, "route_cost_tolerance": 0.0001}
     expected |= dict(zip(SEARCH, (6, 0.2, 0.0))) if skim_pairs == "all" else dict.fromkeys(SEARCH)
     assert {name: settings.get(name) for name in expected} == expected
 

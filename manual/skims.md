@@ -14,15 +14,18 @@ A skim gives each pair two costs, neither with the mode's alternative-specific c
   route-set search; below): at free-flow times before an assignment, at the times its last iteration ended with
   after it. `time_min`, `length_m` and the other attributes are summed along that same route. Under a route-based
   SUE or a system optimum a cheaper path may lie outside the set, so that `cost` can lie above the least-cost path.
+  For a mode by shortest routes `cost` is the value the choice of mode takes (below).
 - **`logsum`**: the cost of the pair's set of routes as travellers perceive it,
   $-\frac{1}{\mu}\ln\sum_r \exp(-\mu\, c_r - b\,\ln PS_r)$, with $b$ the class's `<mode>_ln_path_size` and $PS_r$
-  the route's path size (see [The choice of mode](mode-choice)). For a pair with
+  the route's path size (see [The choice of mode](mode-choice)), only for a mode whose routes are chosen by a logit:
+  cars at the SUE or by the stochastic assignment (`routes = "logit"`), bikes by the logit, and transit. A mode by
+  shortest routes (cars under the DUE or all-or-nothing, walking, bikes by `shortest`) has no logsum: its travellers
+  take the cheapest route, so its `logsum` is empty (missing) and the choice of mode takes its `cost`. For a pair with
   demand, the set is the routes its assignment used (at most `max_routes`, those of lowest cost at the final
   times): the logsum the choice of mode takes. For a pair without demand, and before any assignment, the set is
   that of the route-set search of a fixed set of `route_set_size` routes (see [Route sets](route-sets)), done at
   the last costs, and of them the `max_routes` of lowest cost; after a route-based SUE the search is done at
-  free-flow cost, as that SUE made the sets of the pairs with demand, and costed at the last costs. Walkers take
-  their shortest path alone, so walking's logsum is its cost.
+  free-flow cost, as that SUE made the sets of the pairs with demand, and costed at the last costs.
 
 A logsum is the expected satisfaction of a choice among routes, written as a cost: every route's cost counts, and
 more routes of similar cost make it better (lower). So compare the logsums of two runs only over the same routes.
@@ -30,9 +33,8 @@ Under the route-based SUE (`route_set = "fixed"`) every pair, with demand or wit
 made with at free flow, so its logsum moves only with those routes' costs, never by a change of routes: on both
 built-in cases every car logsum of a pair with demand gets worse at demand x1.5 and again at x2, none better, and on
 Delft (one class choosing among the four modes) no pair's car logsum, with demand or without, gets better from
-demand x0.5 to x1. Under the DUE (the routes
-its equilibrium uses, which congestion brings into use one by one) and the link-based SUE (whose sets grow with
-congestion), and for a pair without demand under them (its routes searched at each run's own costs), the set
+demand x0.5 to x1. Under the link-based SUE (whose sets grow with
+congestion), and for a pair without demand under it (its routes searched at each run's own costs), the set
 changes from one run to another: such a logsum can get better while every one of its routes gets worse.
 
 openmobinet gives skims in two ways:
@@ -45,7 +47,8 @@ openmobinet gives skims in two ways:
   pair of zones (transit with its lines, `transit=`), at free-flow times or at the link times given (a Series of minutes by `link_id`, such as a result's
   congested car times); its logsums are those of the route-set search at those times, with the settings of
   `omn.assign` that it reads (`route_set_size`, `max_routes`, `route_cost_tolerance`, `nest_scale`, `link_penalty`,
-  `path_size_penalty`, `intrazonal_factor`; walking, on its shortest path alone, reads `intrazonal_factor` only);
+  `path_size_penalty`, `intrazonal_factor`; walking, on its shortest path alone and without a logsum, reads
+  `intrazonal_factor` only);
   for transit, with those of `omn.assign_transit` (`wait_factor`, `tie_tolerance`, `route_set_size`, `max_routes`,
   `nest_scale`, `intrazonal_factor`). It comes from no assignment: any other setting of one (`gap`, `method`,
   `routes` for cars and bikes, `skim_pairs`, and so on) is ignored and warned of once, by name
@@ -55,15 +58,15 @@ openmobinet gives skims in two ways:
 | Setting | Unit | Default | Meaning |
 |---|---|---|---|
 | `skim_pairs` | none | `demand` | The pairs a model's skims hold, and nothing else: `demand`, those with demand of the mode and class; `demand_and_inside`, those and each zone to itself with trips of the mode and class; `all`, every pair of zones, each zone to itself among them, for every class. Whether `omn.run` chooses the mode of the trips inside one zone is `intrazonal_trips` (see [The choice of mode](mode-choice)): left out, they are no mode's trips, and `demand_and_inside` then holds the pairs of `demand` (warned, `settings_ignored`). |
-| `intrazonal_factor` | none | 0.5 | A zone to itself, which no route joins: each value (cost, time, length, the other columns) is this factor times that of the zone nearest by cost, and its logsum is its cost. |
+| `intrazonal_factor` | none | 0.5 | A zone to itself, which no route joins: each value (cost, time, length, the other columns) is this factor times that of the zone nearest by cost, and its logsum (for a mode that has one) is its cost. |
 
 ## The columns
 
 | Column | Unit | Meaning |
 |---|---|---|
 | `origin`, `destination`, `class_id`, `mode` | text | The pair of zones, the class and the mode. |
-| `cost` | cost units | The cost of the cheapest route of the pair's set (above), which can lie above the least-cost path; for transit its cheapest transit route, each line with its own wait. |
-| `logsum` | cost units | The logsum over the pair's routes (above); for transit over the `max_routes` cheapest of its `route_set_size` cheapest transit routes. |
+| `cost` | cost units | The cost of the cheapest route of the pair's set (above), which can lie above the least-cost path; for transit its cheapest transit route, each line with its own wait. For a mode by shortest routes, the value of the mode in the choice of mode. |
+| `logsum` | cost units | The logsum over the pair's routes (above); for transit over the `max_routes` cheapest of its `route_set_size` cheapest transit routes. Empty (missing) for a mode by shortest routes, which has none. |
 | `time_min` | min | The minutes along that cheapest route; for transit the minutes walked, waited and ridden along it. |
 | `length_m` | m | The metres along that cheapest route; missing for transit. |
 | other columns | the column's own | Each link column that enters the class's cost (a `<mode>.<column>` coefficient, a toll's `car.toll_eur` among them), summed along that cheapest route. |
@@ -91,14 +94,15 @@ print(pair[["mode", "cost", "logsum", "time_min", "length_m"]].round(3).to_strin
    mode   cost  logsum  time_min  length_m
     car  1.094   0.760    10.938    6000.0
    bike  2.400   1.659    24.000    6000.0
-   walk 12.375  12.375    75.000    6000.0
+   walk 12.375     NaN    75.000    6000.0
 transit  7.662   7.230    50.000       NaN
 ```
 
 The car's cost, 1.094, is that of its cheapest route at the run's final times (10.94 minutes at 0.1 per minute); its
 logsum, 0.760, is over the routes its link-based SUE used (the default for cars), the value the choice of mode
 took (the `modes` table's `logsum`). It lies below the cost because the set holds several routes of nearly equal
-cost (see [The choice of mode](mode-choice)). Transit's cheapest route walks 25 minutes to its stop, waits 5, rides
+cost (see [The choice of mode](mode-choice)). Walking, on its shortest path, has no logsum: its cost, 12.375, is
+its value in the choice of mode. Transit's cheapest route walks 25 minutes to its stop, waits 5, rides
 7.5 and walks 12.5 to the destination (its parts in the skims); its logsum, 7.230, is the choice of mode's; the
 optimal strategy's expected cost, `strategy_cost`, is 7.662 here too, since its strategy boards one line. The car skims of every
 pair of zones, at free-flow times and at the run's congested times:
@@ -128,9 +132,11 @@ omn.plot.od_matrix(congested, value="time_min", class_id="car-bike-transit")
 ## What a skim leaves out
 
 - **A zone to itself** has no route: each of its values is `intrazonal_factor` (0.5) times that of the zone nearest
-  to it by cost among every zone (also with `skim_pairs="demand_and_inside"`), and its logsum is its cost. Its trips
+  to it by cost among every zone (also with `skim_pairs="demand_and_inside"`), and its logsum (for a mode that has
+  one) is its cost. Its trips
   are kept in the demand and never assigned.
-- **A pair without a route** by the mode has an infinite cost and logsum and missing sums.
+- **A pair without a route** by the mode has an infinite cost and logsum (no logsum for a mode by shortest routes)
+  and missing sums.
 - **A class without trips** whose cost names a link column the links lack is left out of the skims of every pair,
   with the warning `classes_without_cost`.
 - **The classes** each have their own skims, since each prices the same route by its own coefficients; the time

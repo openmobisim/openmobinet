@@ -256,9 +256,10 @@ further, as the noise floor below which a benefit cannot be told from noise (see
 
 ### Comparing logsums over route sets that differ
 
-**What goes wrong.** A logsum gets better (lower) with every route of similar cost added. Under the DUE and the
-link-based SUE (the cars' default), a pair's routes change from one run to another, so its logsum can get better
-while the cost of its cheapest route rises.
+**What goes wrong.** A logsum gets better (lower) with every route of similar cost added. Under the link-based SUE
+(the cars' default), a pair's routes change from one run to another, so its logsum can get better while the cost of
+its cheapest route rises. (Under the DUE there is no logsum: the choice of mode takes the cost of the cheapest
+route.)
 
 **How to notice it.** Nothing warns. The two runs' `routes` tables hold other routes for the same pair, and the
 record's settings name `route_set` `grown` (`result.record["settings"]["car"]` after `omn.run`). On DOTNET, cars

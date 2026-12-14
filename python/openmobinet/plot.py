@@ -670,8 +670,8 @@ def mode_shares(result, by=None, ax=None, path=None):
 
 
 def _tree_rows(result, origin, destination, class_id):
-    """The pair's trips per mode (trips, the trip-weighted logsum and time, the time from the skims; the ASC where it
-    is the same for every class, else `asc_differs`) and, per mode with routes, its routes (trips, probability within
+    """The pair's trips per mode (trips, the trip-weighted logsum, least cost and time, the time from the skims; the
+    ASC where it is the same for every class, else `asc_differs`) and, per mode with routes, its routes (trips, probability within
     the mode, time; a transit route is its rides), the classes added unless `class_id` names one."""
     modes = result.modes
     mine = modes[(modes["origin"] == str(origin)) & (modes["destination"] == str(destination))]
@@ -687,13 +687,16 @@ def _tree_rows(result, origin, destination, class_id):
         mine = mine.assign(time_min=np.nan)
     weighted = mine.assign(
         weighted=mine["trips_per_h"] * mine["logsum"].where(np.isfinite(mine["logsum"]), np.nan),
+        least_weighted=mine["trips_per_h"] * (mine["cost"].where(np.isfinite(mine["cost"]), np.nan) if "cost" in mine.columns else np.nan),
         asc_weighted=mine["trips_per_h"] * mine["asc"],
         timed=mine["trips_per_h"] * mine["time_min"],
     )
     by_mode = weighted.groupby("mode", sort=False).agg(
-        trips=("trips_per_h", "sum"), weighted=("weighted", "sum"), asc_weighted=("asc_weighted", "sum"), timed=("timed", lambda t: t.sum(min_count=1))
-    )
+        trips=("trips_per_h", "sum"), weighted=("weighted", lambda t: t.sum(min_count=1)), least_weighted=("least_weighted", lambda t: t.sum(min_count=1)),
+        asc_weighted=("asc_weighted", "sum"), timed=("timed", lambda t: t.sum(min_count=1)),
+    )  # fmt: skip
     by_mode["logsum"] = by_mode["weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)
+    by_mode["least_cost"] = by_mode["least_weighted"] / by_mode["trips"].where(by_mode["trips"] > 0)
     # The ASC is shown only where every class added has the same one: a mean of different ASCs explains no share,
     # so the tree says that they differ.
     same = (mine.groupby("mode", sort=False)["asc"].nunique() == 1).reindex(by_mode.index, fill_value=False)
@@ -719,7 +722,8 @@ def _tree_rows(result, origin, destination, class_id):
 
 def choice_tree(result, origin, destination, class_id=None, shown_routes=6, ax=None, path=None):
     """The choice of one pair of zones as a tree: its trips per hour, split by mode (each mode's share of the trips
-    and its logsum, and its ASC when it is not 0 and the same for every class, "ASC differs by class" when the classes
+    and its logsum, or its least cost for a mode by shortest routes, which has no logsum, and its ASC when it is not 0
+    and the same for every class, "ASC differs by class" when the classes
     added have different ones, from the `modes` table), then, for the modes with routes in the
     `routes` table, by route (each route's probability within its mode and its time; the `shown_routes` likeliest,
     the others together). A mode without routes there shows its time from the `skims` (for transit by optimal
@@ -756,7 +760,7 @@ def choice_tree(result, origin, destination, class_id=None, shown_routes=6, ax=N
     root = np.mean([at[mode] for mode in by_mode.index])
     for mode, row in by_mode.iterrows():
         branch(0.0, root, 1.5, at[mode], row["trips"], colors[mode])
-        cost = "" if not np.isfinite(row["logsum"]) else f" · logsum {row['logsum']:.2f}"
+        cost = f" · logsum {row['logsum']:.2f}" if np.isfinite(row["logsum"]) else f" · least cost {row['least_cost']:.2f}" if np.isfinite(row["least_cost"]) else ""
         if row["asc_differs"]:
             cost += " · ASC differs by class"
         elif np.isfinite(row["asc"]) and row["asc"] != 0:

@@ -191,20 +191,21 @@ def test_one_network_keeps_the_sets_of_each_penalty_apart():
 @pytest.mark.parametrize("link_penalty", [0.0, 0.3])
 def test_the_mode_loop_costs_cars_at_due_by_the_routes_the_due_used_whatever_the_penalty(link_penalty):
     # Cars at DUE without congestion to speak of: every load of the DUE takes the 10 min route, which is the only
-    # route the DUE uses, so the cost of the mode is that route's, whatever the penalty of a route set.
+    # route the DUE uses, so the cost of the mode, its least cost, is that route's, whatever the penalty of a route set.
     case = side_step()
     demand = omn.Demand.from_table(case.demand.table.assign(modes="car"), case.network)
     result = quietly(omn.run, case.network, demand, routes={"car": "shortest"}, max_routes=2, link_penalty=link_penalty)
-    assert result.modes["logsum"].iloc[0] == pytest.approx(10.0, abs=1e-6)
+    assert result.modes["cost"].iloc[0] == pytest.approx(10.0, abs=1e-6)
 
 
 def test_a_run_records_the_route_set_settings_of_cars_and_bikes():
-    # A car under DUE is costed in the mode choice by at most `max_routes` of the routes it used: its record says
-    # how many, as a bike's does.
+    # A car under DUE is costed in the mode choice by the cheapest of at most `max_routes` of the routes it used: its
+    # record says how many, as a bike's does; a bike by the logit also names its scale, a car under the DUE (no
+    # logsum) none.
     case = side_step()
     settings = quietly(omn.run, case.network, case.demand, routes={"car": "shortest"}, max_routes=2, link_penalty=0.3).record["settings"]
-    for mode in ("car", "bike"):
-        assert {name: settings[mode][name] for name in ("max_routes", "nest_scale")} == {"max_routes": 2, "nest_scale": 0.5}
+    named = {mode: {name: settings[mode].get(name) for name in ("max_routes", "nest_scale")} for mode in ("car", "bike")}
+    assert named == {"car": {"max_routes": 2, "nest_scale": None}, "bike": {"max_routes": 2, "nest_scale": 0.5}}
 
 
 def test_a_route_based_sue_records_its_route_set_as_fixed():
@@ -228,7 +229,7 @@ def test_walking_is_costed_by_its_shortest_path_alone():
     links = {**side_step_links(), "modes": "walk", "walk_speed_km_h": 5.0}
     case = case_of(SIDE_STEP_NODES, links, modes="walk")
     result = quietly(omn.run, case.network, case.demand)
-    assert result.modes["logsum"].iloc[0] == pytest.approx(30.0, abs=1e-9)
+    assert result.modes["cost"].iloc[0] == pytest.approx(30.0, abs=1e-9)
 
 
 def test_walking_asked_by_logit_is_costed_by_its_shortest_path_and_warned_once():
@@ -239,7 +240,7 @@ def test_walking_asked_by_logit_is_costed_by_its_shortest_path_and_warned_once()
     with pytest.warns(omn.TableWarning, match="^walking_by_logit") as caught:
         result = omn.run(case.network, case.demand, routes={"walk": "logit"})
     said = [one for one in caught if str(one.message).startswith("walking_by_logit")]
-    assert (result.modes["logsum"].iloc[0], len(said)) == (pytest.approx(30.0, abs=1e-9), 1)
+    assert (result.modes["cost"].iloc[0], len(said)) == (pytest.approx(30.0, abs=1e-9), 1)
 
 
 @pytest.mark.parametrize("value", [True, "0.2"])

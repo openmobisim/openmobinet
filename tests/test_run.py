@@ -12,7 +12,7 @@ import pytest
 import openmobinet as omn
 
 DEMAND_COLUMNS = ["origin", "destination", "class_id", "modes", "trips_per_h"]
-MODES_COLUMNS = ["origin", "destination", "class_id", "modes", "mode", "logsum", "asc", "share", "trips_per_h"]
+MODES_COLUMNS = ["origin", "destination", "class_id", "modes", "mode", "cost", "logsum", "asc", "share", "trips_per_h"]
 #: Ten minutes cost 1 by car and by bike (openmobisim's coefficients); the others are 0 unless a test gives them.
 TENTH = {"car_drive_min": 0.1, "bike_ride_min": 0.1}
 
@@ -210,8 +210,8 @@ def test_the_mode_loops_row_holds_the_cars_last_relative_gap():
 # min at free flow, 132.5 min at the final times) or by two direct links of 15 and 16 min without a capacity. The
 # first load puts the 10 on the route by A; at its times the second puts them on the 15 min link, and the line
 # search steps all the way there (the slope, 10 * (15 - 1 - t_ab) with t_ab over 131 min, is below zero), so the
-# route by A keeps no weight. The DUE uses the 15 min link alone: the car's cost is 0.1 * 15 = 1.5. (By a set of
-# two routes at the final times it would be 1.5 - 0.5 ln(1 + exp(-0.2)); at free-flow costs about 1.1.)
+# route by A keeps no weight. The DUE uses the 15 min link alone: the car's cost, its least cost (a car under the
+# DUE has no logsum), is 0.1 * 15 = 1.5 (at free-flow costs about 1.1).
 def test_a_car_at_due_is_costed_by_the_routes_its_due_used_at_the_final_costs():
     points = {"A": 0.0, "B": 3000.0, "C": -500.0}
     links = [car("ab", 10.0, 1000.0), car("ca", 1.0, up="C", down="A"), car("cb15", 15.0, up="C"), car("cb16", 16.0, up="C")]
@@ -220,7 +220,7 @@ def test_a_car_at_due_is_costed_by_the_routes_its_due_used_at_the_final_costs():
     network = omn.Network.from_tables(nodes, pd.DataFrame(links), zones)
     rows = [("A", "B", "c", "car", 3000.0), ("C", "B", "c", "car", 10.0)]
     modes = run(network, rows, {**TENTH, "car_ln_path_size": 0.0}, routes={"car": "shortest"}, max_routes=2).modes
-    assert float(modes[modes["origin"] == "C"]["logsum"].iloc[0]) == pytest.approx(1.5, rel=1e-12)
+    assert float(modes[modes["origin"] == "C"]["cost"].iloc[0]) == pytest.approx(1.5, rel=1e-12)
 
 
 # Cars by logit routes in the loop: the stochastic equilibrium of two links side by side, 10 and 12 min, 1 000 veh/h
@@ -294,7 +294,8 @@ def test_a_modes_cost_holds_the_path_size_term():
     assert logsum_of(result, "bike") == pytest.approx(2.4 - 0.5 * math.log(8.0 / 3.0), rel=1e-12)
 
 
-# One route per mode (`max_routes` 1): every mode's logsum is its least cost, and its ASC is apart. Car: links of 10 and 12 min (0.1 per minute): 1.0. Bike: 3 and 3.5 km, 12 and 14 min: 1.2. Walk: 3 km,
+# One route per mode (`max_routes` 1): the logsum of each mode that has one is its least cost (walking, on its shortest
+# path, has none), and its ASC is apart. Car: links of 10 and 12 min (0.1 per minute): 1.0. Bike: 3 and 3.5 km, 12 and 14 min: 1.2. Walk: 3 km,
 # 37.5 min at 4.8 km/h, 0.165 per minute: 6.1875, and an ASC of 0.5. Transit: stops on A and B; line L every 10 min
 # in 6 min (a wait of 5 min), line K every 20 min in 5 min (a wait of 10 min), 0.1 per minute riding and waiting:
 # L costs 0.5 + 0.6 = 1.1, K 1.0 + 0.5 = 1.5, and an ASC of 0.25.
@@ -313,11 +314,18 @@ def four_modes():
     return network, transit, coefficients
 
 
-def test_with_one_route_every_modes_logsum_is_its_least_cost():
+def test_with_one_route_a_modes_logsum_is_its_least_cost():
     network, transit, coefficients = four_modes()
     result = run(network, [("A", "B", "c", "car;bike;walk;transit", 100.0)], coefficients, transit, max_routes=1)
-    logsums = result.modes.set_index("mode")["logsum"].to_dict()
-    assert logsums == pytest.approx({"car": 1.0, "bike": 1.2, "walk": 37.5 * 0.165, "transit": 1.1}, rel=1e-12)
+    logsums = result.modes.set_index("mode")["logsum"].dropna().to_dict()
+    assert logsums == pytest.approx({"car": 1.0, "bike": 1.2, "transit": 1.1}, rel=1e-12)
+
+
+def test_the_modes_table_gives_each_modes_least_cost():
+    # Walking's 6.1875 among them: the value its choice took, as it has no logsum.
+    network, transit, coefficients = four_modes()
+    result = run(network, [("A", "B", "c", "car;bike;walk;transit", 100.0)], coefficients, transit, max_routes=1)
+    assert result.modes.set_index("mode")["cost"].to_dict() == pytest.approx({"car": 1.0, "bike": 1.2, "walk": 37.5 * 0.165, "transit": 1.1}, rel=1e-12)
 
 
 def test_the_modes_table_gives_each_modes_asc_apart():
@@ -641,3 +649,45 @@ def test_a_run_by_default_assigns_cars_at_the_link_based_sue():
     network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)])
     settings = run(network, [("A", "B", "c", "car", 2000.0)]).record["settings"]["car"]
     assert (settings["routes"], settings["route_set"]) == ("logit", "grown")
+
+
+# Two equal car routes under the DUE: a mode by shortest routes has no logsum, and
+# the choice of mode takes its least cost. Two car links side by side, 10 min and 1 000 veh/h each, and a bike link of
+# 3 km (12 min, cost 1.2); 2 000 trips/h by car or bike, 0.1 per minute. At the DUE the car trips 2 000 s split evenly,
+# 1 000 s on each link, so both routes cost c(s) = 0.1 * t(1 000 s) and the car's value in the choice is c(s), not
+# the logsum of the two routes, c(s) - nest_scale ln 2. The fixed point:
+#     s = 1 / (1 + exp(c(s) - 1.2)),     t(x) = 10 * (1 + 0.15 * (x / 1 000)^4),
+# found by bisection. (With the logsum the car's share would be about 0.08 higher.) The loop runs 100 mode iterations,
+# as test 7's comes within 0.0001 of its fixed point.
+def two_equal_car_routes_or_bike():
+    network = network_of([car("one", 10.0, 1000.0), car("two", 10.0, 1000.0), bike("bike", 3000.0)])
+    return run(network, [("A", "B", "c", "car;bike", 2000.0)], {**TENTH, "car_ln_path_size": 0.0}, routes={"car": "shortest"}, gap=1e-10, max_iterations=10000, mode_iterations=100, mode_gap=0.0)
+
+
+def equal_routes_fixed_point():
+    def share_at(s):
+        return 1.0 / (1.0 + math.exp(0.1 * bpr(10.0, 1000.0 * s, 1000.0) - 1.2))
+
+    low, high = 0.0, 1.0
+    for _ in range(200):
+        middle = 0.5 * (low + high)
+        low, high = (middle, high) if middle < share_at(middle) else (low, middle)
+    return 0.5 * (low + high)
+
+
+@pytest.fixture(scope="module")
+def equal_routes_by_due():
+    return two_equal_car_routes_or_bike()
+
+
+def test_under_the_due_the_car_of_two_equal_routes_takes_their_cost_in_the_choice_not_a_logsum(equal_routes_by_due):
+    by_hand = 0.1 * bpr(10.0, 1000.0 * equal_routes_fixed_point(), 1000.0)
+    assert equal_routes_by_due.modes.set_index("mode").loc["car", "cost"] == pytest.approx(by_hand, rel=1e-5)
+
+
+def test_under_the_due_two_equal_car_routes_share_the_modes_at_the_fixed_point_of_their_cost(equal_routes_by_due):
+    assert share_of(equal_routes_by_due, "car") == pytest.approx(equal_routes_fixed_point(), abs=1e-4)
+
+
+def test_under_the_due_the_modes_table_holds_no_logsum_for_the_car(equal_routes_by_due):
+    assert math.isnan(equal_routes_by_due.modes.set_index("mode").loc["car", "logsum"])
