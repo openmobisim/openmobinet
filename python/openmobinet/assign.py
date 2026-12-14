@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from openmobinet import _core, costs, tables
+from openmobinet import _core, costs, route_sets, tables
 from openmobinet.classes import Classes
 from openmobinet import logit
 from openmobinet.graph import mode_graph, stopped_by, thread_count
@@ -48,9 +48,13 @@ DEFAULTS = {
     "search_gap": 1e-3,
     "search_routes": 1,
     "seed_routes": 0,
+    "cap_routes": 0,
+    "at_cap": "keep",
+    "join_rule": "new",
     "skim_pairs": "demand",
     "intrazonal_factor": 0.5,
     "threads": 0,
+    **route_sets.DEFAULTS,  # how a route set is made beyond the penalty search (the manual's page Route sets)
 }
 #: The words a setting may take.
 CHOICES = {
@@ -58,6 +62,8 @@ CHOICES = {
     "method": ("frank_wolfe", "biconjugate_frank_wolfe", "msa"),
     "objective": ("user", "system"),
     "route_set": ("fixed", "grown"),
+    "at_cap": ("keep", "replace"),
+    "join_rule": ("new", "cheaper"),
     "skim_pairs": ("demand", "demand_and_inside", "all"),
 }
 #: The largest share of the point before in a conjugate direction (Mitradjieva and Lindberg 2013: 1 - delta).
@@ -91,7 +97,10 @@ def settings_of(mode, given, counts=None):
     link-based: each pair's set starts from its `search_routes` cheapest routes at free-flow cost, or from the
     `seed_routes` routes the route-set search finds for it there, as for a fixed set of that size, and takes each pair's
     `search_routes` cheapest routes at the costs of an iteration when they are new: whenever the residual on the present
-    sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow)
+    sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow;
+    `join_rule` `cheaper` lets a route join only when it costs no more than its set's costliest (default `new`: every
+    new route); `cap_routes` above 0 is a set's largest size (default 0: none), a new route found for a full set being
+    left out (`at_cap` `keep`, the default) or taking the costliest route's place when it costs less (`replace`))
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
     SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
     keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). Whatever
@@ -101,7 +110,11 @@ def settings_of(mode, given, counts=None):
     hold the pairs with demand (`skim_pairs = "demand"`), also each zone to itself with trips (`"demand_and_inside"`),
     or every pair of zones (`"all"`), a zone to itself costing `intrazonal_factor` (0.5) times the cost to its nearest
     zone. `threads` is 0 for one per core, and a run never
-    uses more threads than the machine has cores, whatever is asked."""
+    uses more threads than the machine has cores, whatever is asked. Where a route set of more than one route is
+    searched (`route_sets.searches`: not by a set that grows by each pair's cheapest route, the cars' default), the
+    settings of `route_sets.DEFAULTS` (`route_generators`, `max_overlap` and the others of the manual's page Route
+    sets) add other generators and filters to the penalty search; at their defaults the sets are the penalty
+    search's."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -138,37 +151,63 @@ def settings_of(mode, given, counts=None):
         raise ValueError(f"settings: nest_scale is {run['nest_scale']}; it is a number above zero")
     if run["routes"] == "logit" and run["congestion"] and run["objective"] == "system":
         raise ValueError("settings: objective 'system' is for shortest routes; logit routes under congestion have no system optimum here")
-    for name, least in (("max_iterations", 1), ("route_set_size", 1), ("max_routes", 1), ("search_routes", 1), ("seed_routes", 0)):
+    for name, least in (("max_iterations", 1), ("route_set_size", 1), ("max_routes", 1), ("search_routes", 1), ("seed_routes", 0), ("cap_routes", 0)):
         whole = isinstance(run[name], (int, np.integer, float)) and float(run[name]).is_integer()
         if isinstance(run[name], bool) or not whole or run[name] < least:
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a whole number, {least} or more")
         run[name] = int(run[name])
+    within_cap(mode, run, counts)
     run["threads"] = thread_count(run["threads"])
-    return run
+    return route_sets.checked(run)
+
+
+def within_cap(mode, run, counts):
+    """What a largest size of the sets that grow (`cap_routes` above 0) asks of two other settings; each change is
+    warned of once and counted in `counts`. A set cannot start from more routes than it may hold: `seed_routes` above
+    the cap becomes the cap. And at a cap of 1 no route takes another's place: one route a pair always carries all
+    the pair's trips, so the residual is zero whatever the route, and the loop would stop right after its first
+    replacements, at flows that are the equilibrium of nothing. `at_cap` `replace` is then taken as `keep`: each
+    pair keeps the route its set starts from, the all-or-nothing loading at free-flow costs.
+
+    `replace` is an experiment. The set it ends on can be worse for the travellers than the one `keep` holds: a route
+    that carries nothing looks cheap under congestion, so the route that leaves is not always the worse of the two,
+    and it may not come back (`logit.RouteSet.add`)."""
+    if not (run["routes"] == "logit" and run["route_set"] == "grown" and run["cap_routes"] > 0):
+        return
+    if run["seed_routes"] > run["cap_routes"]:
+        about = f"mode asked for route sets that start from more routes (`seed_routes` {run['seed_routes']}) than a set may hold (`cap_routes` {run['cap_routes']}): the sets start from `cap_routes` routes"
+        tables.warn(counts, "seed_above_cap", [mode], about)
+        run["seed_routes"] = run["cap_routes"]
+    if run["cap_routes"] == 1 and run["at_cap"] == "replace" and run["congestion"]:
+        about = "mode asked for sets of one route in which a new route takes the place of the costliest (`cap_routes` 1, `at_cap` replace): one route a pair has no equilibrium to find, so each pair keeps the route its set starts from (`at_cap` keep), an all-or-nothing loading"
+        tables.warn(counts, "replace_at_a_cap_of_one", [mode], about)
+        run["at_cap"] = "keep"
 
 
 def settings_used(run):
     """The settings a run used, for its record: those of the congestion only under congestion, those of the logit
     only under logit routes; there `route_set` always (`fixed` or `grown`), the settings of a set that grows only
-    when it does, and `step_exponent` for successive averages, `method` for another method. On shortest routes (no
-    logsum: a pair's skim is its least cost), also those its skims' costs depend on (`max_routes`,
-    `route_cost_tolerance`): under congestion (the DUE, the system optimum: the cheapest of the routes it used, of
-    those `loads.picked` takes), and with the skims of pairs without demand, with congestion or without, those and
-    the search's (`route_set_size`, `link_penalty`, `path_size_penalty`). Without congestion a pair with demand has
-    one route, whose cost is its skim."""
+    when it does (those of its searches only under congestion, `at_cap` only with a largest size), and
+    `step_exponent` for successive averages, `method` for another method. On shortest routes (no logsum: a pair's
+    skim is its least cost), also those its skims' costs depend on (`max_routes`, `route_cost_tolerance`): under
+    congestion (the DUE, the system optimum: the cheapest of the routes it used, of those `loads.picked` takes), and
+    with the skims of pairs without demand, with congestion or without, those and the search's (`route_set_size`,
+    `link_penalty`, `path_size_penalty`). The settings of a route set's recipe are named only where a search reads
+    them (`route_sets.settings_read`). Without congestion a pair with demand has one route, whose cost is its skim."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
-        grown = ["search_routes", "seed_routes"] if run["route_set"] == "grown" else []
+        grown = ["search_routes", "seed_routes", "cap_routes"] if run["route_set"] == "grown" else []
         used += ["route_set", "nest_scale", "route_set_size", "max_routes", "route_cost_tolerance", "link_penalty", "path_size_penalty", *grown]
         if run["congestion"]:
             used += ["bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds", "step_exponent" if run["method"] == "msa" else "method"]
-            used += ["search_gap"] if grown else []
+            used += ["search_gap", "join_rule", *(["at_cap"] if run["cap_routes"] > 0 else [])] if grown else []
     else:
         searched = run["skim_pairs"] != "demand"  # the skims of pairs without demand: a search, its cheapest route
         if run["congestion"]:
             used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
         used += ["max_routes", "route_cost_tolerance"] if run["congestion"] or searched else []
         used += ["route_set_size", "link_penalty", "path_size_penalty"] if searched else []
+    used += route_sets.settings_read(run)  # none where no route set is searched, and none at the recipe's defaults
     used += ["skim_pairs", "intrazonal_factor"] if run["skim_pairs"] != "demand" else ["skim_pairs"]
     return {name: run[name] for name in [*used, "threads"]}
 
@@ -422,7 +461,8 @@ class Problem:
     def route_set(self, c, k):
         """Class c's `k` routes of each pair at its free-flow cost (`logit.route_set`)."""
         penalty = (self.run["link_penalty"], self.run["path_size_penalty"])
-        return logit.route_set(self.network, self.graph, self.per_minute[c] * self.free_flow + self.other_cost[c], *self.ends[c], k, self.run["threads"], penalty=penalty)
+        cost = self.per_minute[c] * self.free_flow + self.other_cost[c]
+        return logit.route_set(self.network, self.graph, cost, *self.ends[c], k, self.run["threads"], penalty=penalty, recipe=route_sets.recipe_of(self.run))
 
 
 def on_links(sets, flows):
@@ -448,12 +488,16 @@ def grown_routes(p, sets, felt):
     """SUE, link-based: each pair's `search_routes` cheapest loopless routes at the times `felt` join its set
     when they are new (one: its cheapest route; more: `logit.route_set` at those costs, without a penalty). The
     sets start from those routes at free-flow times, or from the `seed_routes` routes the route-set search finds
-    for the pair at free-flow cost. Returns the sets and the number of routes added."""
+    for the pair at free-flow cost. `join_rule`, `cap_routes` and `at_cap` may hold a route found back, or give it
+    the place and the flow of the set's costliest route (`logit.RouteSet.add`); the joining rule is for the routes of
+    a search, not for those a set starts from. Returns the sets and the number of routes that joined."""
     run = p.run
     if sets is None and run["seed_routes"] > 0:
         return {c: p.route_set(c, run["seed_routes"]) for c in p.ids}, 0
-    if sets is None:
+    start = sets is None
+    if start:
         sets = {c: logit.RouteSet(len(p.free_flow), [[] for _ in p.trips[c]], p.lengths) for c in p.ids}
+    rules = {"cap": run["cap_routes"], "replace": run["at_cap"] == "replace", "cheaper": run["join_rule"] == "cheaper" and not start}
     added = 0
     for c in p.ids:
         cost = p.per_minute[c] * felt + p.other_cost[c]
@@ -461,9 +505,9 @@ def grown_routes(p, sets, felt):
             lengths, arcs = p.graph.paths_arcs(cost, *p.ends[c], run["threads"])
             pair = np.arange(len(lengths))
         else:  # costs met once: the routes are not kept with the network
-            found = logit.route_set(p.network, p.graph, cost, *p.ends[c], run["search_routes"], run["threads"], store={})
+            found = logit.route_set(p.network, p.graph, cost, *p.ends[c], run["search_routes"], run["threads"], store={}, recipe=route_sets.recipe_of(run))
             pair, lengths, arcs = found.pair, np.diff(found.first_entry), found.arcs
-        added += sets[c].add(pair, lengths, arcs)
+        added += sets[c].add(pair, lengths, arcs, cost, **rules)
     return sets, added
 
 
@@ -583,6 +627,9 @@ def iterate(p, find, watch=None):
             sets, added = find(p, sets, felt)
             if added:  # new routes start without flow; the objective has changed, so the next move is plain
                 flows = {c: np.concatenate([flows[c], np.zeros(sets[c].n_routes - len(flows[c]))]) for c in p.ids}
+                if run["at_cap"] == "replace":  # a route that took another's place has its flow: other links carry it
+                    total = p.car_equivalents(on_links(sets, flows))
+                    felt = p.felt_time(total)
                 previous, before, last_growth = None, None, n
                 if np.isfinite(run["search_gap"]):  # successive averages count their steps again from a growth
                     counted_from = n - 1
@@ -653,14 +700,15 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
 
     The SUE's route sets (`route_set`): route-based, each pair's `route_set_size` routes made once at free-flow cost;
     link-based, sets that grow by each pair's cheapest routes (`grown_routes`), every route found keeping its
-    flow. Without congestion the loop returns the point at free-flow times.
+    flow, up to `cap_routes` routes a pair when that is set. Without congestion the loop returns the point at free-flow times.
 
     Returns a namespace: `flows` (each class's flow on the mode's links, in the order of `graph.link_rows`),
     `times` (the links' real times at those flows), `iterations` (the rows of the `iterations` table, whose
     `objective` is Beckmann's under DUE when every class counts as one car), `mix` (DUE: the weight of each load in
     the flows and the times it was made at, from which a pair's routes are found again, `openmobinet.loads`),
     `routes` (SUE: per class its route set, its pairs, its route flows and their probabilities at the final times),
-    `grown` (link-based SUE: the routes found and the iteration of the last growth) and `stopped_by` (what stopped the loop:
+    `grown` (link-based SUE: the routes in the sets, the iteration of the last growth and, with `cap_routes`, the sets
+    that are full, the routes left out and the routes that took another's place) and `stopped_by` (what stopped the loop:
     `stopped_by` in `openmobinet.graph`; None without congestion). `watch(n, x, numbers)` is called at every
     iteration with the flows and a dict of `gap` and, under DUE, `objective`, `cost_of_flows` (sum x * m) and
     `cost_of_least` (sum y * m).
@@ -670,6 +718,9 @@ def equilibrium(network, classes, graph, rows, run, watch=None):
     state, grown = iterate(p, find, watch), None
     if find is grown_routes:
         grown = {"routes_found": int(sum(state.sets[c].n_routes for c in p.ids)), "last_growth": state.last_growth}
+        if run["cap_routes"] > 0:  # how often the largest size was met
+            full = sum(int((np.bincount(state.sets[c].pair, minlength=state.sets[c].n_pairs) >= run["cap_routes"]).sum()) for c in p.ids)
+            grown |= {"sets_at_cap": full, "routes_left_out": sum(len(state.sets[c].left_out) for c in p.ids), "routes_replaced": sum(state.sets[c].replaced for c in p.ids)}
     sets, flows = state.sets, state.flows
     on = on_links(sets, flows)
     times = p.real_time(p.car_equivalents(on))
@@ -685,8 +736,11 @@ def assign(network, demand, classes=None, mode="car", **settings):
     Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
     `max_iterations`, `max_seconds`, `gap`, `nest_scale`, `route_set_size`, `max_routes`, `route_cost_tolerance`,
     `link_penalty`, `path_size_penalty`, `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`,
-    `skim_pairs`, `intrazonal_factor`, `threads`. With shortest routes and
-    without congestion this is the all-or-nothing assignment
+    `cap_routes`, `at_cap`, `join_rule`, `skim_pairs`, `intrazonal_factor`, `threads`, and those that make a route
+    set by other generators and filters (`route_generators`, `route_candidates`, `route_labels`, `route_draws`,
+    `draw_spread`, `draw_congestion`, `draw_congestion_column`, `route_seed`, `route_eliminations`,
+    `max_detour_cost`, `max_detour_length`, `max_overlap`, `parallel_routes`, `route_selection`). With shortest
+    routes and without congestion this is the all-or-nothing assignment
     at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
     With logit routes the trips of a pair spread over its route set: one loading without congestion, the
     stochastic user equilibrium (SUE) with it, route-based or link-based (`route_set`; the record of a
@@ -710,6 +764,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     run = settings_of(mode, settings, counts)
     graph = mode_graph(network, mode)
     rows, lost, inside = demand_rows(demand, classes, mode, graph, counts)
+    route_sets.check_columns(network, mode, run, counts, route_sets.searches(run))
     if mode == "car":
         unpriced = costs.unpriced_tolls(network, classes, [c for c in classes.ids if c in set(rows["class_id"])])
         tables.warn(counts, "tolls_not_priced", [f"class '{c}'" for c in unpriced], costs.TOLLS_NOT_PRICED)

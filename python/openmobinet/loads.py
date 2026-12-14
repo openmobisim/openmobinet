@@ -32,7 +32,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from openmobinet import costs, logit, transit_routes
+from openmobinet import costs, logit, route_sets, transit_routes
 from openmobinet.graph import mode_graph
 from openmobinet.logit import link_marks, summed
 
@@ -435,7 +435,7 @@ class RouteSource:
                 penalty = (self.run["link_penalty"], self.run["path_size_penalty"])
                 nodes = ([zone_node[o] for o, _ in missing], [zone_node[d] for _, d in missing])
                 at, kept = self._search_costs(class_id)
-                searched = logit.searched_routes(self.network, self.graph, at, *nodes, self.run["route_set_size"], self.run["threads"], store=kept, penalty=penalty)
+                searched = logit.searched_routes(self.network, self.graph, at, *nodes, self.run["route_set_size"], self.run["threads"], store=kept, penalty=penalty, recipe=route_sets.recipe_of(self.run))
                 of_pair.update(zip(missing, searched))
             routes = logit.RouteSet(len(self.graph.link_rows), [of_pair.get(pair, []) for pair in ends], self._lengths)
             route_cost = routes.sum(np.where(np.isfinite(cost), cost, 0.0))
