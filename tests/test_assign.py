@@ -581,6 +581,19 @@ def test_the_record_holds_the_settings_the_run_used():
     assert hand_record(threads=2)["settings"] == {"routes": "shortest", "congestion": False, "skim_pairs": "demand", "threads": 2}
 
 
+SKIMS_SETTINGS = ("nest_scale", "max_routes", "route_cost_tolerance", "route_set_size", "link_penalty", "path_size_penalty")
+
+
+@pytest.mark.parametrize("skim_pairs", ["demand", "all"])
+def test_the_record_of_an_all_or_nothing_assignment_names_what_its_skims_depend_on(skim_pairs):
+    # A pair with demand has one route, whose cost is its logsum: nothing more is read. Every pair (`all`): a pair
+    # without demand is searched (route_set_size routes that differ by link_penalty and path_size_penalty) and has
+    # the logsum, at nest_scale, of its max_routes picked at route_cost_tolerance. The defaults: 0.5, 6, 0.0001, 6, 0.2, 0.
+    settings = hand_record(skim_pairs=skim_pairs)["settings"]
+    expected = dict(zip(SKIMS_SETTINGS, (0.5, 6, 0.0001, 6, 0.2, 0.0))) if skim_pairs == "all" else dict.fromkeys(SKIMS_SETTINGS)
+    assert {name: settings.get(name) for name in SKIMS_SETTINGS} == expected
+
+
 def test_the_record_holds_the_networks_parameters():
     assert hand_record()["parameters"] == {"bike_speed": 15.0, "walk_speed": 4.8}
 
