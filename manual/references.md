@@ -3,6 +3,23 @@
 The works this manual cites, with a link to each where it has one (a DOI, or the data's own page). The pages cite
 them by author and year; each citation links here.
 
+(azevedo-1993)=
+**Azevedo, J., Santos Costa, M. E. O., Silvestre Madeira, J. J. E. R., and Vieira Martins, E. Q. (1993).** An
+algorithm for the ranking of shortest paths. *European Journal of Operational Research*, 69(1), 97–106.
+[doi:10.1016/0377-2217(93)90095-5](https://doi.org/10.1016/0377-2217(93)90095-5). Routes found by removing links of
+the shortest route: link elimination.
+
+(bekhor-2006)=
+**Bekhor, S., Ben-Akiva, M. E., and Ramming, M. S. (2006).** Evaluation of choice set generation algorithms for
+route choice models. *Annals of Operations Research*, 144(1), 235–247.
+[doi:10.1007/s10479-006-0009-8](https://doi.org/10.1007/s10479-006-0009-8). Ways of generating route sets compared
+against observed routes; their union covers more than any one of them.
+
+(ben-akiva-1984)=
+**Ben-Akiva, M., Bergman, M. J., Daly, A. J., and Ramaswamy, R. (1984).** Modeling inter-urban route choice
+behaviour. In *Proceedings of the 9th International Symposium on Transportation and Traffic Theory*, VNU Science
+Press, Utrecht, 299–330. Labelling: one route per criterion.
+
 (beckmann-1956)=
 **Beckmann, M. J., McGuire, C. B., and Winsten, C. B. (1956).** *Studies in the Economics of Transportation.* Yale
 University Press, New Haven. The objective whose minimum is the user equilibrium.
@@ -36,6 +53,12 @@ Wakolbinger, T. (2005). On a paradox of traffic planning. *Transportation Scienc
 (bpr-1964)=
 **Bureau of Public Roads (1964).** *Traffic Assignment Manual.* U.S. Department of Commerce, Urban Planning
 Division, Washington, D.C. The delay function of a link.
+
+(chondrogiannis-2020)=
+**Chondrogiannis, T., Bouros, P., Gamper, J., Leser, U., and Blumenthal, D. B. (2020).** Finding k-shortest paths
+with limited overlap. *The VLDB Journal*, 29(5), 1023–1047.
+[doi:10.1007/s00778-020-00604-x](https://doi.org/10.1007/s00778-020-00604-x). Routes taken cheapest first, each
+sharing at most a given part of its length with those already taken.
 
 (ceriani-verme-2012)=
 **Ceriani, L., and Verme, P. (2012).** The origins of the Gini index: extracts from *Variabilità e Mutabilità* (1912)
@@ -153,11 +176,21 @@ planning.
 *Transportation Science*, 16(1), 45–55. [doi:10.1287/trsc.16.1.45](https://doi.org/10.1287/trsc.16.1.45). The
 method of successive averages.
 
+(prato-2009)=
+**Prato, C. G. (2009).** Route choice modeling: past, present and future research directions. *Journal of Choice
+Modelling*, 2(1), 65–100. [doi:10.1016/S1755-5345(13)70005-8](https://doi.org/10.1016/S1755-5345(13)70005-8). A
+review of the ways route sets are generated and of the route choice models.
+
 (rietveld-2013)=
 **Rietveld, P. (2013).** Appraisal methods for transport policy. Chapter 14 in B. van Wee, J. A. Annema and D.
 Banister (eds.), *The Transport System and Transport Policy: An Introduction*, Edward Elgar, Cheltenham, 329–352.
 ISBN 978-0-85793-689-9. Social cost-benefit analysis, the rule of half, discounting, multi-criteria analysis,
 winners and losers.
+
+(sheffi-powell-1982)=
+**Sheffi, Y., and Powell, W. B. (1982).** An algorithm for the equilibrium assignment problem with random link
+times. *Networks*, 12(2), 191–207. [doi:10.1002/net.3230120209](https://doi.org/10.1002/net.3230120209). Loading by
+draws of the link times, one shortest-route tree per origin per draw.
 
 (sheffi-1985)=
 **Sheffi, Y. (1985).** *Urban Transportation Networks: Equilibrium Analysis with Mathematical Programming

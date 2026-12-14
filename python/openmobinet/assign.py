@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from openmobinet import _core, costs, tables
+from openmobinet import _core, costs, route_sets, tables
 from openmobinet.classes import Classes
 from openmobinet import logit
 from openmobinet.graph import mode_graph, stopped_by, thread_count
@@ -54,6 +54,7 @@ DEFAULTS = {
     "skim_pairs": "demand",
     "intrazonal_factor": 0.5,
     "threads": 0,
+    **route_sets.DEFAULTS,  # how a route set is made beyond the penalty search (the manual's page Route sets)
 }
 #: The words a setting may take.
 CHOICES = {
@@ -109,7 +110,11 @@ def settings_of(mode, given, counts=None):
     hold the pairs with demand (`skim_pairs = "demand"`), also each zone to itself with trips (`"demand_and_inside"`),
     or every pair of zones (`"all"`), a zone to itself costing `intrazonal_factor` (0.5) times the cost to its nearest
     zone. `threads` is 0 for one per core, and a run never
-    uses more threads than the machine has cores, whatever is asked."""
+    uses more threads than the machine has cores, whatever is asked. Where a route set of more than one route is
+    searched (`route_sets.searches`: not by a set that grows by each pair's cheapest route, the cars' default), the
+    settings of `route_sets.DEFAULTS` (`route_generators`, `max_overlap` and the others of the manual's page Route
+    sets) add other generators and filters to the penalty search; at their defaults the sets are the penalty
+    search's."""
     if mode not in DEFAULT_ROUTES:
         raise ValueError(f"mode '{mode}' is not one of {', '.join(DEFAULT_ROUTES)}")
     unknown = set(given) - set(DEFAULTS)
@@ -153,7 +158,7 @@ def settings_of(mode, given, counts=None):
         run[name] = int(run[name])
     within_cap(mode, run, counts)
     run["threads"] = thread_count(run["threads"])
-    return run
+    return route_sets.checked(run)
 
 
 def within_cap(mode, run, counts):
@@ -187,6 +192,7 @@ def settings_used(run):
     those its skims' logsums depend on (`nest_scale`, `max_routes`, `route_cost_tolerance`): under congestion (the
     DUE, the system optimum: the logsum over the routes it used), and with the skims of pairs without demand,
     with congestion or without, those and the search's (`route_set_size`, `link_penalty`, `path_size_penalty`).
+    The settings of a route set's recipe are named only where a search reads them (`route_sets.settings_read`).
     Without congestion a pair with demand has one route, whose cost is its logsum."""
     used = ["routes", "congestion"]
     if run["routes"] == "logit":
@@ -201,6 +207,7 @@ def settings_used(run):
             used += ["method", "objective", "bpr_alpha", "bpr_beta", "max_iterations", "gap", "max_seconds"]
         used += ["nest_scale", "max_routes", "route_cost_tolerance"] if run["congestion"] or searched else []
         used += ["route_set_size", "link_penalty", "path_size_penalty"] if searched else []
+    used += route_sets.settings_read(run)  # none where no route set is searched, and none at the recipe's defaults
     used += ["skim_pairs", "intrazonal_factor"] if run["skim_pairs"] != "demand" else ["skim_pairs"]
     return {name: run[name] for name in [*used, "threads"]}
 
@@ -454,7 +461,8 @@ class Problem:
     def route_set(self, c, k):
         """Class c's `k` routes of each pair at its free-flow cost (`logit.route_set`)."""
         penalty = (self.run["link_penalty"], self.run["path_size_penalty"])
-        return logit.route_set(self.network, self.graph, self.per_minute[c] * self.free_flow + self.other_cost[c], *self.ends[c], k, self.run["threads"], penalty=penalty)
+        cost = self.per_minute[c] * self.free_flow + self.other_cost[c]
+        return logit.route_set(self.network, self.graph, cost, *self.ends[c], k, self.run["threads"], penalty=penalty, recipe=route_sets.recipe_of(self.run))
 
 
 def on_links(sets, flows):
@@ -497,7 +505,7 @@ def grown_routes(p, sets, felt):
             lengths, arcs = p.graph.paths_arcs(cost, *p.ends[c], run["threads"])
             pair = np.arange(len(lengths))
         else:  # costs met once: the routes are not kept with the network
-            found = logit.route_set(p.network, p.graph, cost, *p.ends[c], run["search_routes"], run["threads"], store={})
+            found = logit.route_set(p.network, p.graph, cost, *p.ends[c], run["search_routes"], run["threads"], store={}, recipe=route_sets.recipe_of(run))
             pair, lengths, arcs = found.pair, np.diff(found.first_entry), found.arcs
         added += sets[c].add(pair, lengths, arcs, cost, **rules)
     return sets, added
@@ -728,8 +736,11 @@ def assign(network, demand, classes=None, mode="car", **settings):
     Settings (see `settings_of`): `routes`, `congestion`, `method`, `objective`, `bpr_alpha`, `bpr_beta`,
     `max_iterations`, `max_seconds`, `gap`, `nest_scale`, `route_set_size`, `max_routes`, `route_cost_tolerance`,
     `link_penalty`, `path_size_penalty`, `step_exponent`, `route_set`, `search_gap`, `search_routes`, `seed_routes`,
-    `cap_routes`, `at_cap`, `join_rule`, `skim_pairs`, `intrazonal_factor`, `threads`. With shortest routes and
-    without congestion this is the all-or-nothing assignment
+    `cap_routes`, `at_cap`, `join_rule`, `skim_pairs`, `intrazonal_factor`, `threads`, and those that make a route
+    set by other generators and filters (`route_generators`, `route_candidates`, `route_labels`, `route_draws`,
+    `draw_spread`, `draw_congestion`, `draw_congestion_column`, `route_seed`, `route_eliminations`,
+    `max_detour_cost`, `max_detour_length`, `max_overlap`, `parallel_routes`, `route_selection`). With shortest
+    routes and without congestion this is the all-or-nothing assignment
     at free-flow times; with congestion (cars) the deterministic user equilibrium (DUE), or the system optimum.
     With logit routes the trips of a pair spread over its route set: one loading without congestion, the
     stochastic user equilibrium (SUE) with it, route-based or link-based (`route_set`; the record of a
@@ -752,6 +763,7 @@ def assign(network, demand, classes=None, mode="car", **settings):
     run = settings_of(mode, settings, counts)
     graph = mode_graph(network, mode)
     rows, lost, inside = demand_rows(demand, classes, mode, graph, counts)
+    route_sets.check_columns(network, mode, run, counts, route_sets.searches(run))
     if mode == "car":
         unpriced = costs.unpriced_tolls(network, classes, [c for c in classes.ids if c in set(rows["class_id"])])
         tables.warn(counts, "tolls_not_priced", [f"class '{c}'" for c in unpriced], costs.TOLLS_NOT_PRICED)

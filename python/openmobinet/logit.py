@@ -238,13 +238,13 @@ class RouteSet:
         return weight / total[self.pair], logsum
 
 
-def route_set(network, graph, arc_cost, origins, destinations, k, threads=0, store=None, penalty=(0.0, 0.0)):
+def route_set(network, graph, arc_cost, origins, destinations, k, threads=0, store=None, penalty=(0.0, 0.0), recipe=None):
     """The routes of `searched_routes` as a `RouteSet`."""
     lengths = np.nan_to_num(network._links["length_m"].to_numpy(dtype=float)[graph.link_rows])
-    return RouteSet(len(graph.link_rows), searched_routes(network, graph, arc_cost, origins, destinations, k, threads, store, penalty), lengths)
+    return RouteSet(len(graph.link_rows), searched_routes(network, graph, arc_cost, origins, destinations, k, threads, store, penalty, recipe), lengths)
 
 
-def searched_routes(network, graph, arc_cost, origins, destinations, k, threads=0, store=None, penalty=(0.0, 0.0)):
+def searched_routes(network, graph, arc_cost, origins, destinations, k, threads=0, store=None, penalty=(0.0, 0.0), recipe=None):
     """The `k` cheapest loopless routes of each pair of nodes at the link costs `arc_cost` (one per link of the
     mode), per pair a list of routes, each the array of its links' places in `graph.link_rows`. The routes found are kept with the network, by mode, `k`, penalty and cost: a loop
     does not make them again, classes with the same costs share them, and a changed network (a new network) has
@@ -260,7 +260,15 @@ def searched_routes(network, graph, arc_cost, origins, destinations, k, threads=
     no raise by path size.) A penalty below about 0.05 can make the search slower than none: the routes already
     in the set then cost little more and have to be stepped past (on Delft, `link_penalty` 0.001 takes 2.1 to 2.4
     times as long as 0, and 0.2 less than 0).
+
+    `recipe` (the settings of `route_sets.DEFAULTS` that are not at their defaults, or None) makes the sets by other
+    generators and filters instead (`route_sets.generated`); a set of one route is the pair's cheapest route whatever
+    the recipe.
     """
+    if recipe is not None and int(k) > 1:
+        from openmobinet import route_sets  # here: that module imports this one
+
+        return route_sets.generated(network, graph, arc_cost, origins, destinations, k, threads, store, penalty, recipe)
     arc_cost = np.where(np.isnan(arc_cost), np.inf, np.asarray(arc_cost, dtype=float))
     if (arc_cost < 0).any():
         link = graph.link_ids[np.flatnonzero(arc_cost < 0)[0]]
@@ -341,7 +349,7 @@ def routes_table(network, classes, graph, found, times):
     return pd.concat(parts, ignore_index=True)
 
 
-def routes(network, origin, destination, mode="car", route_set_size=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None):
+def routes(network, origin, destination, mode="car", route_set_size=6, classes=None, class_id=None, nest_scale=0.5, threads=0, link_penalty=None, path_size_penalty=None, **recipe):
     """The route set of `route_set_size` routes from zone `origin` to zone `destination` by `mode` at free-flow times (the cheapest
     loopless route, then routes that differ by the penalties; see `route_set`), as a routes table: per route its
     `links`, `length_m`, `time_min`, `cost`, `path_size` and the `probability` the logit model gives it within this set
@@ -353,9 +361,17 @@ def routes(network, origin, destination, mode="car", route_set_size=6, classes=N
     run) but follows no rule a user can rely on; the routes for `route_set_size` are always among the routes for
     `route_set_size + 1`.
     `link_penalty` and `path_size_penalty` (default: those of an assignment, 0.2 and 0) make the routes after the
-    first differ (see `route_set`); with both 0 the routes are the `route_set_size` cheapest.
+    first differ (see `route_set`); with both 0 the routes are the `route_set_size` cheapest. `recipe` takes the
+    settings that make the set by other generators and filters (`route_generators`, `max_overlap` and the others of
+    the manual's page Route sets), as an assignment takes them.
     """
+    from openmobinet import route_sets  # here: that module imports this one
     from openmobinet.assign import DEFAULTS  # here: the assignment imports this module
+
+    unknown = sorted(set(recipe) - set(route_sets.DEFAULTS))
+    if unknown:
+        raise ValueError(f"routes: {unknown} are not settings of a route set; they are {', '.join(route_sets.DEFAULTS)}")
+    recipe = route_sets.checked({**route_sets.DEFAULTS, **recipe})
 
     link_penalty = DEFAULTS["link_penalty"] if link_penalty is None else link_penalty
     path_size_penalty = DEFAULTS["path_size_penalty"] if path_size_penalty is None else path_size_penalty
@@ -374,6 +390,8 @@ def routes(network, origin, destination, mode="car", route_set_size=6, classes=N
     for zone in (origin, destination):
         if str(zone) not in graph.zone_node:
             raise ValueError(f"zones: '{zone}' is not a zone with a node")
+    route_sets.check_columns(network, mode, {**recipe, "route_set_size": route_set_size}, {})
+    recipe = route_sets.recipe_of(recipe)
     pairs = pd.DataFrame(
         {
             "origin": [str(origin)],
@@ -387,7 +405,7 @@ def routes(network, origin, destination, mode="car", route_set_size=6, classes=N
     coefficients = classes[class_id]["coefficients"]
     other = costs.fixed_cost(network, classes, class_id, mode)[graph.link_rows]
     arc_cost = coefficients[costs.TIME_COEFFICIENT[mode]] * times + other
-    found = route_set(network, graph, arc_cost, pairs["origin_node"], pairs["destination_node"], route_set_size, threads, penalty=(link_penalty, path_size_penalty))
+    found = route_set(network, graph, arc_cost, pairs["origin_node"], pairs["destination_node"], route_set_size, threads, penalty=(link_penalty, path_size_penalty), recipe=recipe)
     route_cost = found.sum(np.where(np.isfinite(arc_cost), arc_cost, 0.0))
     probability = found.probabilities(route_cost, float(nest_scale), coefficients[f"{mode}_ln_path_size"])[0]
     one = {"set": found, "pairs": pairs, "flow": np.full(found.n_routes, np.nan), "probability": probability}

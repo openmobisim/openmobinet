@@ -21,7 +21,7 @@ GROUPS = [
     ("Classes of travellers", ["classes-and-costs"], ["Classes"]),
     ("Transit", ["transit", "tables"], ["Transit", "assign_transit"]),
     ("Assignment and the choice of mode", ["assignments", "mode-choice"], ["assign", "run"]),
-    ("Routes and skims", ["route-sets", "skims", "results"], ["skim", "routes", "shortest_route"]),
+    ("Routes and skims", ["route-sets", "skims", "results"], ["skim", "routes", "route_stats", "shortest_route"]),
     ("Results", ["results", "map"], ["Result"]),
     ("Warnings", ["tables"], ["TableWarning"]),
     ("Converters", ["cases"], "convert"),
