@@ -42,7 +42,7 @@ import openmobinet as omn
 dotnet = omn.case("dotnet")
 for penalty in (0.0, 0.2):
     routes = omn.routes(dotnet.network, "z037", "z026", mode="bike", classes=dotnet.classes,
-                        class_id="bike_only", link_penalty=penalty)
+                        class_id="bike-transit", link_penalty=penalty)
     print(routes[["route", "links", "length_m", "time_min", "path_size", "probability"]].round(3).to_string(index=False))
 ```
 

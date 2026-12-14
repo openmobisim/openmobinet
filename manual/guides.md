@@ -203,8 +203,8 @@ demand (36 103 of Delft's 37 649 trips per hour).
 no zone to itself. Accessibility needs every pair: a missing pair reaches nothing, and without its zone-to-itself
 row a zone's own opportunities are left out.
 
-**How to notice it.** The accessibility functions warn `pairs_missing` (on DOTNET for the classes `bike_only`,
-`car_only` and `no_vehicle`). For `car_and_bike` no pair is missing, but the trips arriving within 15 minutes by car
+**How to notice it.** The accessibility functions warn `pairs_missing` (on DOTNET for the classes `bike-transit`,
+`car-transit` and `transit`). For `car-bike-transit` no pair is missing, but the trips arriving within 15 minutes by car
 average 38 222 trips per hour over the zones instead of 39 196, as each zone's own are left out.
 
 **What to do.** Take the skims of `omn.skim`, or of a run with `skim_pairs="all"` (see [Skims](skims)).
@@ -216,7 +216,7 @@ and mode. A matrix or a sum over such a table mixes the classes or the modes.
 
 **How to notice it.** pandas's `pivot` refuses to make a matrix of a run's whole `skims` table ("Index contains
 duplicate entries, cannot reshape"). Its `pivot_table` makes one without a word, each cell the mean over the classes
-and modes: on DOTNET, from zone `z037` to zone `z026`, 44.49 minutes, where the car of the class `car_and_bike`
+and modes: on DOTNET, from zone `z037` to zone `z026`, 44.49 minutes, where the car of the class `car-bike-transit`
 takes 10.94 minutes.
 
 **What to do.** Select one class and one mode first, as the examples of [Skims](skims.md#an-example-on-dotnet) do.
@@ -275,7 +275,7 @@ spreads the trips more evenly over the routes, a smaller one makes the choice fo
 
 **How to notice it.** Nothing warns. In a logit's `routes` table, routes much slower than their pair's fastest
 keep large probabilities, and the record's settings hold the `nest_scale` used. Of the six bike routes of DOTNET
-from zone `z037` to zone `z026` (class `bike_only`, by `omn.routes`), each of the two of 32 minutes has a probability
+from zone `z037` to zone `z026` (class `bike-transit`, by `omn.routes`), each of the two of 32 minutes has a probability
 of 0.0 % at `nest_scale=0.1`, 4.6 % at the default 0.5 and 12.6 % at 2, beside four routes of 24 minutes.
 
 **What to do.** Set $\mu$ through its inverse (see [Classes and costs](classes-and-costs.md#the-choice-of-route)). In

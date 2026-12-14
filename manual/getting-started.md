@@ -85,11 +85,12 @@ As an example of the time it takes: on the laptop named above, the run itself to
 `omn.plot.mode_shares` draws a result of the model: the choice of mode, here one bar per class of travellers. A
 class is a group of travellers with cost coefficients and trips of their own (the trips per hour are at the right
 of each bar); the modes a trip may use are given by its demand row. In DOTNET every trip of a class has the same
-modes available: `bike_only` may bike, walk or ride
-transit; `car_only` may drive, walk or ride transit; `car_and_bike` may use all four; `no_vehicle` may only walk or
-ride transit. The bar splits the class's trips by the mode the nested logit sends them by, at the costs the run
-found: of the 9 700 trips per hour of `bike_only`, 84.7 % go by bike. So the figure does not show who has which
-modes, but how each group uses the modes it has; with other costs or coefficients the bars change:
+modes available, and the class is named by them, all but walking, which is open to every class: `bike-transit` may
+bike, walk or ride transit; `car-transit` may drive, walk or ride transit; `car-bike-transit` may use all four;
+`transit` may only walk or ride transit. The bar splits the class's trips by the mode the nested logit sends them
+by, at the costs the run found: of the 9 700 trips per hour of `bike-transit`, 84.7 % go by bike. So the figure
+shows not which modes a class may use (its name says that) but how it uses them; with other costs or coefficients
+the bars change:
 
 ```{image} _static/figures/first_run_mode_shares.png
 :alt: The mode shares of the DOTNET run, one bar per class of travellers.

@@ -7,10 +7,16 @@ it holds `nodes.parquet`, `links.parquet`, `trips.parquet`, `gtfs.zip`, `run.tom
 receives the case: `nodes.parquet`, `links.parquet`, `zones.parquet`, `zone_points.parquet`, `demand.parquet`,
 `stops.parquet`, `lines.parquet`, `line_stops.parquet`, `case.toml`, `LICENCE.md` and `SHA256SUMS`. Needs numpy, pandas, pyarrow, scipy and openmobinet. It prints what it made.
 
+The classes: each published class takes its name in `CLASS_NAMES` as the trips and `run.toml` are read. A class is
+named by every mode its trips may use other than walking, in the order car, bike, transit, joined by hyphens
+(`car-bike-transit`); walking is open to every class, which is why it is not in the name. The three classes that
+come from outside the area or carry goods cannot walk: they are named by where they come from or what they carry,
+then their mode (`outside-car`, `outside-transit`, `goods-car`). A published class without a name stops the script.
+
 How the published trips become zones and a demand table:
 1. The trip-end points are the distinct (longitude, latitude) of the trips' origins and destinations.
-2. A point is outside when no trip of the resident classes (bike_only, car_and_bike, car_only, no_vehicle) ends
-   there and at least 100 trips of other classes do (a road's gateway, a railway station). Each outside point is a zone of its own, without an outline.
+2. A point is outside when no trip of the resident classes (bike-transit, car-bike-transit, car-transit, transit)
+   ends there and at least 100 trips of other classes do (a road's gateway, a railway station). Each outside point is a zone of its own, without an outline.
 3. The other points are inside. They are grouped into min(50 - outside points, inside points) zones by k-means on a
    local plane, each point weighted by its trip ends, from a fixed start. A zone's outline is its k-means centre's
    Voronoi cell among the inside centres, cut to the inside points' bounding box widened by 500 m.
@@ -66,7 +72,17 @@ from timetable import make_lines, read_timetable
 from openmobinet.cases import to_toml
 from openmobinet.network import distance_m
 
-RESIDENT = ("bike_only", "car_and_bike", "car_only", "no_vehicle")  # the classes living inside the study area
+#: The case's name of each class of the published record (see the module's description).
+CLASS_NAMES = {
+    "bike_only": "bike-transit",
+    "car_and_bike": "car-bike-transit",
+    "car_only": "car-transit",
+    "no_vehicle": "transit",
+    "from_outside_car": "outside-car",
+    "from_outside_transit": "outside-transit",
+    "goods": "goods-car",
+}
+RESIDENT = ("bike-transit", "car-bike-transit", "car-transit", "transit")  # the classes living inside the study area
 EARTH_M = 6_371_008.8  # the radius of the Earth, metres
 MAX_ZONES = 50  # zones per case, at most
 OUTSIDE_MIN_ENDS = 100  # an outside point (a gateway or a station) has at least this many trip ends
@@ -116,6 +132,18 @@ def to_degrees(x, y, lon0, lat0):
 def area_m2(cell):
     """The area of a polygon given by its corners in order (the shoelace formula)."""
     return 0.5 * abs(np.dot(cell[:, 0], np.roll(cell[:, 1], -1)) - np.dot(cell[:, 1], np.roll(cell[:, 0], -1)))
+
+
+# The classes' names.
+
+
+def named_classes(trips, run):
+    """The trips and run.toml with each published class under its name of CLASS_NAMES, in the same order."""
+    published = set(trips["class_id"]) | set(run["parameters"]["coefficients"])
+    assert published <= set(CLASS_NAMES), f"a published class has no name: {sorted(published - set(CLASS_NAMES))}"
+    coefficients = {CLASS_NAMES[c]: v for c, v in run["parameters"]["coefficients"].items()}
+    run = {**run, "parameters": {**run["parameters"], "coefficients": coefficients}}
+    return trips.assign(class_id=trips["class_id"].map(CLASS_NAMES)), run
 
 
 # Steps 1 to 4: points and zones.
@@ -538,6 +566,7 @@ def main(in_folder, out_folder):
     trips, nodes, links = (pd.read_parquet(in_folder / f"{n}.parquet") for n in ("trips", "nodes", "links"))
     with open(in_folder / "run.toml", "rb") as file:
         run = tomllib.load(file)
+    trips, run = named_classes(trips, run)
     licence = (in_folder / "LICENCE.md").read_text(encoding="utf-8")
     name = in_folder.name
     groups, zone_points, origin = group_points(trips)

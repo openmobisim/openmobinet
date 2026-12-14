@@ -154,7 +154,7 @@ result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit, 
 trips = dotnet.demand.table
 arriving = trips.groupby("destination")["trips_per_h"].sum()    # opportunities: the trips arriving at each zone
 produced = trips.groupby("origin")["trips_per_h"].sum()         # weights: the trips each zone sends
-skims = result.skims[result.skims["class_id"] == "car_and_bike"]
+skims = result.skims[result.skims["class_id"] == "car-bike-transit"]
 
 within_15 = omn.accessibility.contour(skims, arriving, threshold=15)
 bike = within_15[within_15["mode"] == "bike"].set_index("zone_id")["accessibility"]
@@ -163,7 +163,7 @@ omn.plot.zones(dotnet.network, bike, cmap="openmobinet_bike", label="trips arriv
 ```
 
 The run (its car times congested) takes about a second, the measures a few hundredths of a second. DOTNET's 41
-zones attract 39 919 trips per hour in all. For the class `car_and_bike`, with illustrative decays per minute for
+zones attract 39 919 trips per hour in all. For the class `car-bike-transit`, with illustrative decays per minute for
 the gravity measure (0.08 by car, 0.10 by transit, 0.15 by bike, 0.30 on foot); the means, least and greatest are
 over the zones alike, and the Gini coefficients weigh each zone by the trips it sends:
 

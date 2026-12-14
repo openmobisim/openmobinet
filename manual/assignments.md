@@ -130,7 +130,7 @@ import openmobinet as omn
 
 dotnet = omn.case("dotnet")
 due = omn.assign(dotnet.network, dotnet.demand, dotnet.classes, mode="car", routes="shortest", gap=1e-5, max_iterations=5000)
-print(due.routes_between("z037", "z026", class_id="car_and_bike")[["route", "links", "time_min", "weight", "flow"]])
+print(due.routes_between("z037", "z026", class_id="car-bike-transit")[["route", "links", "time_min", "weight", "flow"]])
 ```
 
 For this pair of DOTNET, cars alone, the three methods give these weights to the pair's four routes of 23.14

@@ -456,7 +456,7 @@ def test_two_classes_whose_costs_differ_only_on_the_lines_have_each_their_own_ro
 def dotnet():
     case = omn.case("dotnet")
     table = case.demand.table
-    rows = table[(table["class_id"] == "no_vehicle") & table["modes"].str.contains("transit")].assign(modes="transit")
+    rows = table[(table["class_id"] == "transit") & table["modes"].str.contains("transit")].assign(modes="transit")
     return case, omn.Demand.from_table(rows, case.network)
 
 
@@ -529,7 +529,7 @@ def test_the_cheapest_route_costs_what_networkx_finds_on_the_layered_graph(dotne
     case, demand = dotnet
     result = logit_on(dotnet, max_routes=1)
     layers = layered.layers_of(case.network, case.transit)
-    arc_cost, wait = layers.costs_of(case.classes, "no_vehicle", 0.5)
+    arc_cost, wait = layers.costs_of(case.classes, "transit", 0.5)
     graph = nx.DiGraph()
     for a, b, value, frequency in zip(layers.arc_from.tolist(), layers.arc_to.tolist(), arc_cost, layers.frequency):
         value = value + (wait[a] / frequency if np.isfinite(frequency) else 0.0)

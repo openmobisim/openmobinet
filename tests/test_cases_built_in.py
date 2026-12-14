@@ -2,7 +2,8 @@
 
 The published trips are the fixtures `dotnet_trips.parquet` and `delft_trips.parquet` (openmobisim example cases,
 version 2, doi:10.5281/zenodo.24585967). Every expected value comes from them, from the SHA-256 of the published
-network computed from that record, or from geometry written here (a point in a polygon, a polygon's area). The
+network computed from that record, from geometry written here (a point in a polygon, a polygon's area), or from the
+rule that names the cases' classes by their modes (`CLASS_OF_PUBLISHED` gives each published class its name). The
 case files are read with pandas, apart from the tests of `omn.case` itself.
 
 Run times are printed; they are asserted only when the environment variable OPENMOBINET_TIME_BUDGETS is 1 (the
@@ -45,9 +46,24 @@ DELFT_ROWS = {
     "links": "ebb7b5119b74570a250ee9ae38973378bd980b2721fbb6db9c27ab93614bff61",
 }
 NOT_FOR_CONNECTORS = ("motorway", "motorway_link", "trunk", "trunk_link")
-#: The published classes of travellers from outside the area and of goods vehicles: the only demand a zone on a
-#: network node may have (the classes bike_only, car_and_bike, car_only and no_vehicle live inside the area).
-FROM_OUTSIDE_AND_GOODS = {"from_outside_car", "from_outside_transit", "goods"}
+#: The case's name of each class of the published trips. A class is named by every mode its trips may use other than
+#: walking, in the order car, bike, transit, joined by hyphens; walking is open to every class but the three that come
+#: from outside the area or carry goods, which cannot walk and are named by where they come from or what they carry,
+#: then their mode.
+CLASS_OF_PUBLISHED = {
+    "bike_only": "bike-transit",
+    "car_and_bike": "car-bike-transit",
+    "car_only": "car-transit",
+    "no_vehicle": "transit",
+    "from_outside_car": "outside-car",
+    "from_outside_transit": "outside-transit",
+    "goods": "goods-car",
+}
+#: The modes a class's name lists, in their order.
+MODES_IN_NAMES = ("car", "bike", "transit")
+#: The classes of travellers from outside the area and of goods vehicles: the only demand a zone on a network node may
+#: have (the classes bike-transit, car-bike-transit, car-transit and transit live inside the area). They cannot walk.
+FROM_OUTSIDE_AND_GOODS = {"outside-car", "outside-transit", "goods-car"}
 
 
 @functools.cache
@@ -194,7 +210,7 @@ def test_the_published_trips_counted_through_zone_points_give_the_demand_row_for
         (zone_at[(olon, olat)], zone_at[(dlon, dlat)], class_id, modes)
         for olon, olat, dlon, dlat, class_id, modes in zip(
             t["origin_lon_deg"], t["origin_lat_deg"], t["destination_lon_deg"], t["destination_lat_deg"],
-            t["class_id"], t["modes"],
+            t["class_id"].map(CLASS_OF_PUBLISHED), t["modes"],
         )
     )  # fmt: skip
     expected = [(*key, float(count)) for key, count in sorted(counted.items())]
@@ -210,9 +226,38 @@ def test_the_demand_sums_to_the_published_trips(name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_the_demand_of_each_class_is_its_published_count(name):
-    published = trips(name)["class_id"].value_counts().sort_index().astype(float)
+    published = trips(name)["class_id"].map(CLASS_OF_PUBLISHED).value_counts().sort_index().astype(float)
     demand = table(name, "demand").groupby("class_id")["trips_per_h"].sum().sort_index()
     pd.testing.assert_series_equal(demand, published, check_names=False)
+
+
+# The classes' names: a class is named by the modes its trips may use other than walking.
+
+
+def walks_by_class(name):
+    """Class -> per demand row of the class, whether the row's modes include walking."""
+    demand = table(name, "demand")
+    walks = demand["modes"].str.split(";").apply(lambda modes: "walk" in modes)
+    return {class_id: set(its) for class_id, its in walks.groupby(demand["class_id"])}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_class_whose_rows_may_all_walk_is_named_by_their_other_modes_in_the_order_car_bike_transit(name):
+    demand = table(name, "demand")
+    walking = [class_id for class_id, walks in walks_by_class(name).items() if walks == {True}]
+    named = {}
+    for class_id in walking:
+        modes = set(";".join(demand["modes"][demand["class_id"] == class_id]).split(";")) - {"walk"}
+        named[class_id] = "-".join(sorted(modes, key=MODES_IN_NAMES.index))
+    assert len(named) > 0
+    assert named == {class_id: class_id for class_id in named}
+
+
+def test_delfts_classes_that_cannot_walk_are_outside_car_outside_transit_and_goods_car():
+    walks = walks_by_class("delft")
+    no_row_walks = {class_id for class_id, its in walks.items() if True not in its}
+    some_row_does_not_walk = {class_id for class_id, its in walks.items() if False in its}
+    assert no_row_walks == some_row_does_not_walk == {"outside-car", "outside-transit", "goods-car"}
 
 
 # The network: the published rows, the centroids and the connectors.
@@ -552,7 +597,7 @@ def test_case_has_a_class_for_every_published_class(name):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)
         case = omn.case(name)
-    assert sorted(case.classes.ids) == sorted(trips(name)["class_id"].unique())
+    assert sorted(case.classes.ids) == sorted(trips(name)["class_id"].map(CLASS_OF_PUBLISHED).unique())
 
 
 def test_write_case_then_read_case_gives_the_zone_points_back(tmp_path):

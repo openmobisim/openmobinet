@@ -39,8 +39,8 @@ pip install openmobinet
   comparison on the built-in cases.
 - [Route sets](route-sets): how a pair's routes are found, and which routes the choice of mode and the map take.
 - [The path-size logit](path-size-logit): why the route with the largest share is not always the cheapest.
-- [The choice of mode](mode-choice): the nested logit, the logsum and the mode loop.
 - [Transit](transit): optimal strategies and logit transit routes, waits and the parts of a journey.
+- [The choice of mode](mode-choice): the nested logit, the logsum and the mode loop.
 - [Parameters](parameters): every setting with its unit, its default and where that default comes from.
 - [Functions](reference): every public function, class, method and property, with its signature and its docstring.
 
@@ -111,8 +111,8 @@ classes-and-costs
 assignments
 route-sets
 path-size-logit
-mode-choice
 transit
+mode-choice
 parameters
 reference
 ```

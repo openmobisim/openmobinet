@@ -125,23 +125,23 @@ print(pair.round(3).to_string(index=False))
 ```
 
 ```
-origin destination     class_id                 modes    mode  logsum  asc  share  trips_per_h
-  z037        z026    bike_only     bike;walk;transit    bike   1.659 0.00  0.997       58.825
-  z037        z026    bike_only     bike;walk;transit    walk  12.375 0.50  0.000        0.001
-  z037        z026    bike_only     bike;walk;transit transit   7.230 0.25  0.003        0.174
-  z037        z026 car_and_bike car;bike;walk;transit     car   0.760 0.00  0.705       42.298
-  z037        z026 car_and_bike car;bike;walk;transit    bike   1.659 0.00  0.294       17.649
-  z037        z026 car_and_bike car;bike;walk;transit    walk  12.375 0.50  0.000        0.000
-  z037        z026 car_and_bike car;bike;walk;transit transit   7.230 0.25  0.001        0.052
-  z037        z026     car_only      car;walk;transit     car   0.760 0.00  0.999       29.963
-  z037        z026     car_only      car;walk;transit    walk  12.375 0.50  0.000        0.000
-  z037        z026     car_only      car;walk;transit transit   7.230 0.25  0.001        0.037
+origin destination         class_id                 modes    mode  logsum  asc  share  trips_per_h
+  z037        z026     bike-transit     bike;walk;transit    bike   1.659 0.00  0.997       58.825
+  z037        z026     bike-transit     bike;walk;transit    walk  12.375 0.50  0.000        0.001
+  z037        z026     bike-transit     bike;walk;transit transit   7.230 0.25  0.003        0.174
+  z037        z026 car-bike-transit car;bike;walk;transit     car   0.760 0.00  0.705       42.298
+  z037        z026 car-bike-transit car;bike;walk;transit    bike   1.659 0.00  0.294       17.649
+  z037        z026 car-bike-transit car;bike;walk;transit    walk  12.375 0.50  0.000        0.000
+  z037        z026 car-bike-transit car;bike;walk;transit transit   7.230 0.25  0.001        0.052
+  z037        z026      car-transit      car;walk;transit     car   0.760 0.00  0.999       29.963
+  z037        z026      car-transit      car;walk;transit    walk  12.375 0.50  0.000        0.000
+  z037        z026      car-transit      car;walk;transit transit   7.230 0.25  0.001        0.037
 ```
 
 The walk of 75 minutes costs 75 × 0.165 = 12.375, and the choice of mode adds walking's ASC of 0.5 to it; the
 car, at 0.1 per minute and with an ASC of 0, has a logsum of 0.760 over its routes; the bike 1.659; transit 7.230,
-to which the choice adds its ASC of 0.25. The travellers of `car_and_bike` take the car for 70.5 % of their
-trips and the bike for 29.4 %; those of `bike_only` ride for 99.7 %.
+to which the choice adds its ASC of 0.25. The travellers of `car-bike-transit` take the car for 70.5 % of their
+trips and the bike for 29.4 %; those of `bike-transit` ride for 99.7 %.
 
 ## Skims and the logsum in the choice of mode
 

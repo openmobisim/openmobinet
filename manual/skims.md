@@ -77,7 +77,7 @@ import openmobinet as omn
 dotnet = omn.case("dotnet")
 result = omn.run(dotnet.network, dotnet.demand, dotnet.classes, dotnet.transit)
 skims = result.skims
-pair = skims[(skims["origin"] == "z037") & (skims["destination"] == "z026") & (skims["class_id"] == "car_and_bike")]
+pair = skims[(skims["origin"] == "z037") & (skims["destination"] == "z026") & (skims["class_id"] == "car-bike-transit")]
 print(pair[["mode", "cost", "logsum", "time_min", "length_m"]].round(3).to_string(index=False))
 ```
 
@@ -111,8 +111,8 @@ laptop of [Getting started](getting-started)). A skim becomes a matrix with pand
 `omn.plot.od_matrix`:
 
 ```python
-minutes = congested[congested["class_id"] == "car_and_bike"].pivot(index="origin", columns="destination", values="time_min")
-omn.plot.od_matrix(congested, value="time_min", class_id="car_and_bike")
+minutes = congested[congested["class_id"] == "car-bike-transit"].pivot(index="origin", columns="destination", values="time_min")
+omn.plot.od_matrix(congested, value="time_min", class_id="car-bike-transit")
 ```
 
 ```{image} _static/figures/skims_car_minutes.png

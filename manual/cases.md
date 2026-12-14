@@ -28,17 +28,25 @@ of modes; and each transit line's headway is the timetable's mean over two hours
 
 - **DOTNET**, a synthetic city: a grid of streets of 1 000 m and 2 000 m links (car speeds 30, 50 and 60 km/h), with
   car, bike and walking links apart (136 each). Its network, timetable, trips and settings were made for the example cases; licence CC BY 4.0. Credit:
-  "DOTNET, a synthetic city, CC BY 4.0". Its classes are `bike_only`, `car_and_bike`, `car_only` and `no_vehicle`,
-  each named after the vehicles its travellers have, and its demand rows name the modes each may use (for example
-  `car;bike;walk;transit` for `car_and_bike`).
+  "DOTNET, a synthetic city, CC BY 4.0". Its four classes are `bike-transit`, `car-bike-transit`, `car-transit` and
+  `transit`.
 - **Delft**, the city in the Netherlands. Its network is from OpenStreetMap (ODbL 1.0, © OpenStreetMap
   contributors) and its timetable from the Dutch national GTFS feed (CC0 1.0); its trips, made from the Global
   Human Settlement Layer and the motorway counts of Rijkswaterstaat, and its settings were made for the example
   cases (CC BY 4.0). Credit: "© OpenStreetMap contributors", shown in the footer of its interactive maps. Besides
-  the four classes of DOTNET it has `goods` (by car), `from_outside_car` (by car) and `from_outside_transit` (by
-  transit, some of them also by bike): trips that enter or leave the study area through its 16 outside zones.
-  Its connectors that serve cars take 5 minutes each by car, the time to park and to walk to the car (see
+  the four classes of DOTNET it has three: `goods-car`, goods vehicles inside the study area, and `outside-car` and
+  `outside-transit`, trips that enter or leave the study area through its 16 outside zones. Its connectors that
+  serve cars take 5 minutes each by car, the time to park and to walk to the car (see
   [Zones, centroids and connectors](zones)).
+
+**The names of the classes.** A class is named by the modes its trips may use other than walking, in the order
+car, bike, transit, joined by hyphens: the trips of `car-bike-transit` may drive, ride a bike, walk or ride transit,
+and those of `transit` may walk or ride transit. Walking is open to every class, which is why it is not in the name.
+In Delft it is open to every class but the three that come from outside the area or carry goods, which cannot walk:
+they are named by where they come from or what they carry, then their mode. The trips of `outside-car` and
+`goods-car` go by car; those of `outside-transit` go by transit, and 89 of its 6 414 trips per hour may also ride a
+bike. Each demand row names the modes its trips may use, separated by semicolons (for example
+`car;bike;walk;transit` for `car-bike-transit`).
 
 Reading Delft warns about 909 stops of the national timetable that are more than 1 500 m from every node of its
 walking network (`stops_far_from_network`: the lines' vehicles pass them, nobody boards or alights there) and about
@@ -55,17 +63,17 @@ print(delft.demand.summary().to_string())
 ```
 
 ```
-Case('delft': Network(21600 nodes, 88878 links, 50 zones), Demand(2869 rows, 37649 trips per hour), Classes(bike_only, car_and_bike, car_only, from_outside_car, from_outside_transit, goods, no_vehicle))
-               class_id                  modes  rows  trips_per_h  zones_with_trips  intrazonal_trips_per_h
-0             bike_only      bike;walk;transit   501       2663.0                34                   279.0
-1          car_and_bike  car;bike;walk;transit   600       5261.0                34                   552.0
-2            no_vehicle           walk;transit   573       3998.0                33                   444.0
-3              car_only       car;walk;transit   392       1264.0                34                   139.0
-4                 goods                    car   327       1505.0                29                   132.0
-5      from_outside_car                    car   377      16544.0                47                     0.0
-6  from_outside_transit                transit    87       6325.0                33                     0.0
-7  from_outside_transit           transit;bike    12         89.0                10                     0.0
-8                   all                    all  2869      37649.0                50                  1546.0
+Case('delft': Network(21600 nodes, 88878 links, 50 zones), Demand(2869 rows, 37649 trips per hour), Classes(bike-transit, car-bike-transit, car-transit, outside-car, outside-transit, goods-car, transit))
+           class_id                  modes  rows  trips_per_h  zones_with_trips  intrazonal_trips_per_h
+0      bike-transit      bike;walk;transit   501       2663.0                34                   279.0
+1  car-bike-transit  car;bike;walk;transit   600       5261.0                34                   552.0
+2           transit           walk;transit   573       3998.0                33                   444.0
+3       car-transit       car;walk;transit   392       1264.0                34                   139.0
+4         goods-car                    car   327       1505.0                29                   132.0
+5       outside-car                    car   377      16544.0                47                     0.0
+6   outside-transit                transit    87       6325.0                33                     0.0
+7   outside-transit           transit;bike    12         89.0                10                     0.0
+8               all                    all  2869      37649.0                50                  1546.0
 ```
 
 A case read by `omn.case` holds `network`, `demand`, `classes`, `transit` (the transit lines), `settings` (the run
