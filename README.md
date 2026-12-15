@@ -66,8 +66,8 @@ figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
   averages, by Frank-Wolfe or by biconjugate Frank-Wolfe (the default); the system optimum; and logit route choice
   (the plain or the path-size logit) among each pair's routes, made to differ by a penalty on the links that the
   routes found before take, which under congestion is the stochastic user equilibrium (SUE): route-based, on each
-  pair's routes found once at free-flow costs, or link-based, on routes that each pair gains as its cheapest at the
-  costs of the iterations. By default cars are at the link-based SUE, bikes spread over their routes by the logit,
+  pair's routes found once at free-flow costs, or link-based, on sets that start from a few routes found at
+  free-flow costs and gain each pair's cheapest route at the costs of the iterations. By default cars are at the link-based SUE, bikes spread over their routes by the logit,
   walkers take their shortest path (all-or-nothing) and transit is assigned by optimal strategies.
 - **Transit by frequency** (`omn.assign_transit`): optimal strategies (the default), or the logit among each pair's
   transit routes. The cost of a journey is the sum of its parts: the access walk, the first wait, the time in

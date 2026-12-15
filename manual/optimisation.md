@@ -159,7 +159,7 @@ minutes, and a lecture-sized search of 100 over 50 nearly two hours. Three thing
   and the benefit of a wider street on DOTNET moves from 388.0 to 389.4 euros per hour (0.4 %). Check the best
   selections again at a small gap.
 - **Every selection once, when the projects are few.** Ten projects have 1 024 selections: evaluated once each (about
-  a quarter of an hour on DOTNET) and kept as a table, they let the searches run in seconds with `fitness` reading the
+  22 minutes on DOTNET) and kept as a table, they let the searches run in seconds with `fitness` reading the
   table, at any size, with the true optimum known.
 - **The noise floor.** Two selections whose values differ by less than the noise of the runs cannot be told apart
   (see [Appraisal](appraisal)): a search ranks them by noise.

@@ -84,7 +84,7 @@ The loop works on the mode demands $D$: the trips of each row by each mode.
 3. The mode gap is $\sum |D - T| / Q$, the sum over the rows and their modes divided by $Q$, the trips that have a
    choice of mode: those of the rows with at least two modes that have a route (it is 0 when there are none). It
    counts each trip that would change mode twice, once in the mode it leaves and once in the mode it joins: a gap
-   of 0.005 means that about 0.25 % of the trips that have a choice would change mode. Stop when it is at most
+   of 0.001 means that about 0.05 % of the trips that have a choice would change mode. Stop when it is at most
    `mode_gap`, after `mode_iterations` iterations, or after `mode_seconds` seconds; the iteration that stops takes
    no step.
 4. Move $D \leftarrow D + a_n (T - D)$ and go back to 2. The step $a_n$ is `mode_step`: with `"msa"`, successive

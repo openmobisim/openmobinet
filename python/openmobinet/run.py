@@ -44,7 +44,7 @@ iteration), and they count in the shares, but no mode assigns them: they load no
 
 Q is the trips that have a choice of mode: those of the rows with at least two modes that have a route (a finite
 cost when the loop starts); the mode gap is 0 when there are none. The mode gap counts each trip that would change
-mode twice, once in the mode it leaves and once in the mode it joins: a mode gap of 0.005 means that about 0.25 %
+mode twice, once in the mode it leaves and once in the mode it joins: a mode gap of 0.001 means that about 0.05 %
 of the trips that have a choice would change mode.
 
 Bike, walk and transit times do not depend on flow: their costs are found once, and they are assigned once, with
