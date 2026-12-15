@@ -154,14 +154,20 @@ def least_times(case, link_times):
     return {(o, d): nx.dijkstra_path_length(graph, node[o], node[d]) for o, d in trips_of(case).index}
 
 
+# At the defaults the sets start from 3 routes; from one route (`seed_routes` 0, no cap) routes join them on the way.
+SETS = [{}, {"seed_routes": 0, "cap_routes": 0}]
+
+
+@pytest.mark.parametrize("sets", SETS)
 @pytest.mark.parametrize("iterations", [1, 3, 30])
-def test_a_pairs_route_flows_add_up_to_its_trips_at_every_stop(sioux_falls, iterations):
-    result = run(sioux_falls, gap=0.0, max_iterations=iterations)
+def test_a_pairs_route_flows_add_up_to_its_trips_at_every_stop(sioux_falls, iterations, sets):
+    result = run(sioux_falls, gap=0.0, max_iterations=iterations, **sets)
     assert result.routes.groupby(["origin", "destination"])["flow"].sum().to_dict() == pytest.approx(trips_of(sioux_falls).to_dict(), rel=1e-12)
 
 
-def test_the_links_carry_the_sum_of_the_flows_of_the_routes_that_use_them(sioux_falls):
-    result = run(sioux_falls, gap=0.0, max_iterations=30)
+@pytest.mark.parametrize("sets", SETS)
+def test_the_links_carry_the_sum_of_the_flows_of_the_routes_that_use_them(sioux_falls, sets):
+    result = run(sioux_falls, gap=0.0, max_iterations=30, **sets)
     summed = {}
     for links, flow in zip(result.routes["links"], result.routes["flow"]):
         for link in links.split(";"):
@@ -200,7 +206,7 @@ def test_at_a_stop_every_pairs_cheapest_route_is_in_its_set(sioux_falls):
     assert least.to_dict() == pytest.approx(least_times(sioux_falls, result.links.set_index("link_id")["time_min"]), rel=1e-12)
 
 
-def test_without_congestion_the_link_based_sue_is_all_or_nothing(sioux_falls):
+def test_without_congestion_the_link_based_sue_started_from_one_route_is_all_or_nothing(sioux_falls):
     # Each pair's trips all on one route, whose time at free flow is networkx's least time.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", omn.TableWarning)

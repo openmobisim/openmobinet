@@ -507,7 +507,7 @@ def test_the_record_does_not_name_a_setting_of_a_generator_that_is_not_named():
     assert [name for name in settings if name in route_sets.DEFAULTS] == []
 
 
-@pytest.mark.parametrize(("grown", "named"), [({"seed_routes": 0, "cap_routes": 0}, False), ({"seed_routes": 2}, True), ({"search_routes": 2}, True), ({"skim_pairs": "all"}, True)])
+@pytest.mark.parametrize(("grown", "named"), [({"seed_routes": 0, "cap_routes": 0}, False), ({"seed_routes": 2}, True), ({"seed_routes": 0, "cap_routes": 0, "search_routes": 2}, True), ({"seed_routes": 0, "cap_routes": 0, "skim_pairs": "all"}, True)])
 def test_the_record_of_a_link_based_sue_names_the_recipe_only_when_a_search_reads_it(grown, named):
     # Sets that grow by each pair's cheapest route search no set of several routes: the filter is read by nothing.
     # With a seed, with two routes a search, or with the skims of every pair, it is read.
