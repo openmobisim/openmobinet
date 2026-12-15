@@ -141,25 +141,25 @@ met it).
 ## An example: DOTNET
 
 The code of the first section searches four congested streets of DOTNET for the best selection within 4 million
-euros, at most two streets. It evaluates 11 of the 16 selections in 12 s and returns `1001` (the streets `car:32-26`
-and `car:13-14`) at a net present value of 3.18 million euros. Trying all 16 selections (17 s) finds the best within
-the budget to be `0011` (`car:25-26` and `car:13-14`) at 3.59 million euros: four generations of at most eight
+euros, at most two streets. It evaluates 11 of the 16 selections in 14 s and returns `1001` (the streets `car:32-26`
+and `car:13-14`) at a net present value of 2.89 million euros. Trying all 16 selections (21 s) finds the best within
+the budget to be `0011` (`car:25-26` and `car:13-14`) at 3.28 million euros: four generations of at most eight
 selections were too few to meet it. With four projects, trying every selection is cheaper and sure; a search pays
-when the selections are too many to try. The two differ by 0.41 million euros, about 47 euros per hour over 30 years
-of 500 hours, less than the noise floor of two runs at the default `mode_gap` (123.8 euros per hour, see
-[Appraisal](appraisal)): at that precision the two selections are not told apart.
+when the selections are too many to try. The two differ by 0.38 million euros, about 44 euros per hour over 30 years
+of 500 hours, more than the noise floor of two runs at the default `mode_gap` (13.3 euros per hour, see
+[Appraisal](appraisal)): at that precision the search missed the better selection.
 
 ## How many evaluations
 
 Each evaluation is a run of the model. On DOTNET a run with the cars by DUE to a gap of 0.0001 and its rule of half
-take about 0.8 s, so a search of 50 selections over 50 generations (at most 2 500 evaluations) takes about half an
-hour, and a lecture-sized search of 100 over 50 more than an hour. Three things help:
+take about 1.3 s, so a search of 50 selections over 50 generations (at most 2 500 evaluations) takes about 53
+minutes, and a lecture-sized search of 100 over 50 nearly two hours. Three things help:
 
-- **A looser gap for the search.** At a gap of 0.0001 instead of 0.000001 a run takes 0.8 s instead of 3 to 4 s,
-  and the benefit of a wider street on DOTNET moves from 401.5 to 404.7 euros per hour (0.8 %). Check the best
+- **A looser gap for the search.** At a gap of 0.0001 instead of 0.000001 a run takes 1.3 s instead of 4.4 s,
+  and the benefit of a wider street on DOTNET moves from 388.0 to 389.4 euros per hour (0.4 %). Check the best
   selections again at a small gap.
 - **Every selection once, when the projects are few.** Ten projects have 1 024 selections: evaluated once each (about
-  a quarter of an hour on DOTNET) and kept as a table, they let the searches run in seconds with `fitness` reading the
+  22 minutes on DOTNET) and kept as a table, they let the searches run in seconds with `fitness` reading the
   table, at any size, with the true optimum known.
 - **The noise floor.** Two selections whose values differ by less than the noise of the runs cannot be told apart
   (see [Appraisal](appraisal)): a search ranks them by noise.

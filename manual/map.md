@@ -14,7 +14,7 @@ result.map("dotnet.html")
 dotnet.network.map("dotnet_network.html", transit=dotnet.transit)
 ```
 
-The map of the DOTNET run is about 0.6 megabytes.
+The map of the DOTNET run is about 0.7 megabytes.
 
 ## What it shows
 

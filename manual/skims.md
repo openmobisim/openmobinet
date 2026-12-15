@@ -92,14 +92,14 @@ print(pair[["mode", "cost", "logsum", "time_min", "length_m"]].round(3).to_strin
 
 ```
    mode   cost  logsum  time_min  length_m
-    car  1.104   0.769    11.036    6000.0
+    car  1.217   0.879    12.173    6000.0
    bike  2.400   1.659    24.000    6000.0
    walk 12.375     NaN    75.000    6000.0
 transit  7.662   7.230    50.000       NaN
 ```
 
-The car's cost, 1.104, is that of its cheapest route at the run's final times (11.04 minutes at 0.1 per minute); its
-logsum, 0.769, is over the routes its link-based SUE used (the default for cars), the value the choice of mode
+The car's cost, 1.217, is that of its cheapest route at the run's final times (12.17 minutes at 0.1 per minute); its
+logsum, 0.879, is over the routes its link-based SUE used (the default for cars), the value the choice of mode
 took (the `modes` table's `logsum`). It lies below the cost because the set holds several routes of nearly equal
 cost (see [The choice of mode](mode-choice)). Walking, on its shortest path, has no logsum: its cost, 12.375, is
 its value in the choice of mode. Transit's cheapest route walks 25 minutes to its stop, waits 5, rides
@@ -114,9 +114,9 @@ congested = omn.skim(dotnet.network, dotnet.classes, mode="car", link_times=car_
 ```
 
 For the same pair and class, the least-cost path is 7.80 minutes at free flow (cost 0.780; logsum 0.303 over the
-six routes of the search) and 11.04 minutes at the congested times (cost 1.104: the class pays 0.1 per minute;
-logsum 0.645); over all 1 640 pairs of different zones, the mean is 6.63 minutes at free flow and 7.35 at the
-congested times. Both skims took 0.10 seconds together, the route-set searches of the logsums among them (on the
+six routes of the search) and 12.17 minutes at the congested times (cost 1.217: the class pays 0.1 per minute;
+logsum 0.763); over all 1 640 pairs of different zones, the mean is 6.63 minutes at free flow and 7.57 at the
+congested times. Both skims took 0.08 seconds together, the route-set searches of the logsums among them (on the
 laptop of [Getting started](getting-started)). A skim becomes a matrix with pandas, or a figure with
 `omn.plot.od_matrix`:
 

@@ -44,7 +44,7 @@ iteration), and they count in the shares, but no mode assigns them: they load no
 
 Q is the trips that have a choice of mode: those of the rows with at least two modes that have a route (a finite
 cost when the loop starts); the mode gap is 0 when there are none. The mode gap counts each trip that would change
-mode twice, once in the mode it leaves and once in the mode it joins: a mode gap of 0.005 means that about 0.25 %
+mode twice, once in the mode it leaves and once in the mode it joins: a mode gap of 0.001 means that about 0.05 %
 of the trips that have a choice would change mode.
 
 Bike, walk and transit times do not depend on flow: their costs are found once, and they are assigned once, with
@@ -71,12 +71,12 @@ from openmobinet.transit import DEFAULTS as TRANSIT_DEFAULTS, assign_transit, se
 #: The modes, in the order of every table.
 MODES = ("car", "bike", "walk", "transit")
 #: The settings of the mode loop itself and their defaults.
-#: The default gap stops the loop after 1 to 4 iterations on the two built-in cases (at the default step), the shares
+#: The default gap stops the loop after 2 to 5 iterations on the two built-in cases (at the default step), the shares
 #: then within 0.03 percentage points of those after 100; a smaller `mode_gap` and more `mode_iterations` go further.
 #: `mode_seconds` limits the loop from the run's start (each car equilibrium has its own limit, `max_seconds`);
 #: `mode_step` is its step, a constant in (0, 1] or successive averages (`"msa"`); `intrazonal_trips` says whether
 #: the trips inside one zone enter the choice of mode.
-LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 5e-3, "mode_seconds": 3600.0, "mode_step": 0.5, "intrazonal_trips": "left_out"}
+LOOP_DEFAULTS = {"mode_iterations": 50, "mode_gap": 1e-3, "mode_seconds": 3600.0, "mode_step": 0.5, "intrazonal_trips": "left_out"}
 #: The words `intrazonal_trips` may take.
 INTRAZONAL_TRIPS = ("left_out", "chosen")
 #: The settings a run takes: the mode loop's, those of the assignments (`routes` is a dict per mode), the transit's.

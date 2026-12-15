@@ -84,7 +84,7 @@ The loop works on the mode demands $D$: the trips of each row by each mode.
 3. The mode gap is $\sum |D - T| / Q$, the sum over the rows and their modes divided by $Q$, the trips that have a
    choice of mode: those of the rows with at least two modes that have a route (it is 0 when there are none). It
    counts each trip that would change mode twice, once in the mode it leaves and once in the mode it joins: a gap
-   of 0.005 means that about 0.25 % of the trips that have a choice would change mode. Stop when it is at most
+   of 0.001 means that about 0.05 % of the trips that have a choice would change mode. Stop when it is at most
    `mode_gap`, after `mode_iterations` iterations, or after `mode_seconds` seconds; the iteration that stops takes
    no step.
 4. Move $D \leftarrow D + a_n (T - D)$ and go back to 2. The step $a_n$ is `mode_step`: with `"msa"`, successive
@@ -112,7 +112,7 @@ nothing).
 | Setting | Unit | Default | Meaning |
 |---|---|---|---|
 | `routes` | a dict by mode | car `logit` (link-based SUE), bike `logit`, walk `shortest`, transit `strategies` | How each mode is assigned, for example `routes={"car": "shortest"}` for cars at the DUE; the modes not named keep their default. |
-| `mode_gap` | none | 0.005 | The mode gap at which the loop stops (about 0.25 % of the trips that have a choice of mode would change mode). |
+| `mode_gap` | none | 0.001 | The mode gap at which the loop stops (about 0.05 % of the trips that have a choice of mode would change mode). |
 | `mode_step` | none | 0.5 | The loop's step: a number above 0 and at most 1, the same at every iteration, or `"msa"`, successive averages ($1/(n+1)$). |
 | `mode_iterations` | iterations | 50 | The most iterations of the loop. |
 | `mode_seconds` | s | 3 600 | The most seconds of the loop, from the run's start (each car equilibrium has its own limit, `max_seconds`). |
@@ -136,13 +136,14 @@ mode shares little:
 
 | Case | Mode iterations | Mode gap at the stop | Run time (s) | Largest difference of a mode's share from the run of 100 iterations (percentage points) |
 |---|---|---|---|---|
-| DOTNET, defaults | 4 | 0.0023 | 0.90 | 0.013 (bike) |
-| DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | below 0.0000000000001 (rounding) | 12.80 | |
-| Delft, defaults | 1 | 0.0034 | 1.45 | 0.022 (car) |
-| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | below 0.000000000000001 (rounding) | 21.40 | |
+| DOTNET, defaults | 5 | 0.00064 | 1.26 | 0.023 (car) |
+| DOTNET, `mode_gap=0`, `mode_iterations=100` | 100 | below 0.000000000001 (rounding) | 17.01 | |
+| Delft, defaults | 2 | 0.00067 | 1.73 | 0.010 (car) |
+| Delft, `mode_gap=0`, `mode_iterations=100` | 100 | below 0.0000000000000001 (rounding) | 24.73 | |
 
-With successive averages (`mode_step="msa"`) DOTNET's loop stops at the default `mode_gap` after 5 iterations, and
-its mode gap is 0.00018 after 100; Delft's stops after 1 iteration either way (its first step is not taken).
+With successive averages (`mode_step="msa"`) DOTNET's loop stops at the default `mode_gap` after 17 iterations, and
+its mode gap is 0.000092 after 100; Delft's stops after 2 iterations either way (the first step of successive
+averages is 1/2, the default's).
 
 (Run times on the laptop of [Getting started](getting-started): at the defaults the median of three runs after a
 first one; with 100 iterations one run.)
@@ -175,28 +176,28 @@ origin destination         class_id                 modes    mode   cost  logsum
   z037        z026     bike-transit     bike;walk;transit    bike  2.400   1.659 0.00  0.997       58.825
   z037        z026     bike-transit     bike;walk;transit    walk 12.375     NaN 0.50  0.000        0.001
   z037        z026     bike-transit     bike;walk;transit transit  7.662   7.230 0.25  0.003        0.174
-  z037        z026 car-bike-transit car;bike;walk;transit     car  1.104   0.769 0.00  0.705       42.301
-  z037        z026 car-bike-transit car;bike;walk;transit    bike  2.400   1.659 0.00  0.294       17.646
+  z037        z026 car-bike-transit car;bike;walk;transit     car  1.217   0.879 0.00  0.686       41.142
+  z037        z026 car-bike-transit car;bike;walk;transit    bike  2.400   1.659 0.00  0.313       18.802
   z037        z026 car-bike-transit car;bike;walk;transit    walk 12.375     NaN 0.50  0.000        0.000
-  z037        z026 car-bike-transit car;bike;walk;transit transit  7.662   7.230 0.25  0.001        0.052
-  z037        z026      car-transit      car;walk;transit     car  1.104   0.769 0.00  0.999       29.963
+  z037        z026 car-bike-transit car;bike;walk;transit transit  7.662   7.230 0.25  0.001        0.056
+  z037        z026      car-transit      car;walk;transit     car  1.217   0.879 0.00  0.999       29.959
   z037        z026      car-transit      car;walk;transit    walk 12.375     NaN 0.50  0.000        0.000
-  z037        z026      car-transit      car;walk;transit transit  7.662   7.230 0.25  0.001        0.037
+  z037        z026      car-transit      car;walk;transit transit  7.662   7.230 0.25  0.001        0.041
 ```
 
 The walk of 75 minutes costs 75 × 0.165 = 12.375, walking's value in the choice (it has no logsum), to which the
-choice of mode adds walking's ASC of 0.5; the car, at 0.1 per minute and with an ASC of 0, has a logsum of 0.769 over
-its routes, below the 1.104 of its cheapest route; the bike 1.659; transit 7.230, to which the choice adds its ASC of
-0.25. The travellers of `car-bike-transit` take the car for 70.5 % of their
-trips and the bike for 29.4 %; those of `bike-transit` ride for 99.7 %.
+choice of mode adds walking's ASC of 0.5; the car, at 0.1 per minute and with an ASC of 0, has a logsum of 0.879 over
+its routes, below the 1.217 of its cheapest route; the bike 1.659; transit 7.230, to which the choice adds its ASC of
+0.25. The travellers of `car-bike-transit` take the car for 68.6 % of their
+trips and the bike for 31.3 %; those of `bike-transit` ride for 99.7 %.
 
 ## Skims and the logsum in the choice of mode
 
 Every mode's skim holds its `cost`, that of the pair's cheapest route at the final times, and a mode with logit
 routes also its `logsum`, which for a pair with demand is the logsum the choice of mode takes (see [Skims](skims));
 for a mode by shortest routes the choice takes the `cost`. The two differ wherever the assignment used several routes
-for a pair. In a run of DOTNET at the defaults (cars at the link-based SUE), 1 351 of the 3 196 car pairs and
-classes have several routes in their sets, and their logsum differs from their cost by up to 0.52 cost units (5.2
+for a pair. In a run of DOTNET at the defaults (cars at the link-based SUE), all 3 196 car pairs and
+classes have several routes in their sets, and their logsum differs from their cost by up to 0.55 cost units (5.5
 minutes of driving). With the cars at the DUE (`routes={"car": "shortest"}`) the car has no logsum, and the choice
 of mode takes its `cost`.
 

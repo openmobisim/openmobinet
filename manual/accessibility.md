@@ -172,7 +172,7 @@ over the zones alike, and the Gini coefficients weigh each zone by the trips it 
 
 | Mode | Trips arriving within 15 min, mean over the zones (trips/h) | Least zone (trips/h) | Greatest zone (trips/h) | Gini of the contour | Gravity, mean over the zones | Gini of the gravity |
 |---|---|---|---|---|---|---|
-| car | 39 195.5 | 32 831 | 39 919 | 0.030 | 23 084.2 | 0.069 |
+| car | 38 444.3 | 28 630 | 39 919 | 0.048 | 22 399.9 | 0.069 |
 | bike | 15 544.6 | 596 | 32 459 | 0.507 | 6 053.9 | 0.391 |
 | walk | 4 031.5 | 183 | 10 643 | 0.728 | 214.2 | 0.796 |
 | transit | 15 085.2 | 0 | 33 172 | 0.536 | 8 608.2 | 0.395 |

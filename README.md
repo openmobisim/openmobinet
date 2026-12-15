@@ -35,27 +35,27 @@ It prints what the run found (shortened here), then the address of each file it 
 
 ```
                        quantity     mode          value         unit
-0                         trips      car   17610.746817      trips/h
-1                         share      car      44.116202            %
-2               hours travelled      car    2848.326809          h/h
-3          kilometres travelled      car  115418.144976         km/h
-4           mean time of a trip      car       9.704279          min
+0                         trips      car   17942.703374      trips/h
+1                         share      car      44.947778            %
+2               hours travelled      car    3235.831806          h/h
+3          kilometres travelled      car  121330.684544         km/h
+4           mean time of a trip      car      10.820549          min
 ...
-16                        share  transit       24.25514            %
+16                        share  transit       23.95344            %
 ...
-19                  gap of cars                 0.00003
-20                     mode gap                0.002324
-21        mode loop: iterations                       4
+19                  gap of cars                 0.00007
+20                     mode gap                0.000636
+21        mode loop: iterations                       5
 22        mode loop: stopped by                mode_gap
 ...
-26                     run time                0.891117            s
+26                     run time                  1.2556            s
 Map written: file:///.../dotnet.html
 Figure saved: file:///.../dotnet_mode_shares.png
 ```
 
 As an example of the time it takes: on a MacBook Pro (16-inch, 2023) with an Apple M2 Pro processor of 12 cores
-and 32 GB of memory, the run itself took 1.1 seconds and the whole script, with the import, the map and the figure,
-2.5 seconds. On other machines the times differ somewhat; similar machines should give similar times. The map is one HTML file
+and 32 GB of memory, the run itself took 1.3 seconds and the whole script, with the import, the map and the figure,
+3.0 seconds. On other machines the times differ somewhat; similar machines should give similar times. The map is one HTML file
 that opens from disk in any current browser, with no server and no network connection. In a Jupyter notebook the
 figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
 
@@ -66,8 +66,8 @@ figure shows below its cell; in a script, call `matplotlib.pyplot.show()`.
   averages, by Frank-Wolfe or by biconjugate Frank-Wolfe (the default); the system optimum; and logit route choice
   (the plain or the path-size logit) among each pair's routes, made to differ by a penalty on the links that the
   routes found before take, which under congestion is the stochastic user equilibrium (SUE): route-based, on each
-  pair's routes found once at free-flow costs, or link-based, on routes that each pair gains as its cheapest at the
-  costs of the iterations. By default cars are at the link-based SUE, bikes spread over their routes by the logit,
+  pair's routes found once at free-flow costs, or link-based, on sets that start from a few routes found at
+  free-flow costs and gain each pair's cheapest route at the costs of the iterations. By default cars are at the link-based SUE, bikes spread over their routes by the logit,
   walkers take their shortest path (all-or-nothing) and transit is assigned by optimal strategies.
 - **Transit by frequency** (`omn.assign_transit`): optimal strategies (the default), or the logit among each pair's
   transit routes. The cost of a journey is the sum of its parts: the access walk, the first wait, the time in

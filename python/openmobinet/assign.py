@@ -47,8 +47,8 @@ DEFAULTS = {
     "route_set": None,
     "search_gap": 1e-3,
     "search_routes": 1,
-    "seed_routes": 0,
-    "cap_routes": 0,
+    "seed_routes": 3,
+    "cap_routes": 6,
     "at_cap": "keep",
     "join_rule": "new",
     "skim_pairs": "demand",
@@ -94,16 +94,17 @@ def settings_of(mode, given, counts=None):
     their residual is `gap`: by the best step on Fisk's objective, or under `msa` by 1 / (n + 1) ** `step_exponent`
     (0.75 by default; 1 is the method of successive averages; a smaller exponent takes larger steps, and above 1 the
     steps die out before the equilibrium is reached). `route_set` is `grown` (the default under congestion: the SUE is
-    link-based: each pair's set starts from its `search_routes` cheapest routes at free-flow cost, or from the
-    `seed_routes` routes the route-set search finds for it there, as for a fixed set of that size, and takes each pair's
-    `search_routes` cheapest routes at the costs of an iteration when they are new: whenever the residual on the present
-    sets is at or under `search_gap` (0.001 by default; infinity: at every iteration); every route found keeps its flow;
+    link-based: each pair's set starts from its `search_routes` cheapest routes at free-flow cost (`seed_routes` 0), or
+    from the `seed_routes` routes (3 by default) the route-set search finds for it there, as for a fixed set of that
+    size, and takes each pair's `search_routes` cheapest routes at the costs of an iteration when they are new:
+    whenever the residual on the present sets is at or under `search_gap` (0.001 by default; infinity: at every
+    iteration); every route found keeps its flow;
     `join_rule` `cheaper` lets a route join only when it costs no more than its set's costliest (default `new`: every
-    new route); `cap_routes` above 0 is a set's largest size (default 0: none), a new route found for a full set being
-    left out (`at_cap` `keep`, the default) or taking the costliest route's place when it costs less (`replace`))
+    new route); `cap_routes` above 0 is a set's largest size (default 6; 0: none), a new route found for a full set
+    being left out (`at_cap` `keep`, the default) or taking the costliest route's place when it costs less (`replace`))
     or `fixed` (the default without congestion: each pair's set is made once, at free-flow cost; under congestion the
     SUE is route-based). A set grows only under congestion: `grown` asked without it is warned of once, and each pair
-    keeps the routes its set starts with, loaded by the logit (at the defaults one route: all-or-nothing). Whatever
+    keeps the routes its set starts with, loaded by the logit (at the defaults the 3 routes of `seed_routes`). Whatever
     the assignment, of the routes it used for a pair and class the skims and the choice of mode of `run` take, and the
     map draws, its `max_routes` of lowest cost at the final times (`loads.picked`), costs within the relative
     `route_cost_tolerance` (0.0001) of the pair's cheapest counting as equal (a walker's `max_routes` is 1). The skims
@@ -111,7 +112,7 @@ def settings_of(mode, given, counts=None):
     or every pair of zones (`"all"`), a zone to itself costing `intrazonal_factor` (0.5) times the cost to its nearest
     zone. `threads` is 0 for one per core, and a run never
     uses more threads than the machine has cores, whatever is asked. Where a route set of more than one route is
-    searched (`route_sets.searches`: not by a set that grows by each pair's cheapest route, the cars' default), the
+    searched (`route_sets.searches`: not by a set that grows by each pair's cheapest route alone, `seed_routes` 0), the
     settings of `route_sets.DEFAULTS` (`route_generators`, `max_overlap` and the others of the manual's page Route
     sets) add other generators and filters to the penalty search; at their defaults the sets are the penalty
     search's."""
@@ -132,7 +133,7 @@ def settings_of(mode, given, counts=None):
     if run["route_set"] is None:  # a set grows only under congestion
         run["route_set"] = "grown" if run["congestion"] else "fixed"
     elif run["routes"] == "logit" and run["route_set"] == "grown" and not run["congestion"]:
-        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so each pair keeps the routes its set starts with (its cheapest route at free-flow times, or its `search_routes` cheapest, or the `seed_routes` routes of the route-set search), loaded by the logit; at the defaults that is one route, all-or-nothing"
+        about = "mode asked for route sets that grow, without congestion: a set grows only under congestion, so each pair keeps the routes its set starts with (its cheapest route at free-flow times, or its `search_routes` cheapest, or the `seed_routes` routes of the route-set search), loaded by the logit; at the defaults those are the 3 routes of `seed_routes`"
         tables.warn(counts, "grown_without_congestion", [mode], about)
     for name, words in CHOICES.items():
         if run[name] not in words:
@@ -156,18 +157,20 @@ def settings_of(mode, given, counts=None):
         if isinstance(run[name], bool) or not whole or run[name] < least:
             raise ValueError(f"settings: {name} is {run[name]!r}; it is a whole number, {least} or more")
         run[name] = int(run[name])
-    within_cap(mode, run, counts)
+    within_cap(mode, run, counts, "seed_routes" in given)
     run["threads"] = thread_count(run["threads"])
     return route_sets.checked(run)
 
 
-def within_cap(mode, run, counts):
+def within_cap(mode, run, counts, seed_asked):
     """What a largest size of the sets that grow (`cap_routes` above 0) asks of two other settings; each change is
     warned of once and counted in `counts`. A set cannot start from more routes than it may hold: `seed_routes` above
-    the cap becomes the cap. And at a cap of 1 no route takes another's place: one route a pair always carries all
-    the pair's trips, so the residual is zero whatever the route, and the loop would stop right after its first
-    replacements, at flows that are the equilibrium of nothing. `at_cap` `replace` is then taken as `keep`: each
-    pair keeps the route its set starts from, the all-or-nothing loading at free-flow costs.
+    the cap becomes the cap, warned of only when the caller asked for that seed (`seed_asked`; the default seed is
+    lowered without a word, and the record holds the seed used). And at a cap of 1 no route takes another's place:
+    one route a pair always carries all the pair's trips, so the residual is zero whatever the route, and the loop
+    would stop right after its first replacements, at flows that are the equilibrium of nothing. `at_cap` `replace`
+    is then taken as `keep`: each pair keeps the route its set starts from, the all-or-nothing loading at free-flow
+    costs.
 
     `replace` is an experiment. The set it ends on can be worse for the travellers than the one `keep` holds: a route
     that carries nothing looks cheap under congestion, so the route that leaves is not always the worse of the two,
@@ -175,8 +178,9 @@ def within_cap(mode, run, counts):
     if not (run["routes"] == "logit" and run["route_set"] == "grown" and run["cap_routes"] > 0):
         return
     if run["seed_routes"] > run["cap_routes"]:
-        about = f"mode asked for route sets that start from more routes (`seed_routes` {run['seed_routes']}) than a set may hold (`cap_routes` {run['cap_routes']}): the sets start from `cap_routes` routes"
-        tables.warn(counts, "seed_above_cap", [mode], about)
+        if seed_asked:
+            about = f"mode asked for route sets that start from more routes (`seed_routes` {run['seed_routes']}) than a set may hold (`cap_routes` {run['cap_routes']}): the sets start from `cap_routes` routes"
+            tables.warn(counts, "seed_above_cap", [mode], about)
         run["seed_routes"] = run["cap_routes"]
     if run["cap_routes"] == 1 and run["at_cap"] == "replace" and run["congestion"]:
         about = "mode asked for sets of one route in which a new route takes the place of the costliest (`cap_routes` 1, `at_cap` replace): one route a pair has no equilibrium to find, so each pair keeps the route its set starts from (`at_cap` keep), an all-or-nothing loading"

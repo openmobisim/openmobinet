@@ -590,7 +590,7 @@ def test_the_record_of_a_run_names_the_cars_gap_car_gap_beside_the_mode_gap():
 # `mode_seconds` limits the mode loop; `max_seconds` each car equilibrium. At 0 s a loop stops after its first
 # iteration, unless its gap is reached first.
 def test_mode_seconds_stops_the_mode_loop_and_not_the_cars():
-    # Car against bike: the first mode gap is far above 0.005; the car's one route has the gap 0 at once.
+    # Car against bike: the first mode gap is far above 0.001; the car's one route has the gap 0 at once.
     found = car_or_bike(mode_seconds=0.0).record["found"]
     assert (found["iterations"], found["stopped_by"], found["modes"]["car"]["stopped_by"]) == (1, "mode_seconds", "gap")
 
@@ -719,6 +719,24 @@ def test_a_run_by_default_assigns_cars_at_the_link_based_sue():
     network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)])
     settings = run(network, [("A", "B", "c", "car", 2000.0)]).record["settings"]["car"]
     assert (settings["routes"], settings["route_set"]) == ("logit", "grown")
+
+
+def test_a_run_by_default_starts_the_cars_route_sets_from_3_routes():
+    """The user's value of `seed_routes` from version 0.3.0 (PARAMETERS.md): 3."""
+    network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)])
+    assert run(network, [("A", "B", "c", "car", 2000.0)]).record["settings"]["car"]["seed_routes"] == 3
+
+
+def test_a_run_by_default_holds_the_cars_route_sets_to_6_routes():
+    """The user's value of `cap_routes` from version 0.3.0 (PARAMETERS.md): 6."""
+    network = network_of([car("ten", 10.0, 1000.0), car("twelve", 12.0, 1000.0)])
+    assert run(network, [("A", "B", "c", "car", 2000.0)]).record["settings"]["car"]["cap_routes"] == 6
+
+
+def test_a_run_by_default_stops_its_mode_loop_at_a_mode_gap_of_0_001():
+    """The user's value of `mode_gap` from version 0.3.0 (PARAMETERS.md): 0.001."""
+    network = network_of([car("ten", 10.0, 1000.0), bike("bike", 3000.0)])
+    assert run(network, [("A", "B", "c", "car;bike", 2000.0)]).record["settings"]["mode_gap"] == 0.001
 
 
 # Two equal car routes under the DUE: a mode by shortest routes has no logsum, and

@@ -115,7 +115,8 @@ def searches(run):
     recipe is read: a fixed set (logit routes on sets made once); the routes a set that grows starts from
     (`seed_routes` above 1) or gains at a search (`search_routes` above 1); the skims of pairs without demand
     (`skim_pairs` other than "demand"). An assignment to shortest routes with the skims of its demand, a set that
-    grows by each pair's cheapest route (the link-based SUE at its defaults), and a walker's one route search none."""
+    grows by each pair's cheapest route alone (the link-based SUE with `seed_routes` 0 and `search_routes` 1), and a
+    walker's one route search none."""
     by_logit = run["routes"] == "logit"
     fixed = by_logit and run["route_set"] == "fixed" and run["route_set_size"] > 1
     grown = by_logit and run["route_set"] == "grown" and (run["seed_routes"] > 1 or run["search_routes"] > 1)

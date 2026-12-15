@@ -1,6 +1,6 @@
 # The methods and their tests
 
-openmobinet's test suite, in the folder `tests/` of the repository, holds 46 files of 1 355 test functions, run with
+openmobinet's test suite, in the folder `tests/` of the repository, holds 46 files of 1 359 test functions, run with
 `pytest`. Its rule is that no expected value is the package's own output: every value a test compares with comes
 from theory, from a derivation by hand, from a published result, from another tool (networkx, or a brute force
 written in the test), or from a property that must hold (conservation of flow, a bound, the same result at any
@@ -25,7 +25,7 @@ number of threads). There are two kinds:
 | DUE, `biconjugate_frank_wolfe` | Sioux Falls | Its largest link difference from the published flows is below Frank and Wolfe's after 1 000 and 10 000 iterations, and under 0.01 % after 10 000; it needs fewer iterations than Frank and Wolfe to a gap of 0.0001 | as stated |
 | DUE, `msa` | Sioux Falls | In two tiers: the gap after 5 000 iterations is below the gap of the first, and under 0.001 | as stated |
 | SUE, route-based, all three methods | Sioux Falls | The three methods' link flows agree more closely at a residual of $10^{-7}$ than at $10^{-3}$, within $10^{-6}$ of the largest flow | as stated |
-| Routes of the DUE (`biconjugate_frank_wolfe`) and of the link-based SUE | Sioux Falls, DOTNET and Delft | Every pair and class whose car trips all take one route takes a shortest route, by networkx's Dijkstra, at the link times its route was chosen at: for the DUE those of the iteration before the last (whose load was the last to get a weight), for the link-based SUE the final times (its last search); each run stopped by its gap | relative $10^{-12}$ |
+| Routes of the DUE (`biconjugate_frank_wolfe`) and of the link-based SUE (sets started from one route, `seed_routes=0`) | Sioux Falls, DOTNET and Delft | Every pair and class whose car trips all take one route takes a shortest route, by networkx's Dijkstra, at the link times its route was chosen at: for the DUE those of the iteration before the last (whose load was the last to get a weight), for the link-based SUE the final times (its last search); each run stopped by its gap | relative $10^{-12}$ |
 | Optimal strategies (the compiled search) | The example network of [Spiess and Florian (1989)](#spiess-florian-1989), four lines | The expected time from O to D, 27.75 minutes, from Y to D, 11.5 minutes, and from line 2 at X, 17.5 minutes; the volume on each of the six line segments per traveller (0.5, 0.5, 0.5, 0, 1/12, 5/12), the paper's | times relative $10^{-12}$, volumes absolute $10^{-12}$ |
 | Optimal strategies (`omn.assign_transit`) | The same network, as tables | The skims' `strategy_cost`, 27.75 minutes, and the lines' flows | relative $10^{-12}$ |
 | Parts of a transit journey | The same network | The strategy's expected parts: 0 minutes walked to the first stop, 3 waited for the first line, 23.5 in vehicles, 0 walked between rides, 1.25 waited for later lines, 0.5 transfers, 0 walked from the last stop, no fare, 27.75 minutes in all: the paper's time, split into parts by hand from the paper's strategy | relative $10^{-12}$ |

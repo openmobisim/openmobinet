@@ -82,8 +82,8 @@ alone (warning `routes_without_network`). The columns `cost_base` and `cost_scen
 On DOTNET, with the ten bike links `bike:21-15`, `bike:15-21`, `bike:15-9`, `bike:9-15`, `bike:9-3`, `bike:3-9`,
 `bike:3-4`, `bike:4-3`, `bike:4-5` and `bike:5-4` (from z039 towards z020) at 20 km/h instead of 15, and the runs made
 as below (cars by DUE to a gap of 0.000001), the rule of half on the mean costs made 660 of the 3 240 bike
-origin-destination pairs and classes lose, 27.9 euros per hour in all; per route none loses, and the bikes gain
-1 483.3 euros per hour instead of 1 634.2.
+origin-destination pairs and classes lose, 28.0 euros per hour in all; per route none loses, and the bikes gain
+1 488.4 euros per hour instead of 1 639.8.
 
 It is not the logsum: a logsum over $n$ routes of equal cost is that cost less up to `nest_scale` $\ln n$, a bonus for
 having several routes that no traveller pays (see [The choice of mode](mode-choice)).
@@ -170,32 +170,32 @@ def run(network, **settings):
     return omn.run(network, dotnet.demand, dotnet.classes, dotnet.transit, routes={"car": "shortest"}, gap=1e-6, **settings)
 
 base = run(dotnet.network)
-again = run(dotnet.network, mode_gap=0.001, mode_iterations=100)         # the base, its mode loop converged further
-appraisal.rule_of_half(base, again)["benefit_eur_h"].sum()               # the floor: 123.8 euros per hour
+again = run(dotnet.network, mode_gap=0.0002, mode_iterations=100)        # the base, its mode loop converged further
+appraisal.rule_of_half(base, again)["benefit_eur_h"].sum()               # the floor: 13.3 euros per hour
 
 wider = dotnet.network.update(["car:32-26"], capacity_veh_h=465)          # the most congested car link, 310 veh/h, +50 %
 road = run(wider)
 benefit = appraisal.rule_of_half(base, road)
-benefit.groupby("mode")["benefit_eur_h"].sum()                            # car 401.5 euros per hour, the other modes 0
-yearly = benefit["benefit_eur_h"].sum() * 500                             # 500 hours a year: 200 734 euros
-appraisal.net_present_value(yearly, 2_000_000, 0.04, 30, upkeep=200_000)  # -1 987 310 euros
-appraisal.benefit_cost_ratio(yearly, 2_000_000, 0.04, 30, upkeep=200_000) # 0.64
+benefit.groupby("mode")["benefit_eur_h"].sum()                            # car 388.0 euros per hour, the other modes 0
+yearly = benefit["benefit_eur_h"].sum() * 500                             # 500 hours a year: 194 012 euros
+appraisal.net_present_value(yearly, 2_000_000, 0.04, 30, upkeep=200_000)  # -2 103 536 euros
+appraisal.benefit_cost_ratio(yearly, 2_000_000, 0.04, 30, upkeep=200_000) # 0.61
 ```
 
-The base stops its mode loop after 3 iterations at the default `mode_gap` of 0.005 (about 4 s); the second run needs
-5 mode iterations for 0.001 (about 6 s). Their floor, 123.8 euros per hour, comes almost all from the mode loop:
+The base stops its mode loop after 5 iterations at the default `mode_gap` of 0.001 (about 6 s); the second run needs
+7 mode iterations for 0.0002 (about 8 s). Their floor, 13.3 euros per hour, comes almost all from the mode loop:
 a car gap ten times smaller moves it by less than 0.1 euros per hour. Most of the error is common to two runs made
-alike and cancels in their difference: the wider road gains 401.5 euros per hour at the default `mode_gap`, 388.0
-when both runs are asked for 0.001 and 387.9 for 0.0005. The floor is the larger error of one run; a benefit, the
+alike and cancels in their difference: the wider road gains 388.0 euros per hour at the default `mode_gap`, 387.9
+when both runs are asked for 0.0005 and 388.0 for 0.0002. The floor is the larger error of one run; a benefit, the
 difference of two runs, is nearer than that to the benefit of the converged loop.
 
-The street `car:32-26` is a residential street of 1 km at 30 km/h, loaded to 1.85 times its capacity. With 50 % more
-capacity it draws 258 more cars an hour (572 to 830 veh/h) and its time falls from 5.48 to 5.05 minutes. The car's
-hours fall from 2 664.4 to 2 636.5 per hour (`appraisal.vehicle_hours`), its kilometres rise from 111 919 to 112 143
-per hour (`appraisal.vehicle_km`) and its CO2 from 16 788 to 16 821 kg per hour at 150 g per kilometre
+The street `car:32-26` is a residential street of 1 km at 30 km/h, loaded to 1.83 times its capacity. With 50 % more
+capacity it draws 257 more cars an hour (568 to 825 veh/h) and its time falls from 5.39 to 4.97 minutes. The car's
+hours fall from 2 640.7 to 2 613.7 per hour (`appraisal.vehicle_hours`), its kilometres rise from 111 521 to 111 741
+per hour (`appraisal.vehicle_km`) and its CO2 from 16 728 to 16 761 kg per hour at 150 g per kilometre
 (`appraisal.emissions`): drivers come to the faster street from longer routes. With the illustrative values above (a
 discount rate of 4 %, 30 years, an investment of 2 M€ and 200 k€ a year of upkeep) the project is not worth its cost.
-Not every origin-destination pair and class gains: 1 393 of 18 680 lose, 4.7 euros per hour in all against 406.1
+Not every origin-destination pair and class gains: 1 401 of 18 680 lose, 4.6 euros per hour in all against 392.6
 gained, most of them from the zone at the street's downstream end.
 
 ```{figure} _static/figures/appraisal_dotnet.png

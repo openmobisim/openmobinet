@@ -48,37 +48,37 @@ The run prints its summary (shortened here; the full table has 27 rows), then th
 
 ```
                        quantity     mode          value         unit
-0                         trips      car   17610.746817      trips/h
-1                         share      car      44.116202            %
-2               hours travelled      car    2848.326809          h/h
-3          kilometres travelled      car  115418.144976         km/h
-4           mean time of a trip      car       9.704279          min
+0                         trips      car   17942.703374      trips/h
+1                         share      car      44.947778            %
+2               hours travelled      car    3235.831806          h/h
+3          kilometres travelled      car  121330.684544         km/h
+4           mean time of a trip      car      10.820549          min
 ...
-15                        trips  transit    9682.409206      trips/h
-16                        share  transit       24.25514            %
-17          mean time of a trip  transit      17.996643          min
-18                    boardings  transit   16979.173226  boardings/h
-19                  gap of cars                 0.00003
-20                     mode gap                0.002324
-21        mode loop: iterations                       4
+15                        trips  transit    9561.973729      trips/h
+16                        share  transit       23.95344            %
+17          mean time of a trip  transit       18.05306          min
+18                    boardings  transit   16773.801304  boardings/h
+19                  gap of cars                 0.00007
+20                     mode gap                0.000636
+21        mode loop: iterations                       5
 22        mode loop: stopped by                mode_gap
 23        trips inside one zone                     0.0      trips/h
 24        trips without a route                     0.0      trips/h
 25  car equilibrium: stopped by      car            gap
-26                     run time                0.891117            s
+26                     run time                  1.2556            s
 Map written: file:///.../dotnet.html
 Figure saved: file:///.../dotnet_mode_shares.png
 ```
 
-Of the 39 919 trips per hour of DOTNET, 17 611 go by car (44.1 %), 12 491 by bike (31.3 %), 135 on foot (0.3 %)
-and 9 682 by transit (24.3 %). The hours travelled per hour are the vehicle hours (for walkers the person hours)
+Of the 39 919 trips per hour of DOTNET, 17 943 go by car (44.9 %), 12 282 by bike (30.8 %), 132 on foot (0.3 %)
+and 9 562 by transit (24.0 %). The hours travelled per hour are the vehicle hours (for walkers the person hours)
 spent on the links in one hour; the mean time of a trip is in minutes. The gap of cars is the residual of the car
-route flows when the last car assignment stopped (0.000030, under the default 0.0001); the mode gap is the sum over
+route flows when the last car assignment stopped (0.000070, under the default 0.0001); the mode gap is the sum over
 the demand rows and their modes of the trips the mode loop would still move, divided by the trips that have a choice
-of mode, so that each trip that would change mode counts twice (0.002324, under the default 0.005: about 0.1 % of
-those trips would change mode); the loop stopped after 4 iterations because it reached that gap. [Reading results](results) explains every row.
+of mode, so that each trip that would change mode counts twice (0.000636, under the default 0.001: about 0.03 % of
+those trips would change mode); the loop stopped after 5 iterations because it reached that gap. [Reading results](results) explains every row.
 
-As an example of the time it takes: on the laptop named above, the run itself took 0.95 seconds and the whole script, with the import, the map and the figure, 2.5 seconds.
+As an example of the time it takes: on the laptop named above, the run itself took 1.3 seconds and the whole script, with the import, the map and the figure, 3.0 seconds.
 
 ### The figure
 
@@ -101,7 +101,7 @@ screen when the script calls `matplotlib.pyplot.show()`. [Figures](figures) list
 
 ### The map
 
-`result.map("dotnet.html")` writes the interactive map: one HTML file of about 0.6 megabytes that holds its data,
+`result.map("dotnet.html")` writes the interactive map: one HTML file of about 0.7 megabytes that holds its data,
 its style and its script, and opens from disk in any current browser, with no server and no network connection.
 To open it, click the address printed after `Map written:` (many terminals and every notebook make it a link), or
 open the file from the file manager or with the browser's own "Open File". It opens on the car links, each a

@@ -88,27 +88,27 @@ print(result.summary().tail(8).to_string(index=False))
 ```
 {'rows_inside_one_zone': 114, 'stops_far_from_network': 909}
                    quantity mode     value    unit
-                gap of cars       0.000052
-                   mode gap       0.003369
-      mode loop: iterations              1
+                gap of cars       0.000051
+                   mode gap       0.000672
+      mode loop: iterations              2
       mode loop: stopped by       mode_gap
       trips inside one zone         1546.0 trips/h
       trips without a route            0.0 trips/h
 car equilibrium: stopped by  car       gap
-                   run time       2.256933       s
+                   run time       1.750353       s
 ```
 
 - **The warnings.** `result.record["warnings"]` counts every warning met, those of reading the case included: here
   114 demand rows inside one zone and 909 stops of the timetable too far from the walking network to be used
   ([The built-in cases](cases) explains both). Each warning is also shown once, its message starting with its name.
 - **The gaps.** The car equilibrium stopped by its `gap` (0.0001 by default) and the mode loop by its `mode_gap`
-  (0.005 by default). A car equilibrium stopped instead by `max_iterations` or `max_seconds` is above its gap, and
+  (0.001 by default). A car equilibrium stopped instead by `max_iterations` or `max_seconds` is above its gap, and
   is warned of (`gap_not_reached`); so is a mode loop stopped by `mode_iterations` or `mode_seconds`
   (`mode_gap_not_reached`).
 - **The trips not assigned.** Trips inside one zone (here 1 546 trips per hour of Delft's 37 649) and trips without
   a route load no link.
 
-The run took 2.28 seconds on the laptop of [Getting started](getting-started).
+The run took 1.74 seconds on the laptop of [Getting started](getting-started).
 
 ## Usual mistakes
 
@@ -134,8 +134,8 @@ hour.
 of every demand row's choice of mode, and the run goes on with the other modes.
 
 **How to notice it.** The warning `modes_removed` (on DOTNET, 6 122 rows), and no transit in the summary. On DOTNET
-walking then takes 15.8 % of the trips instead of 0.3 %, the car 47.7 % instead of 44.2 % and the bike 36.4 % instead
-of 31.3 %.
+walking then takes 15.8 % of the trips instead of 0.3 %, the car 48.2 % instead of 44.9 % and the bike 36.0 % instead
+of 30.8 %.
 
 **What to do.** Give the case's transit lines: `omn.run(case.network, case.demand, case.classes, case.transit)`.
 
@@ -145,8 +145,8 @@ of 31.3 %.
 travellers drove; only `omn.run` shares the trips among the modes.
 
 **How to notice it.** Nothing warns. The summary of `omn.assign` has no row of shares, and its trips are all those
-of the demand rows that name the car: on DOTNET at the default settings 23 960 car trips per hour and 6 330 hours
-travelled by car per hour, where `omn.run` has 17 611 car trips per hour (a share of 44.1 %) and 2 848 hours
+of the demand rows that name the car: on DOTNET at the default settings 23 960 car trips per hour and 6 481 hours
+travelled by car per hour, where `omn.run` has 17 943 car trips per hour (a share of 44.9 %) and 3 236 hours
 travelled by car per hour.
 
 **What to do.** Use `omn.run` for the traffic of every mode, and `omn.assign` to study one assignment alone.
@@ -178,9 +178,9 @@ it looks like. Here, in a result, the column `volume_capacity` is empty: missing
 euros. A day's trips given as trips per hour, for example, load the network many times over.
 
 **How to notice it.** Volumes far above the capacities, trip times far above those of the place, and loops that do
-not converge. On DOTNET, ten times its demand puts 116 of its 136 car links above their capacity (16 at its own
-demand) and raises the mean car trip from 9.7 to 30.6 minutes. The mode loop stops at its 50 iterations with a mode
-gap of 0.016, above its 0.005 (warned as `mode_gap_not_reached`), and two car equilibria stop above their gap
+not converge. On DOTNET, ten times its demand puts 116 of its 136 car links above their capacity (17 at its own
+demand) and raises the mean car trip from 10.8 to 134.5 minutes. The mode loop stops at its 50 iterations with a mode
+gap of 0.33, above its 0.001 (warned as `mode_gap_not_reached`), and two car equilibria stop above their gap
 (`gap_not_reached`); the
 run takes about 40 seconds instead of about 1 second.
 
@@ -207,7 +207,7 @@ row a zone's own opportunities are left out.
 
 **How to notice it.** The accessibility functions warn `pairs_missing` (on DOTNET for the classes `bike-transit`,
 `car-transit` and `transit`). For `car-bike-transit` no pair is missing, but the trips arriving within 15 minutes by car
-average 38 222 trips per hour over the zones instead of 39 196, as each zone's own are left out.
+average 37 471 trips per hour over the zones instead of 38 444, as each zone's own are left out.
 
 **What to do.** Take the skims of `omn.skim`, or of a run with `skim_pairs="all"` (see [Skims](skims)).
 
@@ -218,8 +218,8 @@ and mode. A matrix or a sum over such a table mixes the classes or the modes.
 
 **How to notice it.** pandas's `pivot` refuses to make a matrix of a run's whole `skims` table ("Index contains
 duplicate entries, cannot reshape"). Its `pivot_table` makes one without a word, each cell the mean over the classes
-and modes: on DOTNET, from zone `z037` to zone `z026`, 44.49 minutes, where the car of the class `car-bike-transit`
-takes 10.94 minutes.
+and modes: on DOTNET, from zone `z037` to zone `z026`, 44.73 minutes, where the car of the class `car-bike-transit`
+takes 12.17 minutes.
 
 **What to do.** Select one class and one mode first, as the examples of [Skims](skims.md#an-example-on-dotnet) do.
 
@@ -231,8 +231,8 @@ as their networks.
 **How to notice it.** Nothing warns when the settings differ: compare the two runs' `result.record["settings"]`
 (per mode, for example `result.record["settings"]["car"]["routes"]`) and the gaps in their summaries. On DOTNET, a
 base with the cars at the DUE (to a gap of 0.000001) and a scenario on the same network with the cars at the default
-stochastic user equilibrium (SUE) give a benefit of -1 186.9 euros per hour by the rule of half, though nothing was
-built; for scale, the street of [Appraisal](appraisal.md#an-example-dotnet) widened by 50 % gains 401.5 euros per
+stochastic user equilibrium (SUE) give a benefit of -4 762.2 euros per hour by the rule of half, though nothing was
+built; for scale, the street of [Appraisal](appraisal.md#an-example-dotnet) widened by 50 % gains 388.0 euros per
 hour. Only two runs with different classes are warned of (`classes_differ`).
 
 **What to do.** Make every run of a comparison by one function of the network alone, as the examples of
@@ -248,7 +248,7 @@ difference between two runs holds those errors as well as the project.
 Compare the gaps the two runs were asked for (`result.record["settings"]["car"]["gap"]` and
 `result.record["settings"]["mode_gap"]`) and those they reached (the summary's rows "gap of cars" and "mode gap").
 On DOTNET, a base with the cars at the DUE to a gap of 0.000001 and a scenario on the same network to a gap of 0.01
-give a benefit of 131.5 euros per hour by the rule of half, though nothing was built.
+give a benefit of 137.4 euros per hour by the rule of half, though nothing was built.
 
 **What to do.** Run both to a small gap, and take the benefit between two runs of one network, the second converged
 further, as the noise floor below which a benefit cannot be told from noise (see
@@ -263,9 +263,10 @@ route.)
 
 **How to notice it.** Nothing warns. The two runs' `routes` tables hold other routes for the same pair, and the
 record's settings name `route_set` `grown` (`result.record["settings"]["car"]` after `omn.run`). On DOTNET, cars
-alone at the link-based SUE, 1 407 of the 3 196 pairs and classes have another set of routes at 1.5 times the
-demand, and 463 a better car logsum, 438 of them while their cheapest route got dearer; under the route-based SUE no
-set changes and no logsum gets better.
+alone at the link-based SUE with sets started from one route (`seed_routes=0`, `cap_routes=0`), 1 407 of the 3 196
+pairs and classes have another set of routes at 1.5 times the demand, and 463 a better car logsum, 438 of them while
+their cheapest route got dearer; at the defaults (sets started from three routes) 249 have another set and none a
+better logsum; under the route-based SUE no set changes and no logsum gets better.
 
 **What to do.** Compare the logsums of two runs only over the same routes: take both from runs whose cars are at the
 route-based SUE (`route_set="fixed"`), whose routes stay the same for every pair with demand (see [Skims](skims)). A

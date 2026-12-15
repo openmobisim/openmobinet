@@ -51,25 +51,25 @@ print(flows[flows["mode"] == "car"].sort_values("change").iloc[[0, 1, 2, -3, -2,
 ```
           before    after  change
 mode
-bike     12490.9  12591.4   100.5
-car      17610.7  17465.0  -145.7
-transit   9682.4   9727.2    44.8
-walk       135.0    135.3     0.3
+bike     12282.3  12430.7   148.4
+car      17942.7  17722.5  -220.2
+transit   9562.0   9633.4    71.4
+walk       132.0    132.5     0.4
   link_id mode  flow_before  flow_after  change
-  car:7-8  car       2477.4         NaN -2477.4
-  car:8-9  car       2050.7       190.3 -1860.4
- car:9-10  car       1726.6       842.7  -883.9
-car:35-29  car       2263.2      3057.8   794.6
-car:31-32  car       2381.8      3196.6   814.7
-  car:2-3  car         17.2      1185.5  1168.3
+  car:7-8  car       1948.4         NaN -1948.4
+  car:8-9  car       1657.1       200.6 -1456.5
+ car:9-10  car       1599.7       883.1  -716.6
+car:31-32  car       1896.2      2471.4   575.1
+car:35-29  car       1907.6      2503.9   596.3
+  car:2-3  car        502.7      1213.2   710.5
 ```
 
-The busiest car link, `car:7-8`, carried 2 477 vehicles per hour. Without it (its flow after is missing: the
-link is no longer in the network), 146 car trips per hour leave the car: 101 for the bike, 45 for transit. The
-two links that follow it, `car:8-9` and `car:9-10`, lose 1 860 and 884 vehicles per hour, and other streets take
-the traffic; the largest gain, 1 168 vehicles per hour, is on `car:2-3`. The car's mean trip time rises from 9.70 to 10.24 minutes and its
-vehicle hours from 2 848 to 2 981 per hour (both from `summary()`). On the laptop of
-[Getting started](getting-started), the two runs took 0.89 and 1.18 seconds.
+The busiest car link, `car:7-8`, carried 1 948 vehicles per hour. Without it (its flow after is missing: the
+link is no longer in the network), 220 car trips per hour leave the car: 148 for the bike, 71 for transit. The
+two links that follow it, `car:8-9` and `car:9-10`, lose 1 457 and 717 vehicles per hour, and other streets take
+the traffic; the largest gain, 711 vehicles per hour, is on `car:2-3`. The car's mean trip time rises from 10.82 to 11.39 minutes and its
+vehicle hours from 3 236 to 3 363 per hour (both from `summary()`). On the laptop of
+[Getting started](getting-started), the two runs took 1.25 and 1.45 seconds.
 
 ## Other changes
 

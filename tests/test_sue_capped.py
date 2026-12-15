@@ -31,20 +31,20 @@ FIVE_LINKS = [("one", 10.0, 1000.0), ("two", 11.0, 1000.0), ("three", 12.0, 1000
 @pytest.mark.parametrize("at_cap", ["keep", "replace"])
 def test_no_set_ever_holds_more_routes_than_the_cap(at_cap):
     # At every iteration, the number of route flows of the one pair.
-    seen, _ = watched(parallel(FIVE_LINKS, 6000.0), nest_scale=1.0, cap_routes=3, at_cap=at_cap)
+    seen, _ = watched(parallel(FIVE_LINKS, 6000.0), nest_scale=1.0, cap_routes=3, at_cap=at_cap, seed_routes=0)
     assert max(len(flows) for _, flows, _ in seen) == 3
 
 
 def test_a_set_that_is_full_keeps_its_routes_and_their_flows_are_the_fixed_point_over_them():
     # The first three links found (above) are held; link four, found next, is left out. The SUE of the three links
     # by bisection in the test.
-    result = run(parallel(FIVE_LINKS, 6000.0), method="msa", nest_scale=1.0, cap_routes=3, gap=1e-11, max_iterations=3000)
+    result = run(parallel(FIVE_LINKS, 6000.0), method="msa", nest_scale=1.0, cap_routes=3, gap=1e-11, max_iterations=3000, seed_routes=0)
     assert by_links(result.routes, "flow") == pytest.approx(logit_root(FIVE_LINKS[:3], 6000.0, 1.0), rel=1e-9)
 
 
 def test_a_cap_no_set_reaches_changes_nothing():
     # The three links, all found: a largest size of 3 or more is never in the way (a property).
-    free, capped = (run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, cap_routes=cap) for cap in (0, 3))
+    free, capped = (run(parallel(THREE_LINKS, 3000.0), nest_scale=1.0, cap_routes=cap, seed_routes=0) for cap in (0, 3))
     assert numbers(free.routes) == numbers(capped.routes)
 
 
@@ -303,6 +303,17 @@ def test_a_start_with_more_routes_than_the_cap_is_warned_of_once():
     assert len([one for one in caught if str(one.message).startswith("seed_above_cap")]) == 1
 
 
+def test_a_cap_below_the_default_seed_lowers_the_seed_without_a_warning():
+    # The same seven links, at most two held, the seed left at its default (3): the sets start from two routes, the
+    # two cheapest links (10 and 11 min; link l10 raised by the link penalty of 0.2 costs 12), and the seed, which
+    # the caller did not ask for, is not warned of.
+    case = parallel([(f"l{minutes}", float(minutes), np.nan) for minutes in range(10, 17)], 100.0)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = omn.assign(case.network, case.demand, mode="car", routes="logit", route_set="grown", congestion=False, cap_routes=2)
+    assert ([str(one.message) for one in caught if str(one.message).startswith("seed_above_cap")], sorted(result.routes["links"])) == ([], ["l10", "l11"])
+
+
 def test_a_set_started_from_a_search_for_more_routes_than_the_cap_takes_the_cheapest():
     # Links of 10, 11 and 13 min, no congestion, three routes searched for, at most two held: the two cheapest.
     result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=3, cap_routes=2)
@@ -356,13 +367,13 @@ def test_under_the_rule_cheaper_a_route_of_the_cost_of_the_sets_costliest_joins(
 def test_the_rule_cheaper_is_not_for_the_routes_a_set_starts_from():
     # Links of 10, 11 and 13 min, no congestion, two routes searched for: the set starts from the two cheapest, the
     # second among them although it costs more than the first.
-    result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=2, join_rule="cheaper")
+    result = run(parallel([("one", 10.0, np.nan), ("two", 11.0, np.nan), ("three", 13.0, np.nan)], 2000.0), congestion=False, search_routes=2, join_rule="cheaper", seed_routes=0, cap_routes=0)
     assert sorted(result.routes["links"]) == ["one", "two"]
 
 
 def test_with_one_route_a_search_the_rule_cheaper_changes_nothing(sioux_falls):
     # A pair's cheapest route costs no more than any route of its set, so it always joins (a property).
-    new, cheaper = (run(sioux_falls, max_iterations=30, join_rule=rule) for rule in ("new", "cheaper"))
+    new, cheaper = (run(sioux_falls, max_iterations=30, join_rule=rule, seed_routes=0, cap_routes=0) for rule in ("new", "cheaper"))
     assert numbers(new.routes) == numbers(cheaper.routes)
 
 
@@ -375,7 +386,7 @@ def test_the_record_of_a_capped_sue_holds_the_settings_of_its_sets():
 
 def test_the_record_of_a_sue_without_a_cap_does_not_name_what_happens_at_the_cap():
     # `at_cap` is read only when a set can be full.
-    assert "at_cap" not in run(parallel(THREE_LINKS, 3000.0)).record["settings"]
+    assert "at_cap" not in run(parallel(THREE_LINKS, 3000.0), seed_routes=0, cap_routes=0).record["settings"]
 
 
 @pytest.mark.parametrize("setting", [{"cap_routes": -1}, {"cap_routes": 2.5}, {"at_cap": "drop"}, {"join_rule": "better"}])

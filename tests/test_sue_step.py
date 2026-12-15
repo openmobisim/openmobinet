@@ -19,7 +19,7 @@ def test_frank_wolfe_reaches_the_sue_of_two_links_in_one_step():
     # logit's target at those times (34 and 12 min) puts all but 1e-6 of the trips on it. The line from the flows
     # to the target is then the whole line of the pair's two flows, and the least of Fisk's objective on it is the
     # SUE (theory). The second iteration starts from the flows after that one step, and stops.
-    result = run(parallel(TWO_LINKS, 2000.0), nest_scale=1.0, method="frank_wolfe", gap=0.0, max_iterations=2)
+    result = run(parallel(TWO_LINKS, 2000.0), nest_scale=1.0, method="frank_wolfe", gap=0.0, max_iterations=2, seed_routes=0, cap_routes=0)
     assert by_links(result.routes, "flow")["one"] == pytest.approx(logit_root(TWO_LINKS, 2000.0, 1.0)["one"], rel=1e-9)
 
 
